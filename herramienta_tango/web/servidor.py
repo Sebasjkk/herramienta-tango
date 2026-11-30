@@ -54,6 +54,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/remitos/vista           los mismos, con todos sus pedidos (relacion leida de la base)
     GET /api/remitos/<id>/renglones  articulos y partidas de un remito (base, solo lectura)
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
+    GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
     GET /api/precios/cambios         registro de cambios hechos desde la herramienta
     GET /api/mezclas                 mezclas de polvos cargadas (historial)
     GET /mezclas/planilla.xlsx?ids=1,2   planilla de Egresos de Stock para importar en Tango
@@ -240,6 +241,20 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except ValueError as e:
             raise PedidoInvalido(str(e)) from None
 
+    def cuenta_cliente(qs: dict, forzar: bool):
+        from .. import base_tango
+        cod = (qs.get("cod") or [""])[0].strip()
+        if not cod:
+            raise PedidoInvalido("Falta el cliente.")
+        try:
+            if forzar:
+                base_tango._cache.pop(("cuenta", cod), None)
+            return base_tango.cuenta_cliente(cod), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
     def precio_sugerido_costo(qs: dict, forzar: bool):
         from .. import precio_sugerido as ps
         art = (qs.get("art") or [""])[0].strip()
@@ -295,6 +310,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/valorizacion/aduana": aduana,
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
+        "/api/clientes/cuenta": cuenta_cliente,
     }
 
 

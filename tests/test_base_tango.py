@@ -223,3 +223,42 @@ class TestServidorViejo(unittest.TestCase):
              mock.patch.object(base_tango.urllib.request, "urlopen", return_value=resp):
             with self.assertRaisesRegex(base_tango.BaseNoDisponible, "versión anterior"):
                 base_tango._remoto("aduana", {"carpeta": 979})
+
+
+class TestCuentaCliente(unittest.TestCase):
+    """Cuenta corriente de un cliente (como el Panel de clientes de Tango), con los números de SCIPIO."""
+    CLIENTE = [{"COD_CLIENT": "SCIPIO", "RAZON_SOCI": "AMG SCIPIONI SERV. IND. SRL", "SALDO_CC": 23314581.52,
+                "SALDO_DOC": 19897565.43, "CUPO_CREDI": 999999.0, "FECHA_INHA": "1800-01-01T00:00:00"}]
+
+    def test_saldo_cupo_y_credito(self):
+        from herramienta_tango.base_tango import armar_cuenta
+        r = armar_cuenta({"cliente": self.CLIENTE, "comprobantes": [], "gva46_columnas": []})
+        self.assertEqual((r["saldo_cc"], r["deudas_documentadas"], r["cupo"]), (23314581.52, 19897565.43, 999999.0))
+        self.assertEqual(r["total_deuda"], 43212146.95)
+        self.assertEqual(r["credito_disponible"], -42212147.95)
+        self.assertIsNone(r["fecha_inhabilitacion"])
+        self.assertIsNone(r["vencimientos"])                       # la tabla de cuotas no estaba
+
+    def test_ultimos_12_meses(self):
+        from herramienta_tango.base_tango import armar_cuenta
+        comp = [{"T_COMP": "FAC", "N": 10, "IMPORTE": 1000.0}, {"T_COMP": "N/C", "N": 1, "IMPORTE": 100.0},
+                {"T_COMP": "REC", "N": 3, "IMPORTE": 700.0}, {"T_COMP": "FAC", "ESTADO": "ANU", "N": 1, "IMPORTE": 5000.0}]
+        m = armar_cuenta({"cliente": self.CLIENTE, "comprobantes": comp})["ultimos_12_meses"]
+        self.assertEqual((m["ventas_netas"], m["facturas"]["n"], m["cobranzas"]["importe"]), (900.0, 10, 700.0))
+
+    def test_vencimientos_solo_si_cierran_con_el_saldo(self):
+        from herramienta_tango.base_tango import armar_cuenta
+        cuotas = [{"T_COMP": "FAC", "N_COMP": "A0000300012972", "FECHA_VTO": "2026-10-29", "IMPORTE_VT": 9103585.90, "F_EMIS": "2026-09-29"},
+                  {"T_COMP": "FAC", "N_COMP": "A0000300013100", "FECHA_VTO": "2026-12-20", "IMPORTE_VT": 14210995.62, "F_EMIS": "2026-11-20"}]
+        r = armar_cuenta({"cliente": self.CLIENTE, "cuotas": cuotas}, hoy="2026-11-30")
+        v = r["vencimientos"]
+        self.assertEqual((v["vencida"], v["a_vencer"]), (9103585.9, 14210995.62))
+        self.assertEqual(v["mas_antigua"]["comprobante"], "FAC A 0003-00012972")
+        r = armar_cuenta({"cliente": self.CLIENTE, "cuotas": cuotas[:1]}, hoy="2026-11-30")
+        self.assertIsNone(r["vencimientos"])
+        self.assertIn("no cierran", r["vencimientos_motivo"])
+
+    def test_codigo_invalido(self):
+        from herramienta_tango.base_tango import _validar_cliente
+        with self.assertRaises(ValueError):
+            _validar_cliente("X'; DROP")

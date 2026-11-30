@@ -48,6 +48,17 @@
   .tabla-envoltura { overflow-x: auto; margin: 0 -18px; padding: 0 6px; }
   .tabla a { color: inherit; }
   .volver { display: none; }
+  .cuenta { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+  .cta { border: 1px solid var(--linea); border-radius: 12px; padding: 10px 12px; background: var(--papel); min-width: 0; }
+  .cta span { display: block; font-size: .76rem; color: var(--plomo); }
+  .cta b { display: block; font-size: 1.02rem; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+  .cta small { display: block; font-size: .76rem; color: var(--plomo); margin-top: 2px; }
+  .cta.mal { border-color: var(--oxido); }
+  .cta.mal b { color: var(--oxido); }
+  .cta.ojo b { color: var(--ambar); }
+  .cuenta-pie { font-size: .8rem; color: var(--plomo); margin: 6px 0 2px; }
+  .cuenta-pie details { margin-top: 6px; }
+  .cuenta-pie textarea { width: 100%; font-size: .72rem; margin-top: 4px; }
 
   @media (min-width: 960px) {
     .contenido-cli { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px; align-items: start; }
@@ -114,6 +125,7 @@
   let elegido = params.get("ver") || null;          // codigo del cliente
   let abiertoInicial = false;
   const envios = new Map();                          // id -> datos | "cargando" | Error
+  const cuentas = new Map();                         // codigo -> {datos, hora} | "cargando" | Error
 
   const FILTROS = [
     { id: "todos", titulo: "Todos", f: () => true },
@@ -215,6 +227,62 @@
   }
   const errorDe = mapa => mapa.error ? el("p", "nota", textoError(mapa.error)) : null;
 
+  // ---------------------------------------------------------------- cuenta corriente (de la base, como el Panel de clientes de Tango)
+  const pesos = v => (v < 0 ? "−" : "") + "$\u00a0" + HT.fmtPrecio.format(Math.abs(v));
+  function pedirCuenta(c, forzar) {
+    cuentas.set(c.codigo, "cargando");
+    pedir("/api/clientes/cuenta?cod=" + encodeURIComponent(c.codigo), forzar)
+      .then(d => cuentas.set(c.codigo, d.datos && d.datos.error ? new Error(d.datos.error) : { datos: d.datos, hora: new Date(d.actualizado) }),
+            e => cuentas.set(c.codigo, e))
+      .then(() => { if (elegido === c.codigo) dibujarFicha(); });
+  }
+  function seccionCuenta(c) {
+    const act = el("button", "boton-texto", "Actualizar"); act.type = "button";
+    act.addEventListener("click", () => { pedirCuenta(c, true); dibujarFicha(); });
+    const sec = seccion("Cuenta corriente", act);
+    const estado = cuentas.get(c.codigo);
+    if (estado === undefined) { pedirCuenta(c, false); }
+    if (estado === undefined || estado === "cargando") { sec.append(el("p", "nota", "Leyendo la cuenta en Tango…")); return sec; }
+    if (estado instanceof Error) { sec.append(el("p", "nota", "No se pudo leer la cuenta: " + textoError(estado))); return sec; }
+    const d = estado.datos;
+    const caja = el("div", "cuenta");
+    const tile = (titulo, valor, sub, clase) => {
+      if (valor === null || valor === undefined) return;
+      const x = el("div", "cta" + (clase ? " " + clase : ""));
+      x.append(el("span", "", titulo), el("b", "", typeof valor === "number" ? pesos(valor) : valor));
+      if (sub) x.append(el("small", "", sub));
+      caja.append(x);
+    };
+    tile("Saldo en cta. cte.", d.saldo_cc);
+    tile("Cheques en cartera", d.deudas_documentadas, "deudas documentadas");
+    tile("Total de deuda", d.total_deuda);
+    if (d.credito_disponible !== null) tile("Crédito disponible", d.credito_disponible, "cupo " + pesos(d.cupo || 0), d.credito_disponible < 0 ? "mal" : "");
+    if (d.vencimientos) {
+      tile("Deuda vencida", d.vencimientos.vencida, null, d.vencimientos.vencida > 1 ? "mal" : "");
+      tile("Deuda a vencer", d.vencimientos.a_vencer);
+    }
+    const m = d.ultimos_12_meses;
+    if (m) {
+      tile("Ventas (12 meses)", m.ventas_netas, `${m.facturas.n} ${m.facturas.n === 1 ? "factura" : "facturas"}` + (m.notas_credito.n ? ` · ${m.notas_credito.n} N/C` : ""));
+      tile("Cobranzas (12 meses)", m.cobranzas.importe, `${m.cobranzas.n} ${m.cobranzas.n === 1 ? "recibo" : "recibos"}`);
+    }
+    if (!caja.childNodes.length) { sec.append(el("p", "nota", "La base no tiene datos de cuenta corriente para este cliente.")); return sec; }
+    sec.append(caja);
+    const pie = el("div", "cuenta-pie");
+    const lineas = [];
+    if (d.fecha_inhabilitacion) lineas.push("Inhabilitado desde " + fecha(d.fecha_inhabilitacion) + ".");
+    const v = d.vencimientos && d.vencimientos.mas_antigua;
+    if (v) lineas.push(`Operación pendiente más antigua: ${v.comprobante} del ${fecha(v.fecha)} por ${pesos(v.importe)}` + (v.vencimiento ? `, vence ${fecha(v.vencimiento)}` : "") + ".");
+    if (!d.vencimientos && d.vencimientos_motivo) lineas.push("Deuda vencida y a vencer: " + d.vencimientos_motivo.charAt(0).toLowerCase() + d.vencimientos_motivo.slice(1));
+    lineas.push(`Leído de la base de Tango a las ${HT.hora(estado.hora)} h. Importes en pesos.`);
+    for (const l of lineas) pie.append(el("div", "", l));
+    const det = el("details"); det.append(el("summary", "", "Datos técnicos"));
+    const ta = el("textarea"); ta.readOnly = true; ta.rows = 6; ta.value = JSON.stringify(d.tecnico || {}, null, 1);
+    det.append(ta); pie.append(det);
+    sec.append(pie);
+    return sec;
+  }
+
   function dibujarFicha() {
     const cont = $("detalle");
     const c = clientes.find(x => x.codigo === elegido);
@@ -237,6 +305,8 @@
     sug.title = "A cuánto se le vendió cada artículo, su lista y el costo";
     acc.append(link, sug);
     t.append(acc);
+
+    t.append(seccionCuenta(c));
 
     // Pedidos: pendientes primero
     const peds = (pedidosDe.get(c.codigo) || []).slice().sort((a, b) => (a.estado <= 2 ? 0 : 1) - (b.estado <= 2 ? 0 : 1) || (b.fecha || "").localeCompare(a.fecha || ""));

@@ -834,6 +834,131 @@ def ventas_articulo(codigo: str) -> dict:
     return _remoto("ventas_articulo", {"art": codigo})
 
 
+# ------------------------------------------------------------------ cuenta corriente de un cliente
+# Lo del "Panel de clientes" de Tango (Gestion de clientes, proceso 12321), leido de la base:
+# - GVA14 (ficha del cliente): saldo de cuenta corriente, deudas documentadas (cheques), cupo.
+#   Se lee SELECT * y se toman las columnas que haya, por si el nombre cambia entre versiones.
+# - GVA12 (comprobantes de venta) de los ultimos 12 meses: ventas, notas de credito, cobranzas.
+# - Cuotas pendientes (GVA46, si tiene las columnas esperadas) para deuda vencida / a vencer y la
+#   operacion mas antigua. Ese calculo se muestra solo si su total coincide con el saldo de la
+#   ficha: si no coincide es que la tabla no es lo que se supone, y no se inventa el numero.
+_CUENTA_CLIENTE = r"""
+$out = [ordered]@{}
+$out.cliente = Q "SELECT * FROM GVA14 WHERE COD_CLIENT = '__CLI__'"
+if (-not $out.cliente.Count) { $out.error = 'No encontré ese cliente en la base.'; $out | ConvertTo-Json -Depth 5 -Compress; exit }
+$c12 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'") | ForEach-Object { $_.c })
+$est = ''; if ($c12 -contains 'ESTADO') { $est = ', ESTADO' }
+try { $out.comprobantes = Q "SELECT T_COMP$est, COUNT(*) AS N, SUM(IMPORTE) AS IMPORTE, MIN(FECHA_EMIS) AS DESDE, MAX(FECHA_EMIS) AS HASTA FROM GVA12 WHERE COD_CLIENT = '__CLI__' AND FECHA_EMIS >= DATEADD(month, -12, CAST(GETDATE() AS date)) GROUP BY T_COMP$est" } catch { $out.comprobantes_error = $_.Exception.Message }
+$c46 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA46'") | ForEach-Object { $_.c })
+$out.gva46_columnas = $c46
+if (($c46 -contains 'FECHA_VTO') -and ($c46 -contains 'IMPORTE_VT') -and ($c46 -contains 'T_COMP') -and ($c46 -contains 'N_COMP')) {
+  $w = ''; if ($c46 -contains 'ESTADO_VTO') { $w = " AND ISNULL(v.ESTADO_VTO, '') COLLATE DATABASE_DEFAULT <> 'CAN'" }
+  try { $out.cuotas = Q "SELECT TOP 400 v.*, g.FECHA_EMIS AS F_EMIS FROM GVA46 v JOIN GVA12 g ON g.T_COMP COLLATE DATABASE_DEFAULT = v.T_COMP COLLATE DATABASE_DEFAULT AND g.N_COMP COLLATE DATABASE_DEFAULT = v.N_COMP COLLATE DATABASE_DEFAULT WHERE g.COD_CLIENT = '__CLI__'$w ORDER BY v.FECHA_VTO" } catch { $out.cuotas_error = $_.Exception.Message }
+}
+$out | ConvertTo-Json -Depth 5 -Compress
+"""
+
+_COD_CLIENTE = re.compile(r"[A-Za-z0-9 ._/\-]{1,15}")
+VIGENCIA_CUENTA = 120
+
+
+def _validar_cliente(codigo: str) -> str:
+    codigo = (codigo or "").strip()
+    if not _COD_CLIENTE.fullmatch(codigo):
+        raise ValueError("Código de cliente inválido.")
+    return codigo
+
+
+def _fecha_corta(v) -> str | None:
+    t = str(v or "")[:10]
+    return t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) and not t.startswith("1800") else None
+
+
+def armar_cuenta(datos: dict, hoy: str | None = None) -> dict:
+    """Arma la cuenta del cliente con lo que devolvio la base (separado para poder probarlo)."""
+    hoy = hoy or time.strftime("%Y-%m-%d")
+    cli = (_como_lista(datos.get("cliente")) or [{}])[0]
+    saldo = _num(_campo(cli, "SALDO_CC", "SALDO_CTA_CTE", "SALDO"))
+    doc = _num(_campo(cli, "SALDO_DOC", "SALDO_DOCUM"))
+    cupo = _num(_campo(cli, "CUPO_CREDI", "CUPO_CRED", "CUPO"))
+    total = None if saldo is None and doc is None else round((saldo or 0) + (doc or 0), 2)
+    res = {"codigo": str(cli.get("COD_CLIENT") or "").strip(), "razon_social": str(cli.get("RAZON_SOCI") or "").strip(),
+           "saldo_cc": saldo, "deudas_documentadas": doc, "total_deuda": total, "cupo": cupo,
+           "credito_disponible": round(cupo - total, 2) if cupo is not None and total is not None else None,
+           "fecha_inhabilitacion": _fecha_corta(cli.get("FECHA_INHA")), "ultimos_12_meses": None,
+           "vencimientos": None, "vencimientos_motivo": "",
+           "tecnico": {"gva14": {k: v for k, v in cli.items() if re.search(r"SALDO|CUPO|INHA|CRED", k)},
+                       "gva46_columnas": datos.get("gva46_columnas"),
+                       "comprobantes": _como_lista(datos.get("comprobantes")),
+                       **{k: datos[k] for k in ("comprobantes_error", "cuotas_error") if datos.get(k)}}}
+    # Ultimos 12 meses (los anulados, si GVA12 los marca, no cuentan)
+    if not datos.get("comprobantes_error"):
+        sumas: dict[str, dict] = {}
+        for f in _como_lista(datos.get("comprobantes")):
+            if str(f.get("ESTADO") or "").strip().upper() in ("ANU", "A"):
+                continue
+            t = str(f.get("T_COMP") or "").strip()
+            x = sumas.setdefault(t, {"n": 0, "importe": 0.0})
+            x["n"] += int(f.get("N") or 0)
+            x["importe"] = round(x["importe"] + (_num(f.get("IMPORTE")) or 0), 2)
+        cero = {"n": 0, "importe": 0.0}
+        fac, nd, nc, rec = (sumas.get(t, cero) for t in ("FAC", "N/D", "N/C", "REC"))
+        res["ultimos_12_meses"] = {
+            "facturas": fac, "notas_credito": nc, "notas_debito": nd, "cobranzas": rec,
+            "ventas_netas": round(fac["importe"] + nd["importe"] - nc["importe"], 2)}
+    # Vencimientos: solo si cierran con el saldo de la ficha
+    cuotas = _como_lista(datos.get("cuotas"))
+    if datos.get("cuotas_error"):
+        res["vencimientos_motivo"] = "No se pudieron leer las cuotas pendientes."
+    elif "cuotas" not in datos:
+        res["vencimientos_motivo"] = "La tabla de cuotas no tiene la forma esperada."
+    else:
+        vencida = a_vencer = 0.0
+        mas_vieja = None
+        for q in cuotas:
+            imp = _num(q.get("IMPORTE_VT")) or 0.0
+            if str(q.get("T_COMP") or "").strip() == "N/C":
+                imp = -abs(imp)
+            vto = _fecha_corta(q.get("FECHA_VTO")) or ""
+            if vto and vto < hoy:
+                vencida += imp
+            else:
+                a_vencer += imp
+            if imp > 0 and (mas_vieja is None or (_fecha_corta(q.get("F_EMIS")) or "9") < mas_vieja["fecha"]):
+                mas_vieja = {"fecha": _fecha_corta(q.get("F_EMIS")) or vto, "vencimiento": vto or None,
+                             "comprobante": f'{str(q.get("T_COMP") or "").strip()} {_numero_comprobante(str(q.get("N_COMP") or ""))}',
+                             "importe": round(imp, 2)}
+        suma = round(vencida + a_vencer, 2)
+        if saldo is not None and abs(suma - saldo) <= max(1.0, abs(saldo) * 0.005):
+            res["vencimientos"] = {"vencida": round(vencida, 2), "a_vencer": round(a_vencer, 2), "mas_antigua": mas_vieja}
+        else:
+            res["vencimientos_motivo"] = "Las cuotas pendientes no cierran con el saldo de la ficha: no se muestran para no dar un número equivocado."
+            res["tecnico"]["cuotas_suma"] = suma
+            res["tecnico"]["cuotas_muestra"] = [_sin_vacios(q) for q in cuotas[:5]]
+    return res
+
+
+def _cuenta_cliente_local(codigo: str) -> dict:
+    codigo = _validar_cliente(codigo)
+    clave = ("cuenta", codigo)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_CUENTA:
+        return _cache[clave][1]
+    datos = _correr(_CUENTA_CLIENTE.replace("__CLI__", codigo.replace("'", "''")), tiempo=90)
+    if datos.get("error"):
+        return {"error": datos["error"]}
+    res = armar_cuenta(datos)
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def cuenta_cliente(codigo: str) -> dict:
+    """Saldo, cheques, cupo, ventas y cobranzas del ultimo año y vencimientos de un cliente."""
+    codigo = _validar_cliente(codigo)
+    if es_servidor():
+        return _cuenta_cliente_local(codigo)
+    return _remoto("cuenta_cliente", {"cli": codigo})
+
+
 # ------------------------------------------------------------------ aduana de una carpeta
 # Diagnostico (solo lectura): que comprobantes de proveedor estan atados a una carpeta
 # (CPA77) o son de Aduana cerca de la fecha del despacho, y en que cuentas contables
@@ -1084,6 +1209,8 @@ def responder_remoto(ruta: str, qs: dict):
         return _valorizacion_local()
     if ruta == "ventas_articulo":
         return _ventas_articulo_local(p("art"))
+    if ruta == "cuenta_cliente":
+        return _cuenta_cliente_local(p("cli"))
     if ruta == "aduana":
         return _aduana_local(int(p("carpeta")))
     if ruta == "id_factura":
