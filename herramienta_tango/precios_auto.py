@@ -10,8 +10,9 @@ lista, se agrega con el precio cotizado. Decidido por Sebastian el 26/11/2026:
   - si la cotizacion y la lista estan en monedas distintas, no se toca (no se convierte).
 
 Corre solo en la Herramienta del servidor (las de otras PCs no escriben, para no repetir cambios).
-Tango no avisa cuando se crea una cotizacion: se revisa cada CADA_SEGUNDOS. La primera vez se
-arranca desde la ultima cotizacion que existe, sin tocar el historial.
+Tango no avisa cuando se crea o modifica una cotizacion: se revisa cada CADA_SEGUNDOS. La primera
+vez se arranca desde la ultima cotizacion que existe, sin tocar el historial. Despues se miran las
+mas recientes (desde el arranque) y se procesa cada una cuando aparece o cuando cambia.
 """
 
 from __future__ import annotations
@@ -35,6 +36,12 @@ MAX_HISTORIAL = 60
 
 def _ruta():
     return config.CARPETA / "precios_automaticos.json"
+
+
+def firma(c: dict) -> str:
+    """Lo que importa de una cotizacion: si cambia, se vuelve a procesar."""
+    renglones = ";".join(f"{r.get('codigo')}:{r.get('precio')}" for r in c.get("renglones") or [])
+    return f"{c.get('estado')}|{c.get('id_lista')}|{c.get('en_pesos')}|{renglones}"
 
 
 def _corto(numero: str) -> str:
@@ -75,24 +82,43 @@ class PreciosDesdeCotizaciones:
         threading.Thread(target=ciclo, name="precios-automaticos", daemon=True).start()
 
     def revisar(self) -> list[dict]:
-        """Procesa las cotizaciones nuevas. Devuelve lo que hizo con cada una."""
+        """Procesa las cotizaciones nuevas y las que cambiaron (precio, estado, renglones) desde la
+        ultima vez. Cada vez se miran las mas recientes desde que se activo; una cotizacion se vuelve
+        a procesar solo si cambio, asi una modificada despues de emitirla (o que se autorizo mas
+        tarde) tambien pasa a la lista. Devuelve lo que hizo con cada una."""
         with self._lock:
             estado = self.leer()
             if estado.get("desde_id") is None:
                 datos = base_tango.cotizaciones_desde(2 ** 31 - 1)       # solo para saber el ID mas alto
-                estado["desde_id"] = datos["maximo"]
+                estado["desde_id"] = estado["inicio_id"] = datos["maximo"]
                 estado["inicio"] = datetime.now().isoformat(timespec="seconds")
                 self._guardar(estado)
                 log.info(f"Precios automáticos: se arranca desde la cotización {datos['maximo']}")
                 return []
-            datos = base_tango.cotizaciones_desde(estado["desde_id"])
+            if estado.get("inicio_id") is None:
+                # instalaciones anteriores: el arranque fue antes de la primera cotizacion procesada
+                ids = [h["id"] for h in estado.get("historial", []) if isinstance(h.get("id"), int)]
+                estado["inicio_id"] = (min(ids) - 1) if ids else estado["desde_id"]
+            datos = base_tango.cotizaciones_desde(estado["inicio_id"])
+            firmas = estado.setdefault("firmas", {})
             hechos = []
-            for c in datos["cotizaciones"]:
+            for c in sorted(datos["cotizaciones"], key=lambda x: x["id"]):
+                f = firma(c)
+                clave = str(c["id"])
+                if firmas.get(clave) == f:
+                    continue
+                vista_antes = clave in firmas or c["id"] <= (estado.get("desde_id") or 0)
                 r = self.procesar(c)
+                if vista_antes:
+                    r["revision"] = True                     # se proceso antes y cambio
                 hechos.append(r)
-                estado["desde_id"] = c["id"]
+                firmas[clave] = f
+                estado["desde_id"] = max(estado.get("desde_id") or 0, c["id"])
                 estado.setdefault("historial", []).append(r)
                 self._guardar(estado)
+            # solo se recuerdan las firmas de las cotizaciones que todavia se miran
+            vigentes = {str(c["id"]) for c in datos["cotizaciones"]}
+            estado["firmas"] = {k: v for k, v in firmas.items() if k in vigentes}
             estado["ultima_revision"] = datetime.now().isoformat(timespec="seconds")
             self._guardar(estado)
             return hechos

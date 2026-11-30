@@ -106,6 +106,30 @@ class TestPreciosAuto(unittest.TestCase):
         self.assertEqual(pa.leer()["desde_id"], 1021)
         self.assertEqual(pa.leer()["historial"][-1]["cotizacion"], "BA3231")
 
+    def test_modificada_o_autorizada_despues_se_vuelve_a_procesar(self):
+        pa = self.armar()
+        with mock.patch.object(base_tango, "cotizaciones_desde", return_value={"maximo": 1020, "cotizaciones": []}):
+            pa.revisar()
+        pendiente = cot(i=1021, estado=1)
+        with mock.patch.object(base_tango, "cotizaciones_desde", return_value={"maximo": 1021, "cotizaciones": [pendiente]}):
+            self.assertIn("No está emitida", pa.revisar()[0]["motivo"])
+        with mock.patch.object(base_tango, "cotizaciones_desde", return_value={"maximo": 1021, "cotizaciones": [pendiente]}):
+            self.assertEqual(pa.revisar(), [])                          # sin cambios: no se repite
+        emitida = cot(i=1021, renglones=[{"codigo": "A1", "precio": 14.20}])
+        with mock.patch.object(base_tango, "cotizaciones_desde", return_value={"maximo": 1021, "cotizaciones": [emitida]}) as q:
+            r = pa.revisar()
+        q.assert_called_once_with(1020)                                  # siempre desde el arranque
+        self.assertTrue(r[0]["revision"])
+        self.assertEqual(self.s.editor.cambios[-1][:2], (500, 14.20))
+
+    def test_instalacion_anterior_toma_el_arranque_del_historial(self):
+        import json
+        self.ruta.write_text(json.dumps({"desde_id": 1030, "historial": [{"id": 1025}, {"id": 1029}]}), encoding="utf-8")
+        pa = self.armar()
+        with mock.patch.object(base_tango, "cotizaciones_desde", return_value={"maximo": 1030, "cotizaciones": []}) as q:
+            pa.revisar()
+        q.assert_called_once_with(1024)
+
     def test_script_solo_lectura(self):
         self.assertNotRegex(base_tango._COTIZACIONES_DESDE.upper(), r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|EXEC)\b")
 

@@ -210,7 +210,7 @@
           if (h.cambios && h.cambios.length) partes.push(`subió ${h.cambios.map(x => `${x.articulo} ${fmtPrecio.format(x.antes)} → ${fmtPrecio.format(x.despues)}`).join(", ")}`);
           if (h.agregados && h.agregados.length) partes.push(`agregó ${h.agregados.map(x => `${x.articulo} ${fmtPrecio.format(x.precio)}`).join(", ")}`);
           if (h.omitidos && h.omitidos.length) partes.push(`sin cambios: ${h.omitidos.map(x => `${x.articulo} (${x.motivo})`).join(", ")}`);
-          l.append(el("li", "", `${h.cotizacion} · ${h.cliente}${h.lista ? " · " + h.lista : ""}: ${h.motivo || partes.join(" · ") || "nada para cambiar"}`));
+          l.append(el("li", "", `${h.cotizacion}${h.revision ? " (modificada)" : ""} · ${h.cliente}${h.lista ? " · " + h.lista : ""}: ${h.motivo || partes.join(" · ") || "nada para cambiar"}`));
         }
         if (pa.activo && !(pa.historial || []).length) l.append(el("li", "", "Todavía no se emitió ninguna cotización desde que se activó."));
         auto.append(l);

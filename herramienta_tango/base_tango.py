@@ -1060,7 +1060,7 @@ def aduana_carpeta(carpeta: int) -> dict:
 _COTIZACIONES_DESDE = r"""
 $out = [ordered]@{}
 $out.maximo = (Q "SELECT ISNULL(MAX(ID_GVA08), 0) AS m FROM GVA08")[0].m
-$out.cabeceras = Q "SELECT TOP 40 * FROM GVA08 WHERE ID_GVA08 > __DESDE__ ORDER BY ID_GVA08"
+$out.cabeceras = Q "SELECT TOP 60 * FROM GVA08 WHERE ID_GVA08 > __DESDE__ ORDER BY ID_GVA08 DESC"
 $cols = @(Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA09'" | ForEach-Object { $_.c })
 if ($out.cabeceras.Count) {
   $ids = ($out.cabeceras | ForEach-Object { [int]$_.ID_GVA08 }) -join ','
@@ -1096,7 +1096,7 @@ def _cotizaciones_desde_local(desde_id: int) -> dict:
 
 
 def cotizaciones_desde(desde_id: int) -> dict:
-    """Cotizaciones con ID_GVA08 > desde_id (hasta 40), con sus renglones, y el ID mas alto (base, solo lectura).
+    """Las 60 cotizaciones mas nuevas con ID_GVA08 > desde_id, con sus renglones, y el ID mas alto (base, solo lectura).
     Solo se usa en la Herramienta del servidor."""
     return _cotizaciones_desde_local(desde_id)
 
