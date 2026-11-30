@@ -9,17 +9,33 @@ Se lee de la base de Tango (solo lectura, con base_tango):
   STA08  partidas: las que creo cada despacho de la carpeta (N_DESPACHO, FECHA)
   CPA01  proveedores
 
-"En camino" = pedido - nacionalizado, en carpetas que no estan cerradas.
-De la cabecera (CPA65) los nombres de algunas columnas varian: se buscan por nombre
-parecido y la respuesta dice cuales encontro, para poder ajustarlo si hace falta.
+Cabecera (CPA65), columnas reales en la base (revisado el 30/11/2026):
+  ESTADO_CAR  A = abierta (orden al proveedor, todavia sin factura atada)
+              V = vigente (ya tiene factura del proveedor, CPA77)
+              C = cerrada
+  FEC_APERT   fecha de apertura      FEC_VIGENC  fecha de vigencia
+  MON_CTE     en moneda corriente     MON_ORIGEN  "D.M." (dolares) u "OTRA"
+  COTIZ, OBSERVACIO, LEYENDA1..5
+
+"En camino" = pedido - nacionalizado, en carpetas que no estan cerradas y que tuvieron
+movimiento en el ultimo año. En Tango quedan muchas carpetas A o V de hace años que nunca
+se cerraron (ordenes que no se embarcaron, o que llegaron por otra carpeta): esas se marcan
+"sin_movimiento" y no se cuentan como mercaderia en camino.
+De la cabecera los nombres se buscan tambien por nombre parecido, por si otra version de
+Tango los cambia; la respuesta dice cuales encontro.
 """
 
 from __future__ import annotations
 
+import datetime
 import re
 from collections import defaultdict
 
 EPS = 0.0001
+# Carpeta no cerrada sin apertura ni despacho en este tiempo: se considera abandonada
+DIAS_SIN_MOVIMIENTO = 365
+
+ESTADOS = {"A": "Abierta", "V": "Vigente", "C": "Cerrada"}
 
 
 def _num(v) -> float:
@@ -65,51 +81,72 @@ def _cerrada(estado) -> bool:
 
 
 def _moneda(cab: dict) -> str:
+    """MON_CTE dice si la carpeta esta en moneda corriente; si no, MON_ORIGEN dice cual."""
+    origen = _txt(_campo(cab, "MON_ORIGEN", "MONEDA", "COD_MONEDA", "DESC_MONED"))
+    extranjera = {"D.M.": "US$", "DM": "US$", "U$S": "US$", "USD": "US$", "DOLAR": "US$", "OTRA": "Otra"}.get(origen.upper(), origen)
     if "MON_CTE" in {k.upper() for k in cab}:
         v = _campo(cab, "MON_CTE")
-        if isinstance(v, bool):
-            return "$" if v else "US$"
-        if _txt(v).upper() in ("S", "1", "TRUE"):
+        if v is True or _txt(v).upper() in ("S", "1", "TRUE"):
             return "$"
-        if _txt(v).upper() in ("N", "0", "FALSE"):
-            return "US$"
-    m = _txt(_campo(cab, "MONEDA", "COD_MONEDA", "DESC_MONED"))
-    return {"D.M.": "US$", "DM": "US$", "U$S": "US$", "USD": "US$", "DOLAR": "US$"}.get(m.upper(), m)
+        return extranjera or "US$"
+    return extranjera
 
 
-def armar(datos: dict) -> dict:
+def _fecha(v) -> str | None:
+    """'2016-05-03...' -> '2016-05-03'. Tango usa 1800-01-01 como fecha vacia."""
+    t = _txt(v)[:10]
+    return t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) and t > "1900" else None
+
+
+def _cabecera_vacia(idc: str) -> dict:
+    return {"id": idc, "numero": numero_carpeta(idc), "corto": numero_corto(idc), "fecha": None, "vigencia": None,
+            "estado": "", "estado_texto": "", "cerrada": False, "proveedor": "", "moneda": "", "cotizacion": None,
+            "referencia": "", "renglones": [], "despachos": []}
+
+
+def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
     """De las filas leidas de la base a carpetas y a un resumen por articulo."""
     filas = lambda k: [] if datos.get(k) is None else (datos[k] if isinstance(datos[k], list) else [datos[k]])
+    hoy = hoy or datetime.date.today()
+    limite = (hoy - datetime.timedelta(days=DIAS_SIN_MOVIMIENTO)).isoformat()
     cabeceras = {}
     for c in filas("carpetas"):
         idc = _txt(_campo(c, "ID_CARPETA", "N_CARPETA", "NRO_CARPETA"))
         if not idc:
             continue
-        estado = _campo(c, "ESTADO", "EST_CARPET", "CERRADA")
-        cabeceras[idc] = {
-            "id": idc, "numero": numero_carpeta(idc), "corto": numero_corto(idc),
-            "fecha": _txt(_campo(c, "FECHA_APER", "FECHA_ALTA", "FECHA_EMIS", "FECHA"))[:10] or None,
-            "estado": _txt(estado), "cerrada": _cerrada(estado),
+        estado = _txt(_campo(c, "ESTADO_CAR", "ESTADO", "EST_CARPET", "CERRADA"))
+        cab = _cabecera_vacia(idc)
+        cab.update({
+            "fecha": _fecha(_campo(c, "FEC_APERT", "FECHA_APER", "FECHA_ALTA", "FECHA_EMIS", "FECHA")),
+            "vigencia": _fecha(_campo(c, "FEC_VIGENC", "FECHA_VIGE")),
+            "estado": estado, "estado_texto": ESTADOS.get(estado.upper(), estado), "cerrada": _cerrada(estado),
             "proveedor": _txt(_campo(c, "NOMBRE_PROVEEDOR")) or _txt(_campo(c, "COD_PROVEE")),
-            "moneda": _moneda(c), "cotizacion": _num(_campo(c, "COTIZACION", "COTIZ")) or None,
-            "referencia": _txt(_campo(c, "LEYENDA", "OBSERVACIO", "REFERENCIA", "DESCRIPCIO")),
-            "renglones": [], "despachos": [],
-        }
+            "moneda": _moneda(c), "cotizacion": _num(_campo(c, "COTIZ", "COTIZACION")) or None,
+            "referencia": _txt(_campo(c, "OBSERVACIO", "LEYENDA", "REFERENCIA", "DESCRIPCIO")),
+        })
+        cabeceras[idc] = cab
     for d in filas("despachos"):
         idc = _txt(d.get("ID_CARPETA"))
         if idc in cabeceras:
-            x = {"despacho": _txt(d.get("N_DESPACHO")), "partida": _txt(d.get("N_PARTIDA")), "fecha": _txt(d.get("FECHA"))[:10] or None}
+            x = {"despacho": _txt(d.get("N_DESPACHO")), "partida": _txt(d.get("N_PARTIDA")), "fecha": _fecha(d.get("FECHA"))}
             if x not in cabeceras[idc]["despachos"]:
                 cabeceras[idc]["despachos"].append(x)
+
+    # Ultimo movimiento: apertura o ultimo despacho. Sin ninguna fecha no se puede juzgar: no se marca.
+    for cab in cabeceras.values():
+        cab["despachos"].sort(key=lambda x: x["fecha"] or "")
+        fechas = [f for f in [cab["fecha"]] + [x["fecha"] for x in cab["despachos"]] if f]
+        cab["ultimo_movimiento"] = max(fechas) if fechas else None
+        cab["sin_movimiento"] = (not cab["cerrada"] and cab["ultimo_movimiento"] is not None
+                                 and cab["ultimo_movimiento"] < limite)
 
     por_articulo: dict[str, dict] = defaultdict(lambda: {"en_camino": 0.0, "carpetas_en_camino": [], "compras": []})
     for r in filas("renglones"):
         idc = _txt(r.get("ID_CARPETA"))
         cab = cabeceras.get(idc)
         if cab is None:
-            cab = cabeceras[idc] = {"id": idc, "numero": numero_carpeta(idc), "corto": numero_corto(idc), "fecha": None, "estado": "",
-                                    "cerrada": False, "proveedor": "", "moneda": "", "cotizacion": None, "referencia": "",
-                                    "renglones": [], "despachos": []}
+            cab = cabeceras[idc] = _cabecera_vacia(idc)
+            cab["ultimo_movimiento"], cab["sin_movimiento"] = None, False
         cod = _txt(r.get("COD_ARTICU"))
         eq = _num(r.get("CAN_EQUIVA")) or 1.0
         pedido, llego = _num(r.get("CANT_PEDID")), _num(r.get("CANT_NACIO"))
@@ -121,21 +158,23 @@ def armar(datos: dict) -> dict:
                    "falta_stock": round(falta * eq, 4), "precio_stock": round(precio / eq, 4) if eq else None}
         cab["renglones"].append(renglon)
         a = por_articulo[cod]
-        if falta > EPS and not cab["cerrada"]:
+        if falta > EPS and not cab["cerrada"] and not cab["sin_movimiento"]:
             a["en_camino"] += falta * eq
             a["carpetas_en_camino"].append({"id": cab["id"], "carpeta": cab["numero"], "corto": cab["corto"], "fecha": cab["fecha"], "proveedor": cab["proveedor"],
                                             "falta": renglon["falta_stock"], "pedido": round(pedido * eq, 4), "llego": round(llego * eq, 4),
-                                            "estado": cab["estado"]})
+                                            "estado": cab["estado_texto"] or cab["estado"]})
         if precio > 0:
+            # "A" = orden sin factura del proveedor: el precio es el de la orden, no una compra hecha
             a["compras"].append({"id": cab["id"], "carpeta": cab["numero"], "corto": cab["corto"], "fecha": cab["fecha"], "proveedor": cab["proveedor"],
                                  "moneda": cab["moneda"], "precio": renglon["precio_stock"], "precio_compra": precio, "equivalencia": eq,
-                                 "cantidad": round(pedido * eq, 4)})
+                                 "cantidad": round(pedido * eq, 4), "facturada": cab["estado"].upper() != "A"})
     for a in por_articulo.values():
         a["en_camino"] = round(a["en_camino"], 4)
         a["compras"].sort(key=lambda x: (x["fecha"] or "", x["carpeta"]), reverse=True)
-        a["ultima_compra"] = a["compras"][0] if a["compras"] else None
+        hechas = [x for x in a["compras"] if x["facturada"]]
+        a["ultima_compra"] = hechas[0] if hechas else (a["compras"][0] if a["compras"] else None)
         a["compras"] = a["compras"][:10]
     carpetas = sorted(cabeceras.values(), key=lambda c: (c["fecha"] or "", c["id"]), reverse=True)
     columnas = filas("columnas")
     return {"carpetas": carpetas, "articulos": {k: v for k, v in por_articulo.items() if k},
-            "columnas_carpeta": [_txt(x) for x in columnas]}
+            "columnas_carpeta": [_txt(x) for x in columnas], "dias_sin_movimiento": DIAS_SIN_MOVIMIENTO}

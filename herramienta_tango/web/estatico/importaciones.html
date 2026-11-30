@@ -125,7 +125,9 @@
   let abiertaInicial = false;
   let filtro = vista === "camino" ? "todo" : "abiertas";
 
-  const pendiente = c => !c.cerrada && c.renglones.some(r => r.falta > EPS);
+  const conFalta = c => c.renglones.some(r => r.falta > EPS);
+  const pendiente = c => !c.cerrada && !c.sin_movimiento && conFalta(c);
+  const diasSinMov = () => (datos && datos.dias_sin_movimiento) || 365;
   const avance = c => {
     const ped = c.renglones.reduce((a, r) => a + r.pedido, 0), lleg = c.renglones.reduce((a, r) => a + Math.min(r.nacionalizado, r.pedido), 0);
     return ped > EPS ? Math.round(100 * lleg / ped) : 0;
@@ -133,12 +135,20 @@
   const total = c => c.renglones.reduce((a, r) => a + r.pedido * r.precio, 0);
   const desc = cod => (arts.get(cod) || {}).desc || "";
   const um = cod => unidad((arts.get(cod) || {}).um);
-  const textoEstado = c => c.cerrada ? "Cerrada" : pendiente(c) ? "Abierta" : "Abierta · llegó todo";
+  // En Tango: A = abierta (sin factura del proveedor), V = vigente (ya facturada), C = cerrada
+  const estadoTango = c => (c.estado || "").toUpperCase() === "A" ? "sin facturar" : (c.estado || "").toUpperCase() === "V" ? "facturada" : "";
+  const textoEstado = c => c.cerrada ? "Cerrada"
+    : c.sin_movimiento ? "Sin movimiento"
+    : pendiente(c) ? ["En camino", estadoTango(c)].filter(Boolean).join(" · ")
+    : "Llegó todo · sin cerrar";
+  const claseEstado = c => "etiqueta-estado " + (c.cerrada ? "e-cerrado" : c.sin_movimiento ? "e-sin-entregar" : pendiente(c) ? "e-parcial" : "e-entregado");
 
   const FILTROS = {
     carpetas: [
-      { id: "abiertas", titulo: "Con mercadería en camino", f: pendiente, ayuda: "Carpetas abiertas a las que todavía les falta llegar algo." },
-      { id: "sin-cerrar", titulo: "Abiertas", f: c => !c.cerrada, ayuda: "Todas las carpetas que no están cerradas en Tango." },
+      { id: "abiertas", titulo: "Con mercadería en camino", f: pendiente, ayuda: "Carpetas no cerradas, con movimiento en el último año, a las que todavía les falta llegar algo." },
+      { id: "sin-movimiento", titulo: "Sin movimiento", f: c => !c.cerrada && c.sin_movimiento,
+        get ayuda() { return `Siguen abiertas en Tango pero no tuvieron apertura ni despachos en más de ${diasSinMov()} días: no se cuentan como mercadería en camino. Lo más probable es que haya que cerrarlas en Tango.`; } },
+      { id: "sin-cerrar", titulo: "Abiertas", f: c => !c.cerrada, ayuda: "Todas las carpetas que no están cerradas en Tango (abiertas y vigentes), incluidas las viejas sin movimiento." },
       { id: "cerradas", titulo: "Cerradas", f: c => c.cerrada, ayuda: "Carpetas cerradas: ya no se espera nada de ellas." },
       { id: "todas", titulo: "Todas", f: () => true, ayuda: "Todas las carpetas de importación de Tango." },
     ],
@@ -207,10 +217,10 @@
     for (const c of lista) {
       const b = el("button", "car"); b.type = "button"; b.setAttribute("aria-pressed", String(c.id === elegida));
       const der = el("span", "der");
-      der.append(el("span", "etiqueta-estado " + (c.cerrada ? "e-cerrado" : pendiente(c) ? "e-parcial" : "e-entregado"), textoEstado(c)), el("br"), fecha(c.fecha));
+      der.append(el("span", claseEstado(c), textoEstado(c)), el("br"), fecha(c.fecha));
       const a = avance(c);
       const meta = el("span", "meta");
-      const barra = el("span", "avance" + (a < 100 && !c.cerrada ? " parcial" : "")); const i = el("i"); i.style.width = a + "%"; barra.append(i);
+      const barra = el("span", "avance" + (a < 100 && pendiente(c) ? " parcial" : "")); const i = el("i"); i.style.width = a + "%"; barra.append(i);
       meta.append(barra, `${c.renglones.length} art. · llegó ${a}%`);
       b.append(el("span", "num", "Carpeta " + c.corto), el("span", "prov", c.proveedor || "Sin proveedor"), der, meta);
       b.addEventListener("click", () => {
@@ -231,18 +241,22 @@
     if (!c) { cont.replaceChildren(); return; }
     const t = el("article", "tarjeta ficha");
     const volver = el("button", "boton volver", "‹ Carpetas"); volver.type = "button"; volver.addEventListener("click", () => history.back());
-    t.append(volver, el("span", "etiqueta-estado " + (c.cerrada ? "e-cerrado" : pendiente(c) ? "e-parcial" : "e-entregado"), textoEstado(c)),
+    t.append(volver, el("span", claseEstado(c), textoEstado(c)),
              el("h2", "", "Carpeta " + c.numero), el("div", "prov", c.proveedor || "Sin proveedor"));
+    if (c.sin_movimiento) t.append(el("p", "nota", `En Tango sigue ${(c.estado_texto || "abierta").toLowerCase()}, pero no tiene movimiento desde el ${fecha(c.ultimo_movimiento)}. ` +
+      "No se cuenta como mercadería en camino; si ya no se espera nada, conviene cerrarla en Tango."));
     const d = el("div", "datos-car");
     const dato = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); d.append(x); };
-    dato("Apertura", fecha(c.fecha)); dato("Estado en Tango", c.estado); dato("Moneda", c.moneda);
+    dato("Apertura", fecha(c.fecha)); dato("Vigencia", c.vigencia ? fecha(c.vigencia) : "");
+    dato("Estado en Tango", [c.estado_texto || c.estado, estadoTango(c)].filter(Boolean).join(" · "));
+    dato("Último movimiento", c.ultimo_movimiento ? fecha(c.ultimo_movimiento) : ""); dato("Moneda", c.moneda);
     dato("Cotización", c.cotizacion ? fmtPrecio.format(c.cotizacion) : ""); dato("Total pedido", `${c.moneda || ""} ${fmtPrecio.format(total(c))}`.trim());
     if (c.referencia) dato("Referencia", c.referencia);
     t.append(d);
     const a = avance(c);
     const av = el("div", "avance-car");
     av.append(el("span", "", c.cerrada ? `Cerrada · llegó el ${a}% de lo pedido` : `Llegó el ${a}% de lo pedido`));
-    const barra = el("span", "avance" + (a < 100 && !c.cerrada ? " parcial" : "")); const i = el("i"); i.style.width = a + "%"; barra.append(i);
+    const barra = el("span", "avance" + (a < 100 && pendiente(c) ? " parcial" : "")); const i = el("i"); i.style.width = a + "%"; barra.append(i);
     av.append(barra); t.append(av);
     const acc = el("div", "ficha-acciones");
     const link = el("button", "boton chico", "Copiar link"); link.type = "button";
@@ -257,25 +271,27 @@
     const tabla = el("table", "tabla"); const th = el("tr");
     for (const [x, cl] of [["Artículo", ""], ["Pedido", "der"], ["Llegó", "der"], ["Falta", "der"], ["Precio", "der"], ["Subtotal", "der"]]) th.append(el("th", cl, x));
     const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    const espera = !c.cerrada && !c.sin_movimiento;
     for (const r of c.renglones) {
-      const tr = el("tr", r.falta > EPS && !c.cerrada && r.nacionalizado > EPS ? "parcial" : "");
+      const tr = el("tr", r.falta > EPS && espera && r.nacionalizado > EPS ? "parcial" : "");
       const art = el("td"); const l = el("a", "", desc(r.codigo) || r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
       l.style.fontWeight = "600"; art.append(l, el("div", "nota", r.codigo + (Math.abs(r.equivalencia - 1) > EPS ? ` · equivalencia ${num(r.equivalencia)}` : "")));
       art.lastChild.style.margin = "0";
       const mr = el("div", "m-resumen");
       mr.append(`Pedido ${num(r.pedido)} · llegó ${num(r.nacionalizado)}`);
-      if (r.falta > EPS && !c.cerrada) mr.append(" · ", el("b", "falta", `faltan ${num(r.falta)}`));
+      if (r.falta > EPS && espera) mr.append(" · ", el("b", "falta", `faltan ${num(r.falta)}`));
       if (r.precio) mr.append(` · ${c.moneda || ""} ${fmtPrecio.format(r.precio)} c/u`);
       art.append(mr);
       tr.append(art, el("td", "der m-oculto", num(r.pedido)), el("td", "der m-oculto", r.nacionalizado ? num(r.nacionalizado) : "—"),
-        el("td", "der m-oculto falta" + (r.falta > EPS && !c.cerrada ? " hay" : ""), r.falta > EPS ? num(r.falta) : "—"),
+        el("td", "der m-oculto falta" + (r.falta > EPS && espera ? " hay" : ""), r.falta > EPS ? num(r.falta) : "—"),
         el("td", "der m-oculto", r.precio ? fmtPrecio.format(r.precio) : "—"), el("td", "der", r.precio ? fmtPrecio.format(r.pedido * r.precio) : "—"));
       tb.append(tr);
     }
     tabla.append(thead, tb);
     const env = el("div", "tabla-envoltura"); env.append(tabla);
     s.append(env, el("div", "total-car", `Total pedido: ${c.moneda || ""} ${fmtPrecio.format(total(c))}`.trim()));
-    if (c.cerrada && c.renglones.some(r => r.falta > EPS)) s.append(el("p", "nota", "La carpeta está cerrada: lo que figura como faltante ya no se espera."));
+    if (c.cerrada && conFalta(c)) s.append(el("p", "nota", "La carpeta está cerrada: lo que figura como faltante ya no se espera."));
+    else if (c.sin_movimiento && conFalta(c)) s.append(el("p", "nota", "La carpeta no tiene movimiento hace más de un año: lo que figura como faltante no se cuenta como en camino."));
     t.append(s);
 
     // Despachos y partidas

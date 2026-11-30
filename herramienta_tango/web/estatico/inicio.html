@@ -359,7 +359,7 @@
   // ---------------------------------------------------------------- importaciones en camino
   async function importaciones(forzar) {
     const pintar = d => {
-      const abiertas = d.datos.carpetas.filter(c => !c.cerrada && c.renglones.some(r => r.falta > EPS))
+      const abiertas = d.datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && c.renglones.some(r => r.falta > EPS))
         .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
       panel("imp", lista(abiertas.map(c => {
         const ped = c.renglones.reduce((t, r) => t + r.pedido, 0), lleg = c.renglones.reduce((t, r) => t + Math.min(r.nacionalizado, r.pedido), 0);
