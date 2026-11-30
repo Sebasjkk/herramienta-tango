@@ -123,6 +123,7 @@ def _main_demo(args) -> int:
     contexto.modo_demo = True
     contexto._servicio = contexto._armar_servicio("http://demo:17000", "demo")
     contexto.probar_conexion()
+    contexto.cotizar = demo.cotizar_demo(contexto)
     contexto.actualizador = Actualizador(VERSION, "", 0, False, lambda: None)
     contexto.actualizador.estado.estado = "desactivado"
     try:
@@ -239,6 +240,14 @@ def main(argv: list[str] | None = None) -> int:
         from .precios_auto import PreciosDesdeCotizaciones
         contexto.precios_auto = PreciosDesdeCotizaciones(contexto.servicio)
         contexto.precios_auto.iniciar()
+        # Cotizar: encuentra en Tango las cotizaciones que Gus carga (cada 2 minutos)
+        from .cotizar import Cotizar
+        contexto.cotizar = Cotizar(contexto.servicio)
+        contexto.cotizar.iniciar()
+
+    # Aviso de cotizaciones para cargar: en la PC de quien las carga (no en el servidor ni como servicio)
+    if configurado and config.avisos_cotizaciones() and contexto.avisos_disponibles():
+        contexto.iniciar_avisos()
 
     if cfg.repo_actualizaciones:
         actualizador.iniciar()

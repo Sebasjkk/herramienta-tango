@@ -566,3 +566,12 @@ dialog, .paleta, .buscador input:focus { background: var(--vidrio-fuerte) !impor
   .tarjeta, .app .cifra, .app .panel, .cabecera .datos, .filtro, .pestana, .boton:not(.primario):not(.peligro),
   .buscador input, dialog, .paleta, button.cot, button.seg-cot, button.cli, button.rem, button.car, button.reciente { background: var(--papel) !important; }
 }
+
+/* Numero de pendientes al lado de un modulo del menu (Cotizar) */
+.nav-item a { position: relative; }
+.insignia[hidden] { display: none; }
+.insignia { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--oxido); color: #fff;
+            font-size: .72rem; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 959px) {
+  .insignia { position: absolute; top: 4px; left: calc(50% + 4px); margin: 0; min-width: 17px; height: 17px; line-height: 17px; padding: 0 4px; font-size: .66rem; }
+}

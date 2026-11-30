@@ -60,6 +60,22 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /mezclas/planilla.xlsx?ids=1,2   planilla de Egresos de Stock para importar en Tango
     GET /api/sesion                  si se pueden modificar precios y quien esta adentro
 
+Cotizar (Fran pide la cotizacion, Gus la carga en Tango; se guarda en la Herramienta del servidor):
+
+    GET /api/cotizar                 todas las solicitudes y la ultima busqueda en Tango
+    GET /api/cotizar/pendientes      las que faltan cargar (para el aviso y el menu)
+    GET /api/cotizar/cliente?codigo= encabezado de la ultima cotizacion del cliente (talonario, condicion...)
+    GET /api/cotizar/articulo?art=&cliente=   precio en lista, ultima cotizacion y venta, ultima compra, stock
+    GET /api/cotizar/candidatas?id=  cotizaciones de Tango del cliente, posteriores al envio
+    POST /api/cotizar/crear          {"cliente", "vigencia", "observaciones", "bonificacion", "renglones": [{"articulo", "cantidad", "precio", "bonificacion"}]}
+    POST /api/cotizar/editar         {"id", ...lo mismo}   solo enviadas o devueltas
+    POST /api/cotizar/tomar          {"id"}   Gus la esta cargando
+    POST /api/cotizar/devolver       {"id", "nota"}
+    POST /api/cotizar/cargada        {"id"}   Gus la grabo en Tango: se busca en el momento
+    POST /api/cotizar/vincular       {"id", "id_tango"}   elegida a mano
+    POST /api/cotizar/desvincular    {"id"}
+    POST /api/cotizar/borrar         {"id"}
+
 Modificar precios (cualquier equipo de la red; el encabezado X-Nombre, opcional,
 dice quien hace el cambio y queda en el registro junto con la IP):
 
@@ -89,6 +105,8 @@ Panel de la PC (solo desde la misma PC donde corre el programa):
     POST /api/sistema/buscar-actualizacion
     POST /api/sistema/accesos-directos   crea los accesos directos de nuevo
     POST /api/sistema/modo-servidor   {"activo": true|false}
+    POST /api/sistema/avisos-cotizaciones   {"activo": true|false}   aviso de Windows de Cotizar (en esta PC)
+    POST /api/sistema/probar-aviso    muestra un aviso de prueba
 
 Para las otras PCs:
     GET /acceso-directo.url           acceso directo de Windows que abre el menu
@@ -146,7 +164,9 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
-             "/api/recuentos/plantilla", "/api/recuentos/referencia"}
+             "/api/recuentos/plantilla", "/api/recuentos/referencia",
+             "/api/cotizar/crear", "/api/cotizar/editar", "/api/cotizar/tomar", "/api/cotizar/devolver",
+             "/api/cotizar/cargada", "/api/cotizar/vincular", "/api/cotizar/desvincular", "/api/cotizar/borrar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia"}
 
 _recuentos = None
@@ -166,9 +186,30 @@ def es_ruta_recuento(ruta: str) -> bool:
     return ruta == "/api/recuentos" or ruta.startswith("/api/recuentos/") or ruta.startswith("/recuentos/")
 
 
+def es_ruta_cotizar(ruta: str) -> bool:
+    return ruta == "/api/cotizar" or ruta.startswith("/api/cotizar/")
+
+
+def es_ruta_del_servidor(ruta: str) -> bool:
+    """Lo que se guarda en la Herramienta del servidor (recuentos, cotizar): todos los equipos ven lo mismo."""
+    return es_ruta_recuento(ruta) or es_ruta_cotizar(ruta)
+
+
+_cotizar_lock = threading.Lock()
+
+
+def cotizador(contexto):
+    """El Cotizar de esta Herramienta (en el servidor lo arma app.py y busca en Tango cada 2 minutos)."""
+    with _cotizar_lock:
+        if getattr(contexto, "cotizar", None) is None:
+            from ..cotizar import Cotizar
+            contexto.cotizar = Cotizar(contexto.servicio)
+        return contexto.cotizar
+
+
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
-    """Los recuentos se guardan en la Herramienta del servidor de Tango, asi todos los equipos ven
-    los mismos. Las otras PCs le reenvian el pedido. None = se atiende aca."""
+    """Los recuentos y las cotizaciones de Cotizar se guardan en la Herramienta del servidor de Tango,
+    asi todos los equipos ven los mismos. Las otras PCs le reenvian el pedido. None = se atiende aca."""
     from .. import base_tango
     if base_tango.es_servidor():
         return None
@@ -277,6 +318,25 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
+    def _cotizar_cliente(qs: dict, forzar: bool):
+        codigo = (qs.get("codigo") or [""])[0].strip()
+        if not codigo:
+            raise PedidoInvalido("Falta el cliente.")
+        return cotizador(contexto).encabezado(codigo, forzar), time.time()
+
+    def _cotizar_articulo(qs: dict, forzar: bool):
+        from ..cotizar import ayuda_articulo
+        art = (qs.get("art") or [""])[0].strip()
+        if not art:
+            raise PedidoInvalido("Falta el artículo.")
+        return ayuda_articulo(s(), art, (qs.get("cliente") or [""])[0]), time.time()
+
+    def _cotizar_candidatas(qs: dict, forzar: bool):
+        id_texto = (qs.get("id") or [""])[0]
+        if not id_texto.isdigit():
+            raise PedidoInvalido("Falta la cotización.")
+        return cotizador(contexto).candidatas(int(id_texto)), time.time()
+
     def _remitos_vista(forzar: bool):
         from .. import remitos as rem
         return rem.vista(s(), forzar)
@@ -311,6 +371,11 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
+        "/api/cotizar": lambda qs, f: (cotizador(contexto).todas(), time.time()),
+        "/api/cotizar/pendientes": lambda qs, f: (cotizador(contexto).pendientes(), time.time()),
+        "/api/cotizar/cliente": _cotizar_cliente,
+        "/api/cotizar/articulo": _cotizar_articulo,
+        "/api/cotizar/candidatas": _cotizar_candidatas,
     }
 
 
@@ -479,6 +544,14 @@ def crear_manejador(contexto):
             ok, mensaje = contexto.desactivar_modo_servidor()
         return (200 if ok else 400), {"ok": ok, "mensaje": mensaje, "sistema": contexto.info()}
 
+    def accion_avisos(datos: dict) -> tuple[int, dict]:
+        ok, mensaje = contexto.activar_avisos(bool(datos.get("activo")))
+        return (200 if ok else 400), {"ok": ok, "mensaje": mensaje, "sistema": contexto.info()}
+
+    def accion_probar_aviso(datos: dict) -> tuple[int, dict]:
+        ok, mensaje = contexto.probar_aviso()
+        return 200, {"ok": ok, "mensaje": mensaje}
+
     def accion_cerrar(datos: dict) -> tuple[int, dict]:
         threading.Timer(0.5, contexto.al_cerrar).start()
         return 200, {"ok": True, "mensaje": "El programa se está cerrando."}
@@ -491,6 +564,8 @@ def crear_manejador(contexto):
         "/api/sistema/accesos-directos": accion_accesos,
         "/api/sistema/modo-servidor": accion_modo_servidor,
         "/api/sistema/cerrar": accion_cerrar,
+        "/api/sistema/avisos-cotizaciones": accion_avisos,
+        "/api/sistema/probar-aviso": accion_probar_aviso,
     }
 
     class Manejador(BaseHTTPRequestHandler):
@@ -553,11 +628,12 @@ def crear_manejador(contexto):
             except urllib.error.HTTPError as e:
                 estado, tipo, disp, datos = e.code, e.headers.get("Content-Type"), None, e.read()
                 if estado == 404 and not (tipo or "").startswith("application/json"):
-                    datos = json.dumps({"ok": False, "error": "La Herramienta del servidor tiene una versión anterior sin "
-                                        "recuentos. Se actualiza sola en hasta 15 minutos."}).encode()
+                    datos = json.dumps({"ok": False, "error": "La Herramienta del servidor tiene una versión anterior que "
+                                        "todavía no tiene esto. Se actualiza sola en hasta 15 minutos."}).encode()
                     tipo = "application/json; charset=utf-8"
             except (urllib.error.URLError, OSError) as e:
-                self._json(502, {"ok": False, "error": f"Los recuentos se guardan en la Herramienta del servidor "
+                que = "Las cotizaciones de Cotizar" if es_ruta_cotizar(self.path) else "Los recuentos"
+                self._json(502, {"ok": False, "error": f"{que} se guardan en la Herramienta del servidor "
                                  f"({destino[0]}) y no respondió. ¿Está prendida? {e}"})
                 return
             self._responder(estado, tipo or "application/octet-stream", datos,
@@ -566,7 +642,7 @@ def crear_manejador(contexto):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(url.query)
-            if es_ruta_recuento(url.path):
+            if es_ruta_del_servidor(url.path):
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     self._reenviar(destino)
@@ -768,6 +844,8 @@ def crear_manejador(contexto):
                                                                bool(datos.get("saltear_observaciones")))
                 elif ruta.startswith("/api/recuentos/"):
                     r = self._post_recuento(ruta, datos, texto, entero, quien)
+                elif ruta.startswith("/api/cotizar/"):
+                    r = self._post_cotizar(ruta, datos, texto, entero, quien)
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
@@ -789,6 +867,26 @@ def crear_manejador(contexto):
             except Exception as e:
                 log.exception("Error al modificar")
                 self._json(500, {"ok": False, "error": f"Error inesperado: {e.__class__.__name__}"})
+
+        def _post_cotizar(self, ruta, datos, texto, entero, quien):
+            c = cotizador(contexto)
+            accion = ruta.rsplit("/", 1)[1]
+            if accion == "crear":
+                return c.crear(datos, quien)
+            if accion == "editar":
+                return c.editar(entero("id"), datos, quien)
+            if accion == "tomar":
+                return c.tomar(entero("id"), quien)
+            if accion == "devolver":
+                return c.devolver(entero("id"), texto("nota"), quien)
+            if accion == "cargada":
+                return c.ya_cargada(entero("id"), quien)
+            if accion == "vincular":
+                return c.vincular(entero("id"), entero("id_tango"), quien)
+            if accion == "desvincular":
+                return c.desvincular(entero("id"), quien)
+            c.borrar(entero("id"), quien)
+            return None
 
         def _post_recuento(self, ruta, datos, texto, entero, quien):
             reg = recuentos()
@@ -883,7 +981,7 @@ def crear_manejador(contexto):
 
         def do_POST(self):
             url = urllib.parse.urlparse(self.path)
-            if es_ruta_recuento(url.path) and url.path in RUTAS_APP:
+            if es_ruta_del_servidor(url.path) and url.path in RUTAS_APP:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     largo = int(self.headers.get("Content-Length") or 0)

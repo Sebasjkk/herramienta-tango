@@ -1083,6 +1083,7 @@ def _cotizaciones_desde_local(desde_id: int) -> dict:
             "codigo": str(r.get("COD_ARTICU") or "").strip(), "descripcion": str(r.get("DESC_ARTICULO") or "").strip(),
             "precio": round(precio, 4) if precio is not None else None,
             "bonificacion": _num(_campo(r, "PORC_BONIF", "BONIFICACI", "PORC_DTO", defecto=0)) or 0,
+            "cantidad": _num(_campo(r, "CANTIDAD", "CANT_COTIZ", "CANT_PEDID", "CANT_A_COT")),
             "renglon": _campo(r, "N_RENGLON", "N_RENGL_V", defecto=0)})
     cotizaciones = []
     for c in _como_lista(datos.get("cabeceras")):
@@ -1091,8 +1092,82 @@ def _cotizaciones_desde_local(desde_id: int) -> dict:
                              "id_lista": c.get("ID_GVA10"), "codigo_cliente": str(c.get("COD_CLIENT") or "").strip(),
                              "id_cliente": c.get("ID_GVA14"), "fecha": c.get("FECHA_EMIS"),
                              "en_pesos": _en_pesos(_campo(c, "MON_CTE", "MONEDA", defecto=True)),
+                             **_cabecera_cotizacion(c),
                              "renglones": sorted(renglones.get(i, []), key=lambda x: x["renglon"] or 0)})
     return {"maximo": int(datos.get("maximo") or 0), "cotizaciones": cotizaciones}
+
+
+def _texto(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def _cabecera_cotizacion(c: dict) -> dict:
+    """Lo que se completa en el encabezado de la cotizacion de Tango (GVA08)."""
+    return {"talonario": _texto(_campo(c, "TALONARIO", "TALON_COT")),
+            "cond_vta": _texto(_campo(c, "COND_VTA", "COND_VENTA")),
+            "vendedor": _texto(_campo(c, "COD_VENDED", "COD_VENDEDOR")),
+            "transporte": _texto(_campo(c, "COD_TRANSP", "COD_TRANSPORTE")),
+            "cotizacion": _num(_campo(c, "COTIZ", "COTIZACION")),
+            "vigencia": _fecha_corta(_campo(c, "FECHA_VIGE", "FECHA_VIGENCIA", "FEC_VIGENC"))}
+
+
+_ULTIMA_COTIZACION_CLIENTE = r"""
+$out = [ordered]@{}
+$out.maximo = (Q "SELECT ISNULL(MAX(ID_GVA08), 0) AS m FROM GVA08")[0].m
+$out.cotizacion = Q "SELECT TOP 1 q.*, l.NRO_DE_LIS AS NRO_LISTA FROM GVA08 q LEFT JOIN GVA10 l ON l.ID_GVA10 = q.ID_GVA10 WHERE q.COD_CLIENT = '__CLI__' ORDER BY q.ID_GVA08 DESC"
+$out.cliente = Q "SELECT TOP 1 * FROM GVA14 WHERE COD_CLIENT = '__CLI__'"
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+
+
+def _defaults_cliente_local(codigo: str) -> dict:
+    codigo = _validar_cliente(codigo)
+    clave = ("defaults_cliente", codigo)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
+        return _cache[clave][1]
+    datos = _correr(_ULTIMA_COTIZACION_CLIENTE.replace("__CLI__", codigo))
+    q = next(iter(_como_lista(datos.get("cotizacion"))), None)
+    cli = next(iter(_como_lista(datos.get("cliente"))), {})
+    # lo de la ficha del cliente, y encima lo de su ultima cotizacion (es lo que Gus cargo la ultima vez)
+    res = {"cond_vta": _texto(_campo(cli, "COND_VTA")), "vendedor": _texto(_campo(cli, "COD_VENDED")),
+           "transporte": _texto(_campo(cli, "COD_TRANSP")), "lista": _texto(_campo(cli, "NRO_LISTA")),
+           "talonario": "", "ultima": None}
+    if q:
+        cab = _cabecera_cotizacion(q)
+        for k in ("talonario", "cond_vta", "vendedor", "transporte"):
+            res[k] = cab[k] or res[k]
+        res["lista"] = _texto(_campo(q, "NRO_LISTA")) or res["lista"]
+        res["ultima"] = {"id": q.get("ID_GVA08"), "numero": str(q.get("N_COTIZ") or "").strip(),
+                         "fecha": _fecha_corta(q.get("FECHA_EMIS")),
+                         "en_pesos": _en_pesos(_campo(q, "MON_CTE", "MONEDA", defecto=True))}
+    res["maximo"] = int(datos.get("maximo") or 0)
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def defaults_cliente(codigo: str) -> dict:
+    """Encabezado de la ultima cotizacion del cliente (talonario, condicion, vendedor, transporte, lista)
+    y el ID de cotizacion mas alto. Base, solo lectura."""
+    codigo = _validar_cliente(codigo)
+    if es_servidor():
+        return _defaults_cliente_local(codigo)
+    return _remoto("defaults_cliente", {"cli": codigo})
+
+
+_MAXIMO_COTIZACION = r"""
+$out = [ordered]@{}
+$out.maximo = (Q "SELECT ISNULL(MAX(ID_GVA08), 0) AS m FROM GVA08")[0].m
+$out | ConvertTo-Json -Compress
+"""
+
+
+def maximo_cotizacion() -> int:
+    """El ID_GVA08 mas alto (la ultima cotizacion cargada). Solo en el servidor."""
+    return int(_correr(_MAXIMO_COTIZACION).get("maximo") or 0)
 
 
 def cotizaciones_desde(desde_id: int) -> dict:
@@ -1211,6 +1286,8 @@ def responder_remoto(ruta: str, qs: dict):
         return _ventas_articulo_local(p("art"))
     if ruta == "cuenta_cliente":
         return _cuenta_cliente_local(p("cli"))
+    if ruta == "defaults_cliente":
+        return _defaults_cliente_local(p("cli"))
     if ruta == "aduana":
         return _aduana_local(int(p("carpeta")))
     if ruta == "id_factura":

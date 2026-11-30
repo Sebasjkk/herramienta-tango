@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Cotizar | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .pestanas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .pestana { font: inherit; font-size: .88rem; font-weight: 600; min-height: 36px; padding: 4px 14px; border-radius: 999px;
+    border: 1px solid var(--linea); background: var(--papel); color: var(--plomo); cursor: pointer; }
+  .pestana b { font-variant-numeric: tabular-nums; margin-left: 4px; color: var(--grafito); }
+  .pestana b.hay { color: var(--oxido); }
+  .pestana[aria-selected="true"] { background: var(--patina); border-color: var(--patina); color: var(--sobre-color); }
+  .pestana[aria-selected="true"] b { color: var(--sobre-color); }
+  .vista { margin-top: 16px; }
+
+  /* ------------------------------------------------ Nueva */
+  .form { padding: 16px 18px; max-width: 900px; }
+  .form h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  .seccion { border-top: 1px solid var(--linea); margin: 14px -18px 0; padding: 14px 18px 0; }
+  .seccion h3 { font-size: .95rem; margin: 0 0 8px; }
+  .sugerencias { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--linea); border-radius: 8px; max-height: 260px; overflow-y: auto; background: var(--papel); }
+  .sugerencias button { width: 100%; text-align: left; font: inherit; font-size: .9rem; background: var(--papel); border: 0; padding: 8px 12px; cursor: pointer; color: inherit; }
+  .sugerencias li + li button { border-top: 1px solid var(--linea-suave); }
+  .sugerencias button:hover, .sugerencias button:focus-visible { background: var(--patina-suave); }
+  .sugerencias small { color: var(--plomo); margin-right: 8px; }
+  .sugerencias .vacio { padding: 8px 12px; color: var(--plomo); font-size: .9rem; }
+  .elegido { font-weight: 600; overflow-wrap: anywhere; margin: 2px 0 4px; }
+  .elegido small { color: var(--plomo); font-weight: 400; margin-left: 6px; }
+  .elegido .boton-texto { margin-left: 8px; }
+  .repetir-tango { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: .88rem; }
+  .repetir-tango select { min-height: 34px; font-size: .85rem; max-width: 100%; }
+
+  .renglon { border: 1px solid var(--linea); border-radius: var(--radio); padding: 10px 12px 12px; margin-bottom: 10px; background: var(--papel-2); }
+  .renglon-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .renglon-cab b { font-size: .85rem; color: var(--plomo); }
+  .numeros { display: grid; grid-template-columns: 1fr 1.3fr .8fr 1fr; gap: 10px; align-items: end; }
+  .numeros .etiqueta { margin-top: 6px; }
+  .importe { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; padding-bottom: 10px; }
+  .importe small { display: block; color: var(--plomo); font-weight: 400; font-size: .75rem; }
+  @media (max-width: 560px) { .numeros { grid-template-columns: 1fr 1.2fr .8fr; } .importe { grid-column: 1 / -1; text-align: left; padding: 0; } .importe small { display: inline; margin-right: 6px; } }
+  .pistas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: .8rem; }
+  .pistas .dato { border: 1px solid var(--linea); border-radius: 99px; padding: 3px 10px; background: var(--papel); color: var(--plomo); }
+  .pistas button.dato { font: inherit; cursor: pointer; color: var(--grafito); }
+  .pistas button.dato:hover { border-color: var(--patina); }
+  .pistas .dato b { color: var(--grafito); font-variant-numeric: tabular-nums; }
+  .pistas .dato.compra b { color: var(--patina); }
+  .pistas .margen { font-weight: 700; }
+  .pistas .margen.bajo { color: var(--oxido); }
+  .condiciones { display: grid; grid-template-columns: 170px 150px 1fr; gap: 10px; }
+  @media (max-width: 640px) { .condiciones { grid-template-columns: 1fr 1fr; } .condiciones .obs { grid-column: 1 / -1; } }
+  .totales { margin: 14px 0 0; display: grid; justify-content: end; gap: 2px; font-variant-numeric: tabular-nums; }
+  .totales div { display: flex; justify-content: space-between; gap: 30px; font-size: .9rem; color: var(--plomo); }
+  .totales div.total { font-size: 1.15rem; color: var(--grafito); font-weight: 700; border-top: 1px solid var(--linea); padding-top: 4px; margin-top: 2px; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+  .listo { border-left: 3px solid var(--patina); background: var(--seleccion); padding: 10px 12px; border-radius: 6px; margin-top: 12px; font-size: .92rem; }
+  .editando { border-left: 3px solid var(--ambar); background: var(--ambar-suave); padding: 8px 12px; border-radius: 6px; margin: 8px 0 0; font-size: .9rem; }
+
+  /* ------------------------------------------------ Para cargar */
+  .lista-cargar { display: grid; gap: 16px; }
+  .lista-cargar > *, .vista > * { min-width: 0; }
+  .carga { padding: 14px 18px 16px; }
+  .carga.resaltada { box-shadow: 0 0 0 3px var(--patina); }
+  .carga-cab { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .carga-cab h2 { font-size: 1.1rem; margin: 0; overflow-wrap: anywhere; }
+  .carga-cab small, .sub { color: var(--plomo); font-size: .82rem; }
+  .estado { font-size: .75rem; font-weight: 700; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+  .estado.enviada { background: var(--ambar-suave); color: var(--ambar); }
+  .estado.en_carga { background: var(--patina-suave); color: var(--patina); }
+  .estado.cargada { background: var(--patina-suave); color: var(--patina-oscura); }
+  .estado.devuelta { background: var(--oxido-suave); color: var(--oxido); }
+  .encabezado { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px 14px; margin: 12px 0 4px;
+    padding: 10px 12px; border: 1px solid var(--linea); border-radius: 8px; background: var(--papel-2); }
+  .encabezado .obs { grid-column: 1 / -1; }
+  .encabezado .et { display: block; font-size: .72rem; color: var(--plomo); font-weight: 600; }
+  .copiar { font: inherit; font-variant-numeric: tabular-nums; border: 1px dashed transparent; background: none; color: var(--grafito);
+    padding: 2px 6px; margin: 0 -6px; border-radius: 6px; cursor: copy; text-align: left; font-weight: 600; }
+  .copiar:hover { border-color: var(--patina); background: var(--patina-suave); }
+  .copiar.copiado { color: var(--patina); }
+  .copiar.copiado::after { content: " ✓"; font-size: .8em; }
+  .copiar.vacio { color: var(--plomo); font-weight: 400; cursor: default; }
+  .copiar.vacio:hover { border-color: transparent; background: none; }
+  .nota-enc { font-size: .75rem; color: var(--plomo); margin: 0 0 8px; }
+  .grilla-wrap { overflow-x: auto; margin: 6px -4px 0; }
+  .grilla { width: 100%; border-collapse: collapse; font-size: .92rem; min-width: 560px; }
+  .grilla th { text-align: left; font-size: .75rem; font-weight: 600; color: var(--plomo); padding: 6px 8px; border-bottom: 1px solid var(--linea); white-space: nowrap; }
+  .grilla td { padding: 6px 8px; border-bottom: 1px solid var(--linea-suave); vertical-align: middle; }
+  .grilla th.n, .grilla td.n { text-align: right; }
+  .grilla td.n .copiar { text-align: right; margin: 0 -6px 0 0; }
+  .grilla tr.hecho td { opacity: .5; }
+  .grilla tr.hecho td:first-child { opacity: 1; }
+  .grilla .marca-hecho { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--linea); background: var(--papel); cursor: pointer; color: var(--patina); font-weight: 700; }
+  .grilla tr.hecho .marca-hecho { background: var(--patina); border-color: var(--patina); color: var(--sobre-color); }
+  .grilla .desc { color: var(--plomo); font-size: .86rem; }
+  .resultado { margin-top: 12px; }
+  .candidata { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--linea-suave); padding: 8px 0; font-size: .9rem; }
+  .vacio-cargar { padding: 30px 18px; text-align: center; color: var(--plomo); }
+
+  /* ------------------------------------------------ Enviadas */
+  .enviadas { padding: 6px 18px 14px; }
+  .filtros-env { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .env { border-top: 1px solid var(--linea); padding: 12px 0; }
+  .env:first-of-type { border-top: 0; }
+  .env.resaltada { background: var(--seleccion); margin: 0 -18px; padding: 12px 18px; }
+  .env-cab { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .env-cab b { overflow-wrap: anywhere; }
+  .env ul { list-style: none; margin: 6px 0; padding: 0; font-size: .86rem; }
+  .env ul li { padding: 1px 0; overflow-wrap: anywhere; }
+  .env .acciones { margin-top: 6px; gap: 8px; }
+  .difs { border-left: 3px solid var(--ambar); background: var(--ambar-suave); color: var(--ambar); border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: .84rem; }
+  .difs ul { margin: 2px 0 0; }
+  .devolucion { border-left: 3px solid var(--oxido); background: var(--oxido-suave); color: var(--oxido); border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: .88rem; }
+  details.hist { font-size: .8rem; color: var(--plomo); margin-top: 4px; }
+  details.hist summary { cursor: pointer; }
+  details.hist ol { margin: 4px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Cotizar</h1>
+          <div class="datos"><span id="estado">Cargando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+        <div class="pestanas" id="pestanas" role="tablist"></div>
+      </header>
+      <div class="vista" id="vista-nueva" hidden></div>
+      <div class="vista" id="vista-cargar" hidden></div>
+      <div class="vista" id="vista-enviadas" hidden></div>
+      <p class="pie">Fran arma la cotización acá y Gus la carga en Tango (Ventas &gt; Generación de cotizaciones). Cuando se graba en Tango,
+        la Herramienta la encuentra sola en unos minutos (mismo cliente y mismos artículos) y deja el número y el PDF. La Herramienta no escribe nada en Tango.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("cotizar");
+  const { $, el, norm, tokens, sinCeros, num, unidad, pedir, cajaError, fecha } = HT;
+  const BORRADOR = "ht_cotizar_borrador", PESTANA = "ht_cotizar_pestana";
+  const params = new URLSearchParams(location.search);
+  const verId = Number(params.get("ver")) || null;
+
+  let clientes = [], articulos = [], solicitudes = [], revision = {};
+  let cotizacionesTango = null;            // lista de /api/cotizaciones (para Repetir), se pide al elegir cliente
+  const ayudas = new Map();                // "art|cliente" -> promesa de /api/cotizar/articulo
+  const encabezados = new Map();           // cliente -> promesa de /api/cotizar/cliente
+  const hechos = new Map();                // id solicitud -> Set de renglones marcados (Para cargar)
+  const copiados = new Set();              // "id|campo" copiados (Para cargar)
+  let pestana = params.get("vista") === "cargar" ? "cargar" : leerLocal(PESTANA) || "nueva";
+  let resaltar = verId;
+  let recienEnviada = null;
+  const resultados = new Map();            // id -> resultado de "Ya la cargué"
+
+  function leerLocal(k) { try { return localStorage.getItem(k); } catch { return null; } }
+  function guardarLocal(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
+  const fmt2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const plata = n => n == null || isNaN(n) ? "—" : fmt2.format(n);
+  const leerNumero = t => { t = String(t ?? "").trim(); if (!t) return NaN; return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
+  const aCampo = n => n == null || isNaN(n) ? "" : String(+Number(n).toFixed(4)).replace(".", ",");
+  // Tango de escritorio usa punto decimal y sin separador de miles (138.00, 1228.40)
+  const paraTango = n => String(+Number(n).toFixed(4));
+  const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const hace = iso => {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return "recién"; if (m < 60) return `hace ${m} min`;
+    const h = Math.round(m / 60); if (h < 24) return `hace ${h} h`;
+    return fechaHora(iso);
+  };
+  const esPesos = m => /PESO|^\$$|^ARS|CORRIENTE/i.test(String(m || "").trim());
+  const enDolares = m => m != null && !esPesos(m);
+  const unMesDespues = () => { const d = new Date(); const n = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    n.setDate(Math.min(d.getDate(), new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate()));
+    return n.toISOString().slice(0, 10); };
+
+  // ---------------------------------------------------------------- copiar al portapapeles
+  // Desde 127.0.0.1 (la Herramienta de la PC de Gus) anda el portapapeles moderno; desde
+  // http://SERVIDOR:8085 el navegador no lo deja usar y se copia a la vieja usanza.
+  async function copiar(texto) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(texto); return true; }
+    } catch {}
+    const t = el("textarea"); t.value = texto; t.setAttribute("readonly", "");
+    t.style.position = "fixed"; t.style.opacity = "0"; t.style.top = "0";
+    document.body.append(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    t.remove();
+    return ok;
+  }
+  function botonCopiar(texto, clave, mostrar) {
+    const b = el("button", "copiar", mostrar ?? texto); b.type = "button";
+    if (texto === "" || texto == null) { b.textContent = "—"; b.classList.add("vacio"); b.disabled = true; return b; }
+    b.title = "Copiar: " + texto;
+    if (clave && copiados.has(clave)) b.classList.add("copiado");
+    b.addEventListener("click", async () => {
+      if (await copiar(String(texto))) {
+        if (clave) copiados.add(clave);
+        b.classList.add("copiado");
+        HT.avisar("Copiado: " + texto);
+      } else prompt("Copiá el dato:", texto);
+      b.dispatchEvent(new CustomEvent("copiado", { bubbles: true }));
+    });
+    return b;
+  }
+
+  // ---------------------------------------------------------------- datos
+  async function cargarTango(forzar) {
+    try {
+      const [c, a] = await Promise.all([pedir("/api/clientes", forzar), pedir("/api/articulos", forzar)]);
+      clientes = c.datos.filter(x => x.habilitado !== false).map(x => ({ ...x, _t: norm(x.codigo + " " + x.razon_social + " " + (x.cuit || "")) }));
+      articulos = a.datos.map(x => { const t = norm(x.codigo + " " + x.descripcion + " " + (x.sinonimo || "") + " " + (x.descripcion_adicional || ""));
+                                     return { ...x, _t: t + " " + t.replace(/[^\p{L}\p{N} ]/gu, "") }; });
+      if (pestana === "nueva") dibujarNueva();
+    } catch (e) {
+      if (pestana === "nueva") $("vista-nueva").replaceChildren(cajaError(e, () => cargarTango(true)));
+    }
+  }
+
+  async function cargarSolicitudes() {
+    try {
+      const d = await pedir("/api/cotizar", true);
+      solicitudes = d.datos.solicitudes; revision = d.datos.revision || {};
+      pintarEstado();
+      dibujarPestanas();
+      if (pestana === "cargar") dibujarCargar();
+      if (pestana === "enviadas") dibujarEnviadas();
+      if (resaltar) {
+        const s = solicitudes.find(x => x.id === resaltar);
+        if (s) { const p = ["enviada", "en_carga"].includes(s.estado) ? "cargar" : "enviadas";
+                 if (pestana !== p) cambiarPestana(p);
+                 setTimeout(() => document.querySelector(`[data-sol="${s.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); }
+        resaltar = null;
+      }
+    } catch (e) {
+      $("estado").textContent = "Sin datos";
+      for (const v of ["cargar", "enviadas"]) if (pestana === v) $("vista-" + v).replaceChildren(cajaError(e, cargarSolicitudes));
+    }
+  }
+
+  function pintarEstado() {
+    let t = "Cotizaciones de las " + HT.hora(new Date()) + " h";
+    if (revision.error) t += " · No se pudo buscar en Tango";
+    else if (revision.ultima) t += " · Tango revisado a las " + HT.hora(new Date(revision.ultima)) + " h";
+    $("estado").textContent = t;
+    $("estado").title = revision.error || "";
+  }
+
+  function ayuda(codigo, cliente) {
+    const k = codigo + "|" + (cliente || "");
+    if (!ayudas.has(k)) ayudas.set(k, pedir(`/api/cotizar/articulo?art=${encodeURIComponent(codigo)}&cliente=${encodeURIComponent(cliente || "")}`)
+      .then(d => d.datos).catch(() => null));
+    return ayudas.get(k);
+  }
+  function encabezado(cliente) {
+    if (!encabezados.has(cliente)) encabezados.set(cliente, pedir("/api/cotizar/cliente?codigo=" + encodeURIComponent(cliente))
+      .then(d => d.datos).catch(e => ({ error: e.message })));
+    return encabezados.get(cliente);
+  }
+
+  // ---------------------------------------------------------------- pestañas
+  function dibujarPestanas() {
+    const pend = solicitudes.filter(s => ["enviada", "en_carga"].includes(s.estado)).length;
+    const dev = solicitudes.filter(s => s.estado === "devuelta").length;
+    const p = $("pestanas"); p.replaceChildren();
+    for (const [id, texto, n, hay] of [["nueva", form.editando ? "Corregir" : "Nueva", null], ["cargar", "Para cargar", pend, pend > 0],
+                                        ["enviadas", "Enviadas", dev || null, dev > 0]]) {
+      const b = el("button", "pestana", texto); b.type = "button"; b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(pestana === id));
+      if (n != null) { const x = el("b", hay ? "hay" : "", String(n)); if (id === "enviadas") x.title = `${n} devuelta${n > 1 ? "s" : ""}`; b.append(x); }
+      b.addEventListener("click", () => cambiarPestana(id));
+      p.append(b);
+    }
+  }
+  function cambiarPestana(id) {
+    pestana = id; guardarLocal(PESTANA, id);
+    for (const v of ["nueva", "cargar", "enviadas"]) $("vista-" + v).hidden = v !== id;
+    dibujarPestanas();
+    if (id === "nueva") dibujarNueva();
+    if (id === "cargar") dibujarCargar();
+    if (id === "enviadas") dibujarEnviadas();
+  }
+
+  // ================================================================ NUEVA (Fran)
+  let form = nuevoForm();
+  function nuevoForm() {
+    return { editando: null, cliente: null, vigencia: unMesDespues(), bonificacion: "", observaciones: "", renglones: [nuevoRenglon()] };
+  }
+  function nuevoRenglon(art = null, cantidad = "", precio = "", bonificacion = "") { return { art, cantidad, precio, bonificacion, puesto: !!precio }; }
+
+  function guardarBorrador() {
+    if (form.editando) return;
+    const vacio = !form.cliente && form.renglones.every(r => !r.art);
+    guardarLocal(BORRADOR, vacio ? null : JSON.stringify({
+      cliente: form.cliente && form.cliente.codigo, vigencia: form.vigencia, bonificacion: form.bonificacion, observaciones: form.observaciones,
+      renglones: form.renglones.filter(r => r.art).map(r => ({ art: r.art.codigo, cantidad: r.cantidad, precio: r.precio, bonificacion: r.bonificacion }))
+    }));
+  }
+  function leerBorrador() {
+    try {
+      const b = JSON.parse(leerLocal(BORRADOR) || "null");
+      if (!b) return;
+      form.cliente = clientes.find(c => c.codigo === b.cliente) || null;
+      form.vigencia = b.vigencia && b.vigencia >= new Date().toISOString().slice(0, 10) ? b.vigencia : unMesDespues();
+      form.bonificacion = b.bonificacion || ""; form.observaciones = b.observaciones || "";
+      const rs = (b.renglones || []).map(r => { const a = articulos.find(x => x.codigo === r.art); return a ? nuevoRenglon(a, r.cantidad, r.precio, r.bonificacion) : null; }).filter(Boolean);
+      form.renglones = rs.length ? rs : [nuevoRenglon()];
+    } catch {}
+  }
+
+  function buscador(placeholder, buscar, alElegir) {
+    const caja = el("div");
+    const inp = el("input", "campo"); inp.placeholder = placeholder; inp.autocomplete = "off";
+    inp.setAttribute("aria-label", placeholder);
+    const sug = el("ul", "sugerencias"); sug.hidden = true;
+    let opciones = [];
+    const pintar = () => {
+      const ts = tokens(inp.value);
+      sug.replaceChildren();
+      if (!ts.length) { sug.hidden = true; return; }
+      opciones = buscar(ts).slice(0, 25);
+      for (const r of opciones) {
+        const li = el("li"); const b = el("button"); b.type = "button";
+        b.append(el("small", "", r.chico), r.texto);
+        b.addEventListener("click", () => { sug.hidden = true; alElegir(r.valor); });
+        li.append(b); sug.append(li);
+      }
+      if (!opciones.length) sug.append(el("li", "vacio", "No hay coincidencias."));
+      sug.hidden = false;
+    };
+    inp.addEventListener("input", pintar);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter" && opciones.length) { e.preventDefault(); sug.hidden = true; alElegir(opciones[0].valor); } });
+    caja.append(inp, sug);
+    return { caja, inp };
+  }
+  const buscarArticulos = ts => articulos.filter(a => ts.every(x => a._t.includes(x) || sinCeros(norm(a.codigo)).includes(sinCeros(x))))
+    .map(a => ({ chico: a.codigo, texto: a.descripcion, valor: a }));
+  const buscarClientes = ts => clientes.filter(c => ts.every(x => c._t.includes(x)))
+    .map(c => ({ chico: c.codigo, texto: c.razon_social, valor: c }));
+
+  function dibujarNueva() {
+    const v = $("vista-nueva");
+    if (!articulos.length || !clientes.length) { v.replaceChildren(HT.esqueleto(5)); return; }
+    if (dibujarNueva.primera !== false) { dibujarNueva.primera = false; if (!form.editando) leerBorrador(); }
+    const t = el("section", "tarjeta form");
+    t.append(el("h2", "", form.editando ? `Corregir la cotización ${form.editando}` : "Nueva cotización"));
+    if (form.editando) {
+      const s = solicitudes.find(x => x.id === form.editando);
+      const ult = s && [...s.historial].reverse().find(h => h.nota);
+      const d = el("div", "editando", ult ? `Gus la devolvió: «${ult.nota}»` : "Al guardar vuelve a quedar para cargar.");
+      t.append(d);
+    } else t.append(el("p", "nota", "Elegí el cliente y los artículos. El precio viene de su lista o de lo último que se le cotizó; revisalo y enviásela a Gus."));
+
+    // Cliente
+    const s1 = el("div", "seccion"); s1.append(el("h3", "", "Cliente"));
+    if (!form.cliente) {
+      const b = buscador("Código, razón social o CUIT", buscarClientes, c => { form.cliente = c; guardarBorrador(); dibujarNueva();
+        setTimeout(() => document.querySelector(".renglon .campo")?.focus(), 30); });
+      s1.append(b.caja);
+      if (!form.editando) setTimeout(() => b.inp.focus(), 30);
+    } else {
+      const c = form.cliente;
+      const e = el("div", "elegido"); e.append(c.razon_social, el("small", "", c.codigo + (c.lista_precios ? " · lista " + c.lista_precios : "")));
+      const cam = el("button", "boton-texto", "Cambiar"); cam.type = "button";
+      cam.addEventListener("click", () => { form.cliente = null; guardarBorrador(); dibujarNueva(); });
+      e.append(cam); s1.append(e);
+      if (!form.editando) s1.append(repetirDeTango(c));
+    }
+    t.append(s1);
+
+    // Articulos
+    const s2 = el("div", "seccion"); s2.append(el("h3", "", "Artículos (precios en dólares)"));
+    form.renglones.forEach((r, i) => s2.append(filaRenglon(r, i)));
+    const mas = el("button", "boton chico", "+ Agregar artículo"); mas.type = "button";
+    mas.addEventListener("click", () => { form.renglones.push(nuevoRenglon()); dibujarNueva();
+      const ins = document.querySelectorAll(".renglon input.campo"); ins.length && ins[ins.length - 1].focus(); });
+    s2.append(mas);
+    t.append(s2);
+
+    // Condiciones
+    const s3 = el("div", "seccion"); s3.append(el("h3", "", "Condiciones"));
+    const cond = el("div", "condiciones");
+    const campo = (clase, texto, attrs, alCambiar) => {
+      const c = el("div", clase); const id = "f" + Math.random().toString(36).slice(2, 7);
+      const l = el("label", "etiqueta", texto); l.htmlFor = id; l.style.marginTop = "0";
+      const i = el("input", "campo"); i.id = id; Object.assign(i, attrs);
+      i.addEventListener("input", () => { alCambiar(i.value); guardarBorrador(); actualizarTotales(); });
+      c.append(l, i); cond.append(c); return i;
+    };
+    campo("", "Vigencia", { type: "date", value: form.vigencia, min: new Date().toISOString().slice(0, 10) }, x => { form.vigencia = x; });
+    campo("", "Bonificación general %", { inputMode: "decimal", value: form.bonificacion, placeholder: "0" }, x => { form.bonificacion = x; });
+    campo("obs", "Observaciones", { value: form.observaciones, maxLength: 120, placeholder: "Plazo de entrega, forma de pago…" }, x => { form.observaciones = x; });
+    s3.append(cond);
+    const tot = el("div", "totales"); tot.id = "totales"; s3.append(tot);
+    t.append(s3);
+
+    const acc = el("div", "acciones");
+    const env = el("button", "boton primario", form.editando ? "Guardar y reenviar a Gus" : "Enviar a Gus"); env.type = "button"; env.id = "enviar";
+    env.addEventListener("click", enviar);
+    const limpiar = el("button", "boton-texto", form.editando ? "Cancelar" : "Empezar de nuevo"); limpiar.type = "button";
+    limpiar.addEventListener("click", () => {
+      if (!form.editando && form.renglones.some(r => r.art) && !confirm("¿Borrar lo que cargaste?")) return;
+      form = nuevoForm(); guardarBorrador(); dibujarPestanas(); dibujarNueva();
+    });
+    acc.append(env, limpiar);
+    const err = el("p", "mensaje-error"); err.id = "error"; err.hidden = true;
+    t.append(acc, err);
+    if (recienEnviada) {
+      const ok = el("div", "listo");
+      ok.append(el("b", "", `Enviada (N.º ${recienEnviada.id}).`), ` A Gus le llega el aviso. Cuando la cargue en Tango vas a ver el número y el PDF en «Enviadas».`);
+      t.append(ok);
+    }
+    v.replaceChildren(t);
+    actualizarTotales();
+  }
+
+  // Copiar los articulos de una cotizacion anterior del cliente (de Tango)
+  function repetirDeTango(c) {
+    const caja = el("div", "repetir-tango");
+    const sel = el("select"); sel.setAttribute("aria-label", "Copiar de una cotización anterior");
+    sel.append(new Option("Copiar artículos de una cotización anterior…", ""));
+    caja.append(sel);
+    const llenar = () => {
+      const suyas = (cotizacionesTango || []).filter(x => (x.codigo_cliente || "").trim() === c.codigo.trim())
+        .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || b.numero.localeCompare(a.numero)).slice(0, 15);
+      if (!suyas.length) { sel.options[0].text = cotizacionesTango ? "No tiene cotizaciones anteriores en Tango" : "Cargando cotizaciones anteriores…"; sel.disabled = true; return; }
+      sel.disabled = false; sel.options[0].text = "Copiar artículos de una cotización anterior…";
+      for (const x of suyas) sel.append(new Option(`${x.numero_corto} · ${fecha(x.fecha)} · ${x.estado_texto || ""}`, x.numero));
+    };
+    if (cotizacionesTango) llenar();
+    else { sel.disabled = true; sel.options[0].text = "Cargando cotizaciones anteriores…";
+      pedir("/api/cotizaciones").then(d => { cotizacionesTango = d.datos; if (sel.isConnected) llenar(); }).catch(() => { sel.options[0].text = "No se pudieron leer las cotizaciones anteriores"; }); }
+    sel.addEventListener("change", async () => {
+      if (!sel.value) return;
+      try {
+        const d = await pedir("/api/cotizaciones/" + encodeURIComponent(sel.value) + "/renglones");
+        const faltan = [];
+        const rs = d.datos.map(r => { const a = articulos.find(x => x.codigo.trim() === r.codigo_articulo.trim());
+          if (!a) { faltan.push(r.codigo_articulo); return null; }
+          return nuevoRenglon(a, aCampo(r.cantidad), aCampo(r.precio), r.descuento ? aCampo(r.descuento) : ""); }).filter(Boolean);
+        if (!rs.length) { HT.avisar("Esa cotización no tiene artículos que estén en Tango"); return; }
+        const vacios = form.renglones.every(r => !r.art);
+        if (!vacios && !confirm("¿Reemplazar los artículos que cargaste por los de esa cotización?")) { sel.value = ""; return; }
+        form.renglones = rs; guardarBorrador(); dibujarNueva();
+        HT.avisar(faltan.length ? `Copiada. No están en Tango: ${faltan.join(", ")}` : "Artículos copiados: revisá cantidades y precios");
+      } catch (e) { HT.avisar(e.message); }
+    });
+    return caja;
+  }
+
+  function filaRenglon(r, i) {
+    const c = el("div", "renglon");
+    const cab = el("div", "renglon-cab"); cab.append(el("b", "", `Artículo ${i + 1}`));
+    if (form.renglones.length > 1) {
+      const q = el("button", "boton chico peligro", "Quitar"); q.type = "button";
+      q.addEventListener("click", () => { form.renglones.splice(i, 1); guardarBorrador(); dibujarNueva(); });
+      cab.append(q);
+    }
+    c.append(cab);
+    if (!r.art) {
+      const b = buscador("Código o descripción del artículo", buscarArticulos, a => {
+        if (form.renglones.some(x => x !== r && x.art && x.art.codigo === a.codigo)) { HT.avisar(`${a.codigo} ya está en la cotización`); return; }
+        r.art = a; r.puesto = false; r.precio = ""; guardarBorrador(); dibujarNueva();
+        setTimeout(() => document.getElementById(`cant${i}`)?.focus(), 30);
+      });
+      c.append(b.caja);
+      return c;
+    }
+    const a = r.art;
+    const e = el("div", "elegido"); e.append(a.descripcion, el("small", "", a.codigo));
+    const cam = el("button", "boton-texto", "Cambiar"); cam.type = "button";
+    cam.addEventListener("click", () => { r.art = null; guardarBorrador(); dibujarNueva(); });
+    e.append(cam); c.append(e);
+
+    const nums = el("div", "numeros");
+    const campo = (id, texto, valor, alCambiar, ph) => {
+      const d = el("div"); const l = el("label", "etiqueta", texto); l.htmlFor = id;
+      const i = el("input", "campo"); i.id = id; i.inputMode = "decimal"; i.value = valor; i.placeholder = ph || "";
+      i.addEventListener("input", () => { alCambiar(i.value); guardarBorrador(); actualizarTotales(); });
+      d.append(l, i); nums.append(d); return i;
+    };
+    campo(`cant${i}`, `Cantidad (${unidad(a.unidad) || "u."})`, r.cantidad, x => { r.cantidad = x; }, "0");
+    const precio = campo(`prec${i}`, "Precio USD", r.precio, x => { r.precio = x; r.puesto = true; }, "0,00");
+    precio.dataset.i = i;
+    campo(`bon${i}`, "Bonif. %", r.bonificacion, x => { r.bonificacion = x; }, "0");
+    const imp = el("div", "importe"); imp.dataset.i = i; nums.append(imp);
+    c.append(nums);
+
+    const ay = el("div", "pistas"); ay.append(el("span", "dato", "Buscando precios…"));
+    c.append(ay);
+    const cli = form.cliente ? form.cliente.codigo : "";
+    ayuda(a.codigo, cli).then(d => { if (ay.isConnected) pintarAyuda(ay, d, r, precio); });
+    return c;
+  }
+
+  function pintarAyuda(ay, d, r, inputPrecio) {
+    ay.replaceChildren();
+    if (!d) { ay.append(el("span", "dato", "No se pudo traer la ayuda de precios.")); return; }
+    const usar = (p, texto, extra, clase) => {
+      const b = el("button", "dato " + (clase || "")); b.type = "button";
+      b.append(texto + " ", el("b", "", "USD " + plata(p)));
+      if (extra) b.append(" · " + extra);
+      b.title = "Usar este precio";
+      b.addEventListener("click", () => { r.precio = aCampo(p); r.puesto = true; inputPrecio.value = r.precio; guardarBorrador(); actualizarTotales(); });
+      ay.append(b);
+    };
+    const sugerencias = [];
+    const l = d.lista;
+    if (l && l.precio && enDolares(l.moneda)) { usar(l.precio, l.especial ? "Lista (especial)" : "Lista", l.lista); sugerencias.push(l.precio); }
+    else if (l && l.precio) ay.append(el("span", "dato", `Lista ${l.lista}: $ ${plata(l.precio)} (en pesos)`));
+    else if (l && l.no_esta) ay.append(el("span", "dato", `No está en la lista ${l.lista}`));
+    const uc = d.ultima_cotizacion;
+    if (uc && uc.precio && !esPesos(uc.moneda)) { usar(uc.precio, "Últ. cotización", `${uc.numero} ${fecha(uc.fecha)}`); sugerencias.push(uc.precio); }
+    const uv = d.ultima_venta;
+    if (uv && uv.precio_usd) { usar(uv.precio_usd, "Últ. venta", `${fecha(uv.fecha)}`); sugerencias.push(uv.precio_usd); }
+    const uk = d.ultima_compra;
+    if (uk && uk.precio) {
+      const s = el("span", "dato compra");
+      s.append("Últ. compra ", el("b", "", (esPesos(uk.moneda) ? "$ " : "USD ") + plata(uk.precio)),
+               ` · ${uk.carpeta || ""} ${uk.fecha ? fecha(uk.fecha) : ""}`.trimEnd());
+      const m = el("span", "margen"); m.dataset.costo = esPesos(uk.moneda) ? "" : uk.precio;
+      s.append(m); ay.append(s);
+    }
+    if (d.stock != null || d.en_camino) {
+      const u = unidad(d.unidad) || "u.";
+      ay.append(el("span", "dato", `Stock ${num(d.stock || 0)} ${u}` + (d.en_camino ? ` · en camino ${num(d.en_camino)} ${u}` : "")));
+    }
+    if (!r.puesto && !r.precio && sugerencias.length) { r.precio = aCampo(sugerencias[0]); inputPrecio.value = r.precio; guardarBorrador(); }
+    actualizarTotales();
+  }
+
+  function datosForm() {
+    return {
+      cliente: form.cliente && form.cliente.codigo, vigencia: form.vigencia, observaciones: form.observaciones,
+      bonificacion: form.bonificacion ? leerNumero(form.bonificacion) : 0,
+      renglones: form.renglones.filter(r => r.art).map(r => ({ articulo: r.art.codigo, cantidad: leerNumero(r.cantidad),
+        precio: leerNumero(r.precio), bonificacion: r.bonificacion ? leerNumero(r.bonificacion) : 0 })),
+    };
+  }
+
+  function actualizarTotales() {
+    let sub = 0, completos = 0, cargados = 0;
+    form.renglones.forEach((r, i) => {
+      const imp = document.querySelector(`.importe[data-i="${i}"]`);
+      const c = leerNumero(r.cantidad), p = leerNumero(r.precio), b = leerNumero(r.bonificacion) || 0;
+      const importe = c > 0 && p > 0 ? c * p * (1 - b / 100) : NaN;
+      if (imp) { imp.replaceChildren(el("small", "", "Importe"), isNaN(importe) ? "—" : "USD " + plata(importe)); }
+      if (r.art) { cargados++; if (!isNaN(importe)) { completos++; sub += importe; } }
+      // margen sobre la ultima compra
+      const m = document.querySelectorAll(".renglon")[i]?.querySelector(".margen");
+      if (m && m.dataset.costo && p > 0) {
+        const pct = (p * (1 - b / 100) - Number(m.dataset.costo)) / (p * (1 - b / 100)) * 100;
+        m.textContent = ` · margen ${num(Math.round(pct))} %`; m.classList.toggle("bajo", pct < 15);
+      } else if (m) m.textContent = "";
+    });
+    const bg = leerNumero(form.bonificacion) || 0;
+    const tot = $("totales");
+    if (tot) {
+      tot.replaceChildren();
+      const fila = (t, v, clase) => { const d = el("div", clase || ""); d.append(el("span", "", t), el("span", "", v)); tot.append(d); };
+      fila("Subtotal", "USD " + plata(sub));
+      if (bg) fila(`Bonificación ${num(bg)} %`, "− USD " + plata(sub * bg / 100));
+      fila("Total (sin impuestos)", "USD " + plata(sub * (1 - bg / 100)), "total");
+    }
+    const env = $("enviar");
+    if (env) env.disabled = !form.cliente || !completos || completos !== cargados;
+  }
+
+  async function enviar() {
+    const err = $("error"); err.hidden = true;
+    const b = $("enviar"); b.disabled = true; const texto = b.textContent; b.textContent = "Enviando…";
+    try {
+      const datos = datosForm();
+      const d = form.editando ? await HT.escribir("/api/cotizar/editar", { id: form.editando, ...datos })
+                              : await HT.escribir("/api/cotizar/crear", datos);
+      recienEnviada = d.datos;
+      form = nuevoForm(); guardarLocal(BORRADOR, null); dibujarNueva.primera = false;
+      await cargarSolicitudes();
+      dibujarNueva();
+      HT.revisarCotizar();
+    } catch (e) {
+      err.textContent = e.message; err.hidden = false; b.disabled = false; b.textContent = texto;
+    }
+  }
+
+  function corregir(s) {
+    form = { editando: s.id, cliente: clientes.find(c => c.codigo === s.cliente.codigo) || { codigo: s.cliente.codigo, razon_social: s.cliente.razon_social, lista_precios: s.cliente.lista },
+             vigencia: s.vigencia, bonificacion: s.bonificacion ? aCampo(s.bonificacion) : "", observaciones: s.observaciones || "",
+             renglones: s.renglones.map(r => nuevoRenglon(articulos.find(a => a.codigo === r.codigo) || { codigo: r.codigo, descripcion: r.descripcion, unidad: r.unidad },
+                                                          aCampo(r.cantidad), aCampo(r.precio), r.bonificacion ? aCampo(r.bonificacion) : "")) };
+    recienEnviada = null;
+    cambiarPestana("nueva");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function repetir(s) {
+    if (form.renglones.some(r => r.art) && !confirm("¿Reemplazar lo que estás cargando por esta cotización?")) return;
+    form = nuevoForm();
+    form.cliente = clientes.find(c => c.codigo === s.cliente.codigo) || null;
+    form.renglones = s.renglones.map(r => { const a = articulos.find(x => x.codigo === r.codigo); return a ? nuevoRenglon(a, aCampo(r.cantidad), aCampo(r.precio), r.bonificacion ? aCampo(r.bonificacion) : "") : null; }).filter(Boolean);
+    if (!form.renglones.length) form.renglones = [nuevoRenglon()];
+    form.observaciones = s.observaciones || "";
+    recienEnviada = null; guardarBorrador();
+    cambiarPestana("nueva");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    HT.avisar("Copiada: revisá cantidades y precios");
+  }
+
+  // ================================================================ PARA CARGAR (Gus)
+  function dibujarCargar() {
+    const v = $("vista-cargar");
+    const pend = solicitudes.filter(s => ["enviada", "en_carga"].includes(s.estado)).sort((a, b) => a.id - b.id);
+    if (!pend.length) {
+      const d = el("div", "tarjeta vacio-cargar");
+      d.append(el("p", "", "No hay cotizaciones para cargar."));
+      const rec = solicitudes.filter(s => s.estado === "cargada").slice(0, 1)[0];
+      if (rec) d.append(el("p", "nota", `La última que se cargó: ${rec.cliente.razon_social} (${rec.tango.numero_corto}).`));
+      v.replaceChildren(d);
+      return;
+    }
+    const lista = el("div", "lista-cargar");
+    for (const s of pend) lista.append(tarjetaCarga(s));
+    v.replaceChildren(lista);
+  }
+
+  function tarjetaCarga(s) {
+    const t = el("section", "tarjeta carga" + (s.id === verId ? " resaltada" : ""));
+    t.dataset.sol = s.id;
+    const cab = el("div", "carga-cab");
+    const h = el("h2", "", `${s.cliente.razon_social}`);
+    cab.append(h, el("span", "estado " + s.estado, s.estado_texto));
+    t.append(cab, el("small", "sub", `N.º ${s.id} · pedida por ${s.quien_nombre || "—"} ${hace(s.creada)} · ${s.renglones.length} artículo${s.renglones.length > 1 ? "s" : ""}`));
+
+    // Encabezado, en el orden de la pantalla de Tango
+    const enc = el("div", "encabezado");
+    const notaEnc = el("p", "nota-enc");
+    const item = (etiqueta, valor, clave, mostrar, clase) => {
+      const d = el("div", clase || ""); d.append(el("span", "et", etiqueta), botonCopiar(valor, clave ? s.id + "|" + clave : null, mostrar));
+      enc.append(d); return d;
+    };
+    const ponerEncabezado = (x) => {
+      enc.replaceChildren();
+      item("Talonario cotización", x.talonario || "", "tal");
+      item("Código de cliente", s.cliente.codigo, "cli", `${s.cliente.codigo}`);
+      item("Condición de venta", x.cond_vta || "", "cond");
+      item("Lista de precios", x.lista || "", "lista", x.lista ? `${x.lista}${s.cliente.lista ? " · " + s.cliente.lista : ""}` : "");
+      item("Código vendedor", x.vendedor || "", "vend");
+      item("Código transporte", x.transporte || "", "transp");
+      item("Vigencia", fecha(s.vigencia), "vig");
+      item("Bonificación", paraTango(s.bonificacion || 0), "bonif");
+      item("Moneda", "E", "mon", "E · Extranjera");
+      item("Observaciones", s.observaciones || "", "obs", null, "obs");
+      if (x.error) notaEnc.textContent = "Talonario, condición, vendedor y transporte: completalos como siempre (no se pudo leer la base: " + x.error + ")";
+      else if (x.ultima) notaEnc.textContent = `Talonario, condición, vendedor, transporte y lista: como la última cotización del cliente (${HT_corto(x.ultima.numero)} del ${fecha(x.ultima.fecha)}).`
+        + (x.ultima.en_pesos ? " Esa fue en pesos: esta va en dólares." : "");
+      else notaEnc.textContent = "El cliente no tiene cotizaciones anteriores: condición, vendedor y transporte son los de su ficha.";
+    };
+    ponerEncabezado({});
+    encabezado(s.cliente.codigo).then(x => { if (enc.isConnected) ponerEncabezado(x || {}); });
+    t.append(enc, notaEnc);
+
+    // Renglones
+    const marcados = hechos.get(s.id) || new Set(); hechos.set(s.id, marcados);
+    const wrap = el("div", "grilla-wrap");
+    const tab = el("table", "grilla");
+    tab.innerHTML = '<thead><tr><th></th><th>Artículo</th><th>Descripción</th><th class="n">Cantidad</th><th>UM</th><th class="n">Precio</th><th class="n">Bonif.</th><th class="n">Importe</th></tr></thead>';
+    const tb = el("tbody");
+    s.renglones.forEach((r, i) => {
+      const tr = el("tr", marcados.has(i) ? "hecho" : "");
+      const marcar = el("button", "marca-hecho", "✓"); marcar.type = "button";
+      marcar.title = "Marcar como cargado";
+      marcar.addEventListener("click", () => { marcados.has(i) ? marcados.delete(i) : marcados.add(i); tr.classList.toggle("hecho", marcados.has(i)); });
+      const td = (contenido, clase) => { const x = el("td", clase || ""); x.append(contenido); tr.append(x); return x; };
+      td(marcar);
+      td(botonCopiar(r.codigo, `${s.id}|a${i}`));
+      td(el("span", "desc", r.descripcion));
+      td(botonCopiar(paraTango(r.cantidad), `${s.id}|c${i}`, num(r.cantidad)), "n");
+      td(el("span", "desc", r.unidad || ""));
+      const p = botonCopiar(paraTango(r.precio), `${s.id}|p${i}`, plata(r.precio));
+      td(p, "n");
+      td(botonCopiar(paraTango(r.bonificacion || 0), `${s.id}|b${i}`, num(r.bonificacion || 0)), "n");
+      td(document.createTextNode(plata(r.cantidad * r.precio * (1 - (r.bonificacion || 0) / 100))), "n");
+      // al copiar el precio, el renglon queda marcado como cargado
+      p.addEventListener("copiado", () => { marcados.add(i); tr.classList.add("hecho"); });
+      tb.append(tr);
+    });
+    tab.append(tb); wrap.append(tab); t.append(wrap);
+
+    const sub = s.renglones.reduce((a, r) => a + r.cantidad * r.precio * (1 - (r.bonificacion || 0) / 100), 0);
+    const tot = el("div", "totales");
+    const fila = (x, y, c) => { const d = el("div", c || ""); d.append(el("span", "", x), el("span", "", y)); tot.append(d); };
+    fila("Subtotal", "USD " + plata(sub));
+    if (s.bonificacion) fila(`Bonificación ${num(s.bonificacion)} %`, "− USD " + plata(sub * s.bonificacion / 100));
+    fila("Total (sin impuestos)", "USD " + plata(s.total), "total");
+    t.append(tot);
+
+    // Acciones
+    const acc = el("div", "acciones");
+    if (s.estado === "enviada") {
+      const tomar = el("button", "boton", "La estoy cargando"); tomar.type = "button";
+      tomar.title = "Así Fran ve que está en curso";
+      tomar.addEventListener("click", () => accion("/api/cotizar/tomar", { id: s.id }, tomar));
+      acc.append(tomar);
+    }
+    const ya = el("button", "boton primario", "Ya la grabé en Tango"); ya.type = "button";
+    ya.addEventListener("click", () => yaCargada(s, ya));
+    const dev = el("button", "boton peligro", "Devolver a " + (s.quien_nombre || "Fran")); dev.type = "button";
+    dev.addEventListener("click", () => devolver(s));
+    acc.append(ya, dev);
+    t.append(acc);
+    const res = el("div", "resultado"); res.id = "res" + s.id;
+    if (resultados.has(s.id)) pintarResultado(res, s, resultados.get(s.id));
+    t.append(res);
+    return t;
+  }
+  const HT_corto = n => { const d = String(n || "").replace(/\D/g, ""); return d ? "BA" + (d.slice(-8).replace(/^0+/, "") || "0") : n; };
+
+  async function accion(ruta, datos, boton) {
+    if (boton) boton.disabled = true;
+    try { await HT.escribir(ruta, datos); await cargarSolicitudes(); HT.revisarCotizar(); }
+    catch (e) { alert(e.message); if (boton) boton.disabled = false; }
+  }
+
+  async function yaCargada(s, boton) {
+    boton.disabled = true; boton.textContent = "Buscando en Tango…";
+    try {
+      const d = (await HT.escribir("/api/cotizar/cargada", { id: s.id })).datos;
+      if (d.encontrada) {
+        HT.avisar(`Encontrada en Tango: ${d.solicitud.tango.numero_corto}`, null, 5);
+        resultados.delete(s.id);
+      } else resultados.set(s.id, d);
+      await cargarSolicitudes(); HT.revisarCotizar();
+    } catch (e) {
+      resultados.set(s.id, { error: e.message });
+      const r = $("res" + s.id); if (r) pintarResultado(r, s, resultados.get(s.id));
+      boton.disabled = false; boton.textContent = "Ya la grabé en Tango";
+    }
+  }
+
+  function pintarResultado(caja, s, d) {
+    caja.replaceChildren();
+    if (d.error) { caja.append(cajaError(d.error)); return; }
+    const c = el("div", "editando");
+    c.append(el("b", "", "Todavía no la veo en Tango. "),
+      "Se busca una cotización de este cliente, grabada después de que la pidieron, con los mismos artículos. Si la acabás de grabar, probá de nuevo en un momento (también se busca sola cada 2 minutos).");
+    caja.append(c);
+    const cands = d.candidatas || [];
+    if (cands.length) {
+      caja.append(el("p", "nota", "Si es una de estas, elegila:"));
+      for (const x of cands) {
+        const f = el("div", "candidata");
+        const txt = el("span", "", `${x.numero_corto} · ${fecha(x.fecha)} · ${x.renglones} artículos · ${Math.round(x.coincidencia * 100)} % coincide`);
+        if (x.diferencias.length) txt.title = x.diferencias.map(textoDif).join("\n");
+        const b = el("button", "boton chico", "Es esta"); b.type = "button";
+        b.addEventListener("click", async () => { b.disabled = true;
+          try { await HT.escribir("/api/cotizar/vincular", { id: s.id, id_tango: x.id }); resultados.delete(s.id); HT.avisar(`Vinculada con ${x.numero_corto}`); await cargarSolicitudes(); HT.revisarCotizar(); }
+          catch (e) { alert(e.message); b.disabled = false; } });
+        f.append(txt, b); caja.append(f);
+      }
+    }
+  }
+
+  function devolver(s) {
+    HT.ventana(`Devolver a ${s.quien_nombre || "Fran"}`, (d, cerrar) => {
+      d.append(el("p", "", "Escribí qué hay que corregir. Le aparece en «Enviadas» para que la corrija y la vuelva a mandar."));
+      const f = el("form");
+      const l = el("label", "etiqueta", "Qué hay que corregir"); l.htmlFor = "nota-dev";
+      const n = el("textarea", "campo"); n.id = "nota-dev"; n.rows = 3; n.maxLength = 300;
+      f.append(l, n);
+      const { ok, error } = HT.botones(f, "Devolver", cerrar);
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); ok.disabled = true;
+        try { await HT.escribir("/api/cotizar/devolver", { id: s.id, nota: n.value }); cerrar(); await cargarSolicitudes(); HT.revisarCotizar(); }
+        catch (x) { error(x.message); ok.disabled = false; }
+      });
+      d.append(f);
+      setTimeout(() => n.focus(), 50);
+    });
+  }
+
+  // ================================================================ ENVIADAS
+  let filtroEnv = "todas";
+  const textoDif = x => x.texto || ({ cantidad: `${x.codigo}: cantidad ${num(x.pedido)} → en Tango ${num(x.tango)}`,
+    precio: `${x.codigo}: precio USD ${plata(x.pedido)} → en Tango ${plata(x.tango)}`,
+    bonificacion: `${x.codigo}: bonificación ${num(x.pedido)} % → en Tango ${num(x.tango)} %` })[x.que] || x.codigo;
+
+  function dibujarEnviadas() {
+    const v = $("vista-enviadas");
+    const t = el("section", "tarjeta enviadas");
+    const filtros = el("div", "filtros-env");
+    const cuenta = e => solicitudes.filter(s => e === "todas" || s.estado === e || (e === "pendientes" && ["enviada", "en_carga"].includes(s.estado))).length;
+    for (const [id, texto] of [["todas", "Todas"], ["pendientes", "Para cargar"], ["devuelta", "Devueltas"], ["cargada", "Cargadas"]]) {
+      const b = el("button", "pestana", texto); b.type = "button"; b.setAttribute("aria-selected", String(filtroEnv === id));
+      b.append(el("b", "", String(cuenta(id))));
+      b.addEventListener("click", () => { filtroEnv = id; dibujarEnviadas(); });
+      filtros.append(b);
+    }
+    t.append(filtros);
+    const lista = solicitudes.filter(s => filtroEnv === "todas" || s.estado === filtroEnv || (filtroEnv === "pendientes" && ["enviada", "en_carga"].includes(s.estado)));
+    if (!lista.length) t.append(el("p", "nota", solicitudes.length ? "No hay cotizaciones con ese estado." : "Todavía no se envió ninguna cotización."));
+    for (const s of lista.slice(0, 150)) t.append(itemEnviada(s));
+    v.replaceChildren(t);
+  }
+
+  function itemEnviada(s) {
+    const li = el("div", "env" + (s.id === verId ? " resaltada" : ""));
+    li.dataset.sol = s.id;
+    const cab = el("div", "env-cab");
+    const titulo = el("b", "", `${s.id}. ${s.cliente.razon_social}`);
+    cab.append(titulo, el("span", "estado " + s.estado, s.estado === "cargada" && s.tango ? "Tango " + s.tango.numero_corto : s.estado_texto));
+    li.append(cab, el("small", "sub", `${fechaHora(s.creada)} · ${s.quien_nombre || "—"} · USD ${plata(s.total)} · vigencia ${fecha(s.vigencia)}`));
+    const ul = el("ul");
+    for (const r of s.renglones.slice(0, 8)) ul.append(el("li", "", `${num(r.cantidad)} × ${r.codigo} ${r.descripcion} · USD ${plata(r.precio)}${r.bonificacion ? ` (−${num(r.bonificacion)} %)` : ""}`));
+    if (s.renglones.length > 8) ul.append(el("li", "", `y ${s.renglones.length - 8} más`));
+    li.append(ul);
+    if (s.estado === "devuelta") {
+      const nota = [...s.historial].reverse().find(h => h.accion === "Devuelta");
+      if (nota) li.append(el("div", "devolucion", `Devuelta por ${(nota.quien || "").split(" (")[0]}: ${nota.nota}`));
+    }
+    if (s.estado === "cargada" && s.tango && s.tango.diferencias && s.tango.diferencias.length) {
+      const d = el("div", "difs"); d.append(el("b", "", "En Tango quedó distinto de lo pedido:"));
+      const u = el("ul"); for (const x of s.tango.diferencias) u.append(el("li", "", textoDif(x))); d.append(u);
+      li.append(d);
+    }
+    const acc = el("div", "acciones");
+    if (s.estado === "cargada" && s.tango) {
+      const pdf = el("a", "boton primario chico", "PDF " + s.tango.numero_corto); pdf.href = `/cotizacion/${s.tango.id}.pdf`; pdf.target = "_blank"; pdf.rel = "noopener";
+      const ver = el("a", "boton chico", "Ver en Cotizaciones"); ver.href = "/cotizaciones?ver=" + s.tango.id;
+      acc.append(pdf, ver);
+    }
+    if (["enviada", "devuelta"].includes(s.estado)) {
+      const c = el("button", "boton chico" + (s.estado === "devuelta" ? " primario" : ""), s.estado === "devuelta" ? "Corregir y reenviar" : "Corregir"); c.type = "button";
+      c.addEventListener("click", () => corregir(s));
+      acc.append(c);
+    }
+    const rep = el("button", "boton chico", "Repetir"); rep.type = "button"; rep.title = "Armar una nueva con el mismo cliente y artículos";
+    rep.addEventListener("click", () => repetir(s));
+    acc.append(rep);
+    if (["enviada", "devuelta"].includes(s.estado)) {
+      const b = el("button", "boton chico peligro", "Borrar"); b.type = "button";
+      b.addEventListener("click", () => { if (confirm(`¿Borrar la cotización ${s.id} de ${s.cliente.razon_social}?`)) accion("/api/cotizar/borrar", { id: s.id }); });
+      acc.append(b);
+    }
+    if (s.estado === "cargada") {
+      const b = el("button", "boton-texto", "No era esa"); b.type = "button";
+      b.title = "Si se vinculó con la cotización de Tango equivocada";
+      b.addEventListener("click", () => { if (confirm(`¿La ${s.tango.numero_corto} de Tango no es esta cotización? Vuelve a «Para cargar» y se busca otra.`)) accion("/api/cotizar/desvincular", { id: s.id }); });
+      acc.append(b);
+    }
+    li.append(acc);
+    const det = el("details", "hist"); det.append(el("summary", "", "Historial"));
+    const ol = el("ol");
+    for (const h of s.historial) ol.append(el("li", "", `${fechaHora(h.fecha)} · ${(h.quien || "").split(" (")[0]} · ${h.accion}${h.nota ? ": " + h.nota : ""}`));
+    det.append(ol); li.append(det);
+    return li;
+  }
+
+  // ---------------------------------------------------------------- arranque
+  $("actualizar").addEventListener("click", () => { ayudas.clear(); encabezados.clear(); cotizacionesTango = null; cargarTango(true); cargarSolicitudes(); });
+  document.addEventListener("ht-cotizar", e => {
+    // llego algo nuevo (el menu revisa cada minuto): se vuelve a leer la lista
+    const n = e.detail.cantidad, antes = solicitudes.filter(s => ["enviada", "en_carga"].includes(s.estado)).length;
+    if (n !== antes) cargarSolicitudes();
+  });
+  setInterval(() => { if (!document.hidden && pestana !== "nueva") cargarSolicitudes(); }, 30000);
+  for (const v of ["nueva", "cargar", "enviadas"]) $("vista-" + v).hidden = v !== pestana;
+  $("vista-" + pestana).replaceChildren(HT.esqueleto(5));
+  dibujarPestanas();
+  cargarTango(false);
+  cargarSolicitudes();
+})();
+</script>
+</body>
+</html>

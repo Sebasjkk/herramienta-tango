@@ -293,3 +293,88 @@ class ClienteDemo:
 def _copia(x):
     import copy
     return copy.deepcopy(x)
+
+
+# ------------------------------------------------------------------ Cotizar en la demo
+def cotizar_demo(contexto):
+    """Cotizar con un registro temporal y dos ejemplos. Como no hay base, 'Ya la grabé en Tango'
+    simula que Gus la cargo: agrega la cotizacion a los datos inventados y la encuentra."""
+    import tempfile
+    from datetime import datetime
+    from pathlib import Path
+    from .cotizar import Cotizar, RegistroCotizar, corto
+
+    cliente = contexto.servicio()._cliente
+
+    def en_tango(desde_id: int) -> list[dict]:
+        with cliente._lock:
+            salida = []
+            for c in cliente.cotizaciones:
+                if c["ID_GVA08"] <= desde_id:
+                    continue
+                rs = [{"codigo": r["COD_ARTICULO"], "descripcion": r["DESCRIPCION"], "precio": r["PRECIO"],
+                       "cantidad": r["CANTIDAD"], "bonificacion": r["PORC_DESCUENTO"]}
+                      for r in cliente.renglones_cot if r["NRO_COTIZACION"] == c["NRO_COTIZACION"]]
+                salida.append({"id": c["ID_GVA08"], "numero": c["NRO_COTIZACION"], "estado": c["ESTADO"],
+                               "codigo_cliente": c["COD_CLIENTE"], "fecha": c["FECHA"], "en_pesos": False, "renglones": rs})
+            return sorted(salida, key=lambda x: -x["id"])[:60]
+
+    def grabar_en_tango(s: dict, cambio_precio: float = 0) -> int:
+        with cliente._lock:
+            i = max(c["ID_GVA08"] for c in cliente.cotizaciones) + 1
+            numero = f"00001{3200 + i:08d}"
+            cli = next(c for c in cliente.clientes if c["COD_GVA14"] == s["cliente"]["codigo"])
+            hoy = date.today()
+            cliente.cotizaciones.append({
+                "ID_GVA08": i, "TALONARIO": 128, "NRO_COTIZACION": numero, "FECHA": _f(hoy),
+                "FECHA_DE_VIGENCIA": s["vigencia"] + "T00:00:00", "COD_CLIENTE": cli["COD_GVA14"],
+                "RAZON_SOCIAL": cli["RAZON_SOCI"], "VENDEDOR": _VENDEDORES[0], "ESTADO": 2, "MONEDA": False, "PERDIDA": False})
+            for n, r in enumerate(s["renglones"]):
+                cliente.renglones_cot.append({"NRO_COTIZACION": numero, "COD_ARTICULO": r["codigo"], "DESCRIPCION": r["descripcion"],
+                                              "CANTIDAD": r["cantidad"], "PORC_DESCUENTO": r["bonificacion"],
+                                              "PRECIO": round(r["precio"] + (cambio_precio if n == 0 else 0), 2)})
+            return i
+
+    class CotizarDemo(Cotizar):
+        def _desde_id(self):
+            with cliente._lock:
+                return max(c["ID_GVA08"] for c in cliente.cotizaciones)
+
+        def _cotizaciones_tango(self, desde_id):
+            return en_tango(desde_id)
+
+        def encabezado(self, codigo, forzar=False):
+            cli = next((c for c in cliente.clientes if c["COD_GVA14"] == codigo), {})
+            lista = next((l for l in cliente.listas if l["ID_GVA10"] == cli.get("ID_GVA10")), {})
+            return {"talonario": "128", "cond_vta": "2", "vendedor": "1", "transporte": "01",
+                    "lista": str(lista.get("NRO_DE_LIS", "")), "ultima": None, "maximo": self._desde_id()}
+
+        def ya_cargada(self, id_solicitud, quien):
+            s = self.registro.una(id_solicitud)
+            if s["estado"] in ("enviada", "en_carga") and not any(
+                    c["codigo_cliente"] == s["cliente"]["codigo"] and c["id"] > (s.get("desde_id") or 0) for c in en_tango(0)):
+                grabar_en_tango(s)
+            return super().ya_cargada(id_solicitud, quien)
+
+    cot = CotizarDemo(contexto.servicio, RegistroCotizar(Path(tempfile.mkdtemp(prefix="cotizar-demo-")) / "cotizar.json"))
+    cot.revision["activa"] = True
+    arts = [a for a in cliente.articulos][:12]
+    clis = cliente.clientes
+    ahora = datetime.now().isoformat(timespec="seconds")
+
+    def solicitud(cli, renglones, quien, estado):
+        return {"cliente": {"codigo": cli["COD_GVA14"], "razon_social": cli["RAZON_SOCI"], "lista": cli.get("GVA10_NOMBRE_LIS", "")},
+                "vigencia": (date.today() + timedelta(days=30)).isoformat(), "observaciones": "Entrega inmediata. Pago 30 días.",
+                "bonificacion": 0, "renglones": [{"codigo": a["COD_STA11"], "descripcion": a["DESCRIPCIO"], "unidad": a.get("MEDIDA_STOCK_SIGLA", ""),
+                                                   "cantidad": c, "precio": p, "bonificacion": 0} for a, c, p in renglones],
+                "estado": estado, "creada": ahora, "quien": quien, "desde_id": cot._desde_id(), "tango": None,
+                "historial": [{"fecha": ahora, "quien": quien, "accion": "Enviada"}]}
+
+    # una ya cargada (con un precio distinto, para ver como se marca) y una para cargar
+    hecha = solicitud(clis[1], [(arts[0], 5, 138.0), (arts[1], 1, 88.17), (arts[2], 1, 450.23)], "Fran (demo)", "enviada")
+    id_tango = grabar_en_tango(hecha, cambio_precio=-3)
+    hecha = cot.registro.agregar(hecha)
+    cot.buscar_en_tango()
+    cot.registro.agregar(solicitud(clis[0], [(arts[3], 10, 42.5), (arts[4], 2, 310.0)], "Fran (demo)", "enviada"))
+    assert cot.registro.una(hecha["id"])["tango"]["numero_corto"] == corto(f"00001{3200 + id_tango:08d}")
+    return cot

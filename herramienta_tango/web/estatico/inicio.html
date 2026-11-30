@@ -50,7 +50,7 @@
   .mas-filas { font-size: .82rem; color: var(--plomo); margin: 4px 0 8px; }
 
   @media (min-width: 700px) { .cifras { grid-template-columns: repeat(3, 1fr); } }
-  @media (min-width: 1150px) { .cifras { grid-template-columns: repeat(5, 1fr); } }
+  @media (min-width: 1280px) { .cifras { grid-template-columns: repeat(6, 1fr); } }
   @media (min-width: 960px) { .paneles { grid-template-columns: 1fr 1fr; align-items: start; } }
 </style>
 </head>
@@ -106,6 +106,7 @@
   // ---------------------------------------------------------------- piezas
   // Cada cifra y cada panel cargan por separado: si una consulta falla, las demas se ven igual
   const CIFRAS = [
+    { id: "cotizar", rotulo: "Cotizaciones para cargar", href: "/cotizar?vista=cargar" },
     { id: "cot", rotulo: "Cotizaciones por vencer", href: "/cotizaciones" },
     { id: "ped", rotulo: "Pedidos pendientes", href: "/pedidos" },
     { id: "neg", rotulo: "Artículos en negativo", href: "/buscar?f=neg" },
@@ -114,6 +115,7 @@
   ];
   const PANELES = [
     { id: "rec", titulo: "Abiertos hace poco", link: ["Buscar", "/buscar"], solo: () => HT.recientes(1).length > 0 },
+    { id: "cotizar", titulo: "Cotizar", link: ["Nueva cotización", "/cotizar"] },
     { id: "cot", titulo: "Cotizaciones que vencen pronto", link: ["Ver todas", "/cotizaciones"] },
     { id: "ped", titulo: "Pedidos pendientes", link: ["Ver todos", "/pedidos"] },
     { id: "stock", titulo: "Stock para revisar", link: ["Ver negativos", "/buscar?f=neg"] },
@@ -292,6 +294,28 @@
     }
   }
 
+  // ---------------------------------------------------------------- Cotizar (lo que Fran manda y Gus carga en Tango)
+  async function cotizar() {
+    try {
+      const d = await pedir("/api/cotizar");
+      const sol = d.datos.solicitudes;
+      const pend = sol.filter(s => ["enviada", "en_carga"].includes(s.estado)).sort((a, b) => a.id - b.id);
+      const dev = sol.filter(s => s.estado === "devuelta");
+      const hoy = hoyIso();
+      const cargadasHoy = sol.filter(s => s.estado === "cargada" && s.tango && (s.tango.vinculada || "").slice(0, 10) === hoy);
+      cifra("cotizar", pend.length, dev.length ? `${dev.length} devuelta${dev.length > 1 ? "s" : ""}` : `${cargadasHoy.length} cargada${cargadasHoy.length !== 1 ? "s" : ""} hoy`,
+            pend.length || dev.length ? "atencion" : "ok");
+      const usd = n => "USD " + fmtPrecio.format(n);
+      const filas = [
+        ...dev.map(s => ({ href: "/cotizar?ver=" + s.id, tit: s.cliente.razon_social, sub: `N.º ${s.id} · ${s.quien_nombre || ""}`, estado: ["anulada", "Devuelta"], der: usd(s.total) })),
+        ...pend.map(s => ({ href: "/cotizar?ver=" + s.id, tit: s.cliente.razon_social, sub: `N.º ${s.id} · ${s.quien_nombre || ""} · ${s.renglones.length} art.`,
+                            estado: ["falta-subir", s.estado === "en_carga" ? "Cargándose" : "Para cargar"], der: usd(s.total) })),
+        ...cargadasHoy.map(s => ({ href: "/cotizar?ver=" + s.id, tit: s.cliente.razon_social, sub: `Tango ${s.tango.numero_corto}`, estado: ["autorizada", "Cargada"], der: usd(s.total) })),
+      ];
+      panel("cotizar", lista(filas, "No hay cotizaciones para cargar."));
+    } catch (e) { cifraError("cotizar", e); panelError("cotizar", e, cotizar); }
+  }
+
   // ---------------------------------------------------------------- mezclas y precios (registros de la Herramienta)
   async function mezclas() {
     try {
@@ -388,7 +412,7 @@
     $("datos").textContent = "Consultando Tango…";
     cargando = true; guardadoMasViejo = null;
     abiertos();
-    const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(), precios(),
+    const r = (await Promise.all([cotizar(), cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(), precios(),
                                   remitosSinFacturar(forzar), importaciones(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? HT.textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])

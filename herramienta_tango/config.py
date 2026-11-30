@@ -45,6 +45,9 @@ DEFECTO = {
         "automatica": "si",
         "cada_minutos": "15",
     },
+    "avisos": {
+        "cotizaciones": "no",
+    },
 }
 
 COMENTARIO = """\
@@ -56,6 +59,8 @@ COMENTARIO = """\
 ; vigencia_saldos_segundos: cuanto tiempo se reutiliza la consulta de saldos.
 ; actualizaciones: de que repositorio de GitHub se bajan las versiones nuevas,
 ;   si se instalan solas (si / no) y cada cuantos minutos se revisa.
+; avisos: cotizaciones = si muestra una notificacion de Windows cuando llega una
+;   cotizacion para cargar (en la PC de quien las carga; se cambia desde el panel).
 
 """
 
@@ -126,3 +131,18 @@ def guardar_servidor(servidor: str) -> None:
     cfg.set("tango", "servidor", servidor)
     _escribir(cfg)
 
+
+
+def _si(texto: str) -> bool:
+    return texto.strip().lower() in ("si", "sí", "s", "true", "1")
+
+
+def avisos_cotizaciones() -> bool:
+    """Si esta PC avisa de las cotizaciones para cargar (Cotizar)."""
+    return _si(_leer().get("avisos", "cotizaciones"))
+
+
+def guardar_avisos_cotizaciones(activo: bool) -> None:
+    cfg = _leer()
+    cfg.set("avisos", "cotizaciones", "si" if activo else "no")
+    _escribir(cfg)

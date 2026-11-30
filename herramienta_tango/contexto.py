@@ -36,6 +36,8 @@ class Contexto:
         self.modo_demo = False            # --demo: datos inventados, no se cambia nada de la PC
         self.como_servicio = False        # corre como tarea programada de Windows (modo servidor)
         self.cambio_modo: dict = {"estado": "", "mensaje": ""}   # activacion/desactivacion en curso
+        self.cotizar = None               # Cotizar (en el servidor lo arma app.py)
+        self.avisos_cotizar = None        # aviso de cotizaciones para cargar (PC de quien las carga)
 
     # ------------------------------------------------------------- servicio
     def _armar_servicio(self, servidor: str, token: str) -> ServicioTango:
@@ -198,4 +200,42 @@ class Contexto:
             "inicio_automatico": sistema.inicio_automatico_activo(),
             "inicio_automatico_disponible": sistema.es_windows() and sistema.instalacion() is not None,
             "actualizacion": act,
+            "avisos_cotizaciones": self.info_avisos(),
         }
+
+    # ------------------------------------------------------------- aviso de cotizaciones (Cotizar)
+    def avisos_disponibles(self) -> bool:
+        """En el servidor no: las cotizaciones se guardan ahi y como servicio no hay pantalla."""
+        from . import base_tango
+        return sistema.es_windows() and not self.como_servicio and not self.modo_demo and not base_tango.es_servidor()
+
+    def info_avisos(self) -> dict:
+        a = self.avisos_cotizar
+        return {"disponible": self.avisos_disponibles(), "activo": config.avisos_cotizaciones(),
+                "error": a.ultimo_error if a else None}
+
+    def iniciar_avisos(self) -> None:
+        if self.avisos_cotizar is None:
+            from .avisos_cotizar import AvisosCotizar
+            self.avisos_cotizar = AvisosCotizar(self.cfg.puerto)
+        self.avisos_cotizar.iniciar()
+
+    def activar_avisos(self, activo: bool) -> tuple[bool, str]:
+        if activo and not self.avisos_disponibles():
+            return False, "Se activa en la PC de quien carga las cotizaciones, no en el servidor."
+        try:
+            config.guardar_avisos_cotizaciones(activo)
+        except OSError as e:
+            return False, f"No se pudo guardar en config.ini: {e}"
+        if activo:
+            self.iniciar_avisos()
+            return True, "Listo: cuando llegue una cotización para cargar aparece un aviso de Windows."
+        if self.avisos_cotizar:
+            self.avisos_cotizar.detener()
+            self.avisos_cotizar = None
+        return True, "Aviso desactivado."
+
+    def probar_aviso(self) -> tuple[bool, str]:
+        from .avisos_cotizar import AvisosCotizar
+        (self.avisos_cotizar or AvisosCotizar(self.cfg.puerto)).probar()
+        return True, "Si no apareció, revisá en Windows: Configuración > Sistema > Notificaciones (PowerShell tiene que poder avisar)."

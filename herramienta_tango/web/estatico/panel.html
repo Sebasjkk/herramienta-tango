@@ -191,6 +191,14 @@
             </div>
             <label class="interruptor"><input type="checkbox" id="inicio" aria-label="Abrir al prender la PC"><span></span></label>
           </div>
+          <div class="fila" id="fila-avisos" hidden>
+            <div class="fila-texto">
+              <strong>Avisarme de cotizaciones para cargar</strong>
+              <span id="avisos-detalle">Para la PC de quien carga en Tango las cotizaciones de Cotizar: cuando llega una, aparece un aviso de Windows. Al tocarlo se abre la cotización.</span>
+              <button type="button" class="boton-texto" id="probar-aviso" hidden>Probar aviso</button>
+            </div>
+            <label class="interruptor"><input type="checkbox" id="avisos" aria-label="Avisarme de cotizaciones para cargar"><span></span></label>
+          </div>
           <div class="fila">
             <div class="fila-texto">
               <strong id="act-titulo">Actualizaciones</strong>
@@ -261,6 +269,7 @@
   "use strict";
   const $ = id => document.getElementById(id);
   let sis = null;            // ultimo estado recibido
+  let avisoMensaje = "";     // respuesta de activar o probar el aviso de cotizaciones (se muestra un rato)
   let buscando = false;      // busqueda de actualizacion pedida a mano, en curso
   let resultadoBusqueda = "";
   let versionInicial = null;
@@ -384,6 +393,15 @@
     $("fila-accesos").hidden = !sis.inicio_automatico_disponible;
     $("inicio").checked = !!sis.inicio_automatico;
     $("servidor-actual").textContent = sis.servidor || "Sin configurar";
+    const av = sis.avisos_cotizaciones || {};
+    $("fila-avisos").hidden = !av.disponible;
+    $("avisos").checked = !!av.activo;
+    $("probar-aviso").hidden = !av.activo;
+    const detAv = $("avisos-detalle");
+    detAv.classList.toggle("alerta", !!(av.activo && av.error));
+    if (!avisoMensaje) detAv.textContent = av.activo && av.error
+      ? "No se puede preguntar al servidor: " + av.error
+      : "Para la PC de quien carga en Tango las cotizaciones de Cotizar: cuando llega una, aparece un aviso de Windows. Al tocarlo se abre la cotización.";
 
 
     const a = sis.actualizacion;
@@ -482,6 +500,19 @@
   $("inicio").addEventListener("change", async e => {
     const d = await api("/api/sistema/inicio-automatico", { activo: e.target.checked });
     if (!d.ok) { e.target.checked = !e.target.checked; alert(d.mensaje); }
+  });
+
+  $("avisos").addEventListener("change", async e => {
+    const d = await api("/api/sistema/avisos-cotizaciones", { activo: e.target.checked });
+    if (!d.ok) { e.target.checked = !e.target.checked; alert(d.mensaje); return; }
+    sis = d.sistema; avisoMensaje = d.mensaje; dibujar();
+    $("avisos-detalle").textContent = avisoMensaje;
+    setTimeout(() => { avisoMensaje = ""; dibujar(); }, 8000);
+  });
+  $("probar-aviso").addEventListener("click", async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { const d = await api("/api/sistema/probar-aviso", {}); avisoMensaje = d.mensaje; $("avisos-detalle").textContent = d.mensaje; }
+    finally { b.disabled = false; setTimeout(() => { avisoMensaje = ""; dibujar(); }, 10000); }
   });
 
   $("buscar-act").addEventListener("click", async () => {

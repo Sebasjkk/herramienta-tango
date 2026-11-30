@@ -14,6 +14,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 | Clientes | Listo | Clientes (`/clientes`): lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega |
 | Stock por partida | Listo | Stock |
 | Listas de precios | Ver y modificar | Precios |
+| Cotizar | Fran arma la cotización, Gus la carga en Tango y la Herramienta la encuentra sola (número y PDF) | Cotizar (`/cotizar`) |
 | Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango | Cotizaciones |
 | Etiquetas de envío | Etiqueta 10 × 15 cm desde un remito (Zebra ZD220) | Etiquetas |
 
@@ -88,6 +89,10 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `/api/listas-precios` | Listas de precios |
 | `/api/precios` | Precios vigentes de todas las listas (artículo, lista, precio, moneda, cliente) |
 | `/api/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Renglones de comprobantes de venta (máx. 366 días) |
+| `/api/cotizar` | Cotizaciones de Cotizar (pedidas, cargadas, devueltas) y la última búsqueda en Tango |
+| `/api/cotizar/pendientes` | Las que faltan cargar en Tango (lo usan el aviso y el número del menú) |
+| `/api/cotizar/articulo?art=&cliente=` | Para poner el precio: lista del cliente, última cotización y venta, último precio de compra, stock y en camino |
+| `/api/cotizar/cliente?codigo=` | Talonario, condición de venta, vendedor, transporte y lista de la última cotización del cliente (base) |
 
 ## Cómo se genera el paquete
 
@@ -149,6 +154,24 @@ Ojo: cualquiera con permiso de escritura en este repositorio puede publicar una 
 | El antivirus bloquea algo | Agregá `C:\HerramientaTango` como excepción en el antivirus. |
 | Algo no funciona y no se ve por qué | Mirá `herramienta_tango.log` en la carpeta del programa. |
 
+## Cotizar: Fran pide, Gus carga en Tango
+
+No usa la API de Pedidos (y la API no crea cotizaciones): la Herramienta **no escribe en Tango**. Es una bandeja:
+
+1. **Fran** (pestaña *Nueva*) elige el cliente y los artículos. El precio en dólares viene precargado (lista del cliente, si no la última cotización o venta a ese cliente) y al lado ve el **último precio de compra** con el margen, el stock y lo que está en camino. También puede copiar los artículos de una cotización anterior del cliente. *Enviar a Gus*.
+2. **Gus** recibe un aviso de Windows (ver abajo) y en *Para cargar* tiene todo en el orden de la pantalla «Generación de cotizaciones» de Tango: talonario, cliente, condición, lista, vendedor y transporte (como la última cotización del cliente), vigencia, moneda y observaciones, y la grilla de artículos. Cada dato se copia con un clic (los números con punto decimal, como los toma Tango). *La estoy cargando* le avisa a Fran que está en curso; *Devolver a Fran* pide un comentario.
+3. Cuando Gus la graba en Tango, la Herramienta del servidor la **encuentra sola** (cada 2 minutos, o en el momento con *Ya la grabé en Tango*): misma cotización si es del mismo cliente, con los mismos artículos y grabada después de que Fran la envió. Fran ve el número y el **PDF** en *Enviadas*, y en amarillo lo que haya quedado distinto (precio, cantidad, bonificación, moneda). Si no la encuentra sola, Gus la elige de una lista; si se vinculó con la equivocada, *No era esa* la vuelve a buscar.
+
+Se guarda en `cotizar.json`, en la Herramienta del servidor (las otras PCs le reenvían los pedidos, como con los recuentos). Estados: para cargar → cargándose → cargada en Tango, o devuelta.
+
+**El aviso en la PC de Gus.** Chrome no deja mostrar notificaciones desde `http://SERVIDOR:8085` (no es un sitio seguro), así que el aviso lo da la Herramienta instalada en la PC de Gus:
+
+1. Instalar la Herramienta en esa PC como en cualquier otra (Releases > `HerramientaTango.zip`), con el mismo servidor y un token de Tango. **No** activar el modo servidor.
+2. En el panel de esa PC: Ajustes > **Avisarme de cotizaciones para cargar** > activar, y tocar **Probar aviso**. Si no aparece, en Windows: Configuración > Sistema > Notificaciones (que *Windows PowerShell* pueda notificar).
+3. Dejar marcado *Abrir al prender la PC*. Cada 30 segundos le pregunta al servidor; por cada cotización nueva aparece una notificación, y al tocarla se abre en `http://127.0.0.1:8085/cotizar` (desde ahí el navegador deja copiar al portapapeles sin trabas).
+
+Queda en `config.ini`, sección `[avisos]`, `cotizaciones = si`.
+
 ## Modificar listas de precios
 
 Cualquier equipo de la red de la oficina puede modificar: no hay claves (quien llega a la red ya llega a Tango,
@@ -171,7 +194,7 @@ Una lista nueva hay que asignársela al cliente en su ficha en Tango.
 ## Límites actuales
 
 - Stock por partida muestra solo artículos que llevan partidas.
-- Lo único que escribe en Tango es el editor de listas de precios (ver abajo).
+- Lo único que escribe en Tango es el editor de listas de precios (ver abajo). Cotizar no escribe: Gus carga la cotización a mano.
 - Funciona solo dentro de la red de la oficina, a propósito: el token de Tango viaja sin cifrar y la API propia no pide clave.
 
 ## Desarrollo
