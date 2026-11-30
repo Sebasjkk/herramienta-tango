@@ -103,6 +103,16 @@
   .disenos label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .92rem; }
   .disenos input { width: 18px; height: 18px; accent-color: var(--patina); margin: 0; }
 
+  .medida { display: none; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: .9rem; }
+  .medida.ver { display: flex; }
+  .medida input { width: 84px; text-align: right; }
+  .medida .nota { width: 100%; margin: 0; }
+  /* la hoja es el papel; adentro la etiqueta se arma al tamaño base del diseño y se escala */
+  .hoja { overflow: hidden; position: relative; }
+  .hoja > .rotulo { transform-origin: top left; }
+  .vista .hoja { border: 1px dashed #9AA6AF; transform-origin: top left; }
+  .vista .hoja > .rotulo { border: 0; }
+
   #impresion { display: none; }
   @media print {
     html, body { background: #fff !important; margin: 0; }
@@ -110,8 +120,8 @@
     #impresion { display: block; }
     /* el alto va 4 mm menos que el papel (ver estilo-pagina): Chrome deja un margen de redondeo y
        con el alto justo se corta a la hoja siguiente */
-    #impresion .rotulo { break-inside: avoid; }
-    #impresion .rotulo + .rotulo { break-before: page; page-break-before: always; }
+    #impresion .hoja { break-inside: avoid; }
+    #impresion .hoja + .hoja { break-before: page; page-break-before: always; }
   }
 </style>
 </head>
@@ -157,15 +167,41 @@
   const TAMANOS = {
     "20x20": { ancho: 200, alto: 200, clase: "t20", texto: "20 × 20 cm", escala: 1.7 },
     "15x10": { ancho: 150, alto: 100, clase: "", texto: "10 × 15 cm (horizontal)", escala: 1 },
+    "otro": { texto: "Otra medida" },
   };
+  const MIN_MM = 25, MAX_MM = 300;
   let tamano = "20x20";
-  try { tamano = localStorage.getItem("ht_etiqueta_tamano") || "20x20"; } catch {}
+  let medida = { ancho: 100, alto: 150 };
+  try {
+    tamano = localStorage.getItem("ht_etiqueta_tamano") || "20x20";
+    const m = JSON.parse(localStorage.getItem("ht_etiqueta_medida") || "null");
+    if (m && m.ancho >= MIN_MM && m.alto >= MIN_MM && m.ancho <= MAX_MM && m.alto <= MAX_MM) medida = m;
+  } catch {}
   if (!TAMANOS[tamano]) tamano = "20x20";
-  const T = () => TAMANOS[tamano];
+  // Tamaño en uso. Una medida propia se arma con el diseño del tamaño mas parecido (cuadrado o
+  // apaisado), al ancho de ese diseño, y se escala para llenar el papel: el armado se adapta a la
+  // proporcion y las letras crecen o se achican con la etiqueta.
+  function T() {
+    if (tamano !== "otro") { const x = TAMANOS[tamano]; return { ...x, base: x.ancho, k: 1 }; }
+    const { ancho, alto } = medida;
+    const ref = alto / ancho >= 0.85 ? TAMANOS["20x20"] : TAMANOS["15x10"];
+    return { ancho, alto, clase: ref.clase, escala: ref.escala, base: ref.ancho, k: ancho / ref.ancho,
+             texto: `${HT.fmt.format(ancho / 10)} × ${HT.fmt.format(alto / 10)} cm (ancho × alto)` };
+  }
   function aplicarTamano() {
     const t = T();
-    $("estilo-pagina").textContent = `@media print { @page { size: ${t.ancho}mm ${t.alto}mm; margin: 0; } #impresion .rotulo { height: ${t.alto - 4}mm; } }`;
+    $("estilo-pagina").textContent = `@media print { @page { size: ${t.ancho}mm ${t.alto}mm; margin: 0; } #impresion .hoja { width: ${t.ancho}mm; height: ${t.alto - 4}mm; } }`;
     $("pie-tamano").textContent = `La etiqueta mide ${t.texto}. Al imprimir, elegí la Zebra; en sus preferencias tiene que estar el papel de ${t.ancho} × ${t.alto} mm.`;
+  }
+  // La etiqueta dentro de su hoja: alto_mm es el alto disponible del papel
+  function enHoja(e, alto_mm) {
+    const t = T();
+    const h = el("div", "hoja");
+    e.style.width = t.base + "mm";
+    e.style.height = (alto_mm / t.k) + "mm";
+    if (t.k !== 1) e.style.transform = `scale(${t.k})`;
+    h.append(e);
+    return h;
   }
   let diseno = "sianco";
   try { diseno = localStorage.getItem("ht_etiqueta_diseno") || "sianco"; } catch {}
@@ -317,7 +353,23 @@
       i.addEventListener("change", () => { tamano = id; try { localStorage.setItem("ht_etiqueta_tamano", id); } catch {} aplicarTamano(); vista(); });
       l.append(i, x.texto); ts.append(l);
     }
-    s5.append(el("h3", "", "Tamaño"), ts);
+    const md = el("div", "medida" + (tamano === "otro" ? " ver" : "")); md.id = "medida";
+    const campoMm = (et, k) => {
+      const l = el("label"); const i = el("input", "campo"); i.type = "number"; i.min = MIN_MM; i.max = MAX_MM; i.step = 1;
+      i.inputMode = "numeric"; i.value = medida[k];
+      i.addEventListener("change", () => {
+        const n = Math.round(Number(i.value));
+        if (!(n >= MIN_MM && n <= MAX_MM)) { i.value = medida[k]; HT.avisar(`La medida tiene que ir de ${MIN_MM} a ${MAX_MM} mm`); return; }
+        medida = { ...medida, [k]: n };
+        try { localStorage.setItem("ht_etiqueta_medida", JSON.stringify(medida)); } catch {}
+        aplicarTamano(); vista();
+      });
+      l.append(et + " ", i, " mm"); return l;
+    };
+    md.append(campoMm("Ancho", "ancho"), "×", campoMm("Alto", "alto"),
+              el("p", "nota", "Ancho es el lado que sale primero de la impresora (el ancho del rollo)."));
+    ts.querySelectorAll("input").forEach(i => i.addEventListener("change", () => md.classList.toggle("ver", tamano === "otro")));
+    s5.append(el("h3", "", "Tamaño"), ts, md);
     t.append(s5);
 
     const s4 = el("div", "seccion-et"); s4.append(el("h3", "", "Vista previa"));
@@ -400,12 +452,14 @@
   function vista() {
     const v = $("vista"); if (!v) return;
     const total = f.porBulto ? f.bultos : 1;
-    const e = etiqueta(1, total);
-    v.replaceChildren(e);
+    const t = T();
+    const h = enHoja(etiqueta(1, total), t.alto);
+    h.style.width = t.ancho + "mm"; h.style.height = t.alto + "mm";
+    v.replaceChildren(h);
     // Achicar la vista para que entre en la pantalla (1 mm ≈ 3,78 px)
-    const ancho = T().ancho * 3.7795, alto = T().alto * 3.7795;
-    const escala = Math.min(1, (v.clientWidth - 4) / ancho, tamano === "20x20" ? 560 / alto : 1);
-    e.style.transform = `scale(${escala})`;
+    const ancho = t.ancho * 3.7795, alto = t.alto * 3.7795;
+    const escala = Math.min(1, (v.clientWidth - 4) / ancho, alto > 600 ? 560 / alto : 1);
+    h.style.transform = `scale(${escala})`;
     v.style.height = Math.ceil(alto * escala + 10) + "px";
     $("cuantas").textContent = total === 1 ? "Sale 1 etiqueta." : `Salen ${total} etiquetas (bulto 1 de ${total} a ${total} de ${total}).`;
   }
@@ -413,7 +467,7 @@
   async function imprimir() {
     const total = f.porBulto ? f.bultos : 1;
     const cont = $("impresion");
-    cont.replaceChildren(...Array.from({ length: total }, (_, i) => etiqueta(i + 1, total)));
+    cont.replaceChildren(...Array.from({ length: total }, (_, i) => enHoja(etiqueta(i + 1, total), T().alto - 4)));
     // que el logo este cargado antes de abrir la ventana de impresion
     await Promise.all([...cont.querySelectorAll("img")].map(i => i.complete ? null : new Promise(ok => { i.onload = i.onerror = ok; })));
     window.print();
