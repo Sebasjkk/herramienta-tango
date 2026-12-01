@@ -14,6 +14,9 @@ Calculo (todo en dolares):
   Costo unitario       = costo del renglon / cantidad          (unidad de compra, ej. lb)
   Costo por u. stock   = costo unitario / equivalencia         (unidad de stock de Tango, ej. kg)
 
+Si el FOB del despacho no coincide con lo que suman los productos (cargos de la factura, descuentos),
+el CIF del despacho (FOB del despacho + flete y seguro) es el que se reparte segun el FOB de cada renglon.
+
 Diferencias con esa planilla (que daba un 3-5 % mas): ahi el flete entraba dos veces
 (CIF/FOB multiplicaba a un total que ya tenia el CIF) y los derechos se aplicaban tambien sobre
 los gastos de despacho. Los derechos se cobran sobre el CIF.
@@ -43,6 +46,10 @@ EPS = 1e-9
 COEF_MINIMO = 1.0
 COEF_MAXIMO = 2.5
 MONEDAS = ("USD", "$")
+# FOB del despacho contra lo que suman los productos: hasta 10 % son cargos de la factura o
+# descuentos; mas, seguro falta (o sobra) un producto
+DIFERENCIA_FOB = 0.10
+_NOTA_FOB = re.compile(r"\s*Ahí el FOB decía ([\d,]+\.\d+) y los productos suman ([\d,]+\.\d+)\.")
 PLANILLA = "Planilla de movimiento de inventarios"
 NOTA_IMPORTADO = "Importado de la planilla de movimiento de inventarios."
 GASTOS_INICIALES = [{"concepto": "Danzas", "importe": None, "moneda": "USD"},
@@ -149,6 +156,9 @@ def limpiar(d: dict) -> dict:
         "proveedor": _txt(d.get("proveedor")),
         "fecha": _fecha(d.get("fecha")),
         "cotizacion": _num(d.get("cotizacion"), "Cotización"),
+        # El FOB que declara el despacho (casillero de la aduana). Si no coincide con lo que suman los
+        # productos (cargos de la factura, descuentos), la diferencia se reparte entre ellos. None = el de los productos
+        "fob_despacho": _num(d.get("fob_despacho"), "FOB del despacho") or None,
         "flete_seguro": _num(d.get("flete_seguro"), "Flete y seguro"),     # None = todavia no llego
         "tasa_estadistica": _num(d.get("tasa_estadistica"), "Tasa de estadística", vacio=TASA_ESTADISTICA),
         "gastos": gastos,
@@ -184,13 +194,19 @@ def calcular(d: dict) -> dict:
     if fob_total <= EPS:
         avisos.append("El FOB da cero: falta cantidad o precio.")
     flete = d.get("flete_seguro") or 0.0
+    fob_despacho = d.get("fob_despacho") or None
+    fob_base = fob_despacho if fob_despacho and fob_total > EPS else fob_total
+    if fob_despacho and fob_total > EPS and abs(fob_despacho / fob_total - 1) > DIFERENCIA_FOB:
+        avisos.append(f"El FOB del despacho ({fob_despacho:,.2f}) es {abs(fob_despacho / fob_total - 1):.0%} distinto "
+                      f"de lo que suman los productos ({fob_total:,.2f}): revisar que estén todos.")
+    cif_total = fob_base + flete
     tasa = d.get("tasa_estadistica")
     tasa = TASA_ESTADISTICA if tasa is None else tasa
     salida, total, derechos_total = [], 0.0, 0.0
     for r in renglones:
         fob = r["cantidad"] * r["precio"]
         parte = fob / fob_total if fob_total > EPS else 0.0
-        cif = fob + flete * parte
+        cif = cif_total * parte
         pct = r["derechos"]
         derechos = cif * ((pct or 0.0) + tasa) / 100
         gastos = gastos_usd * parte
@@ -232,7 +248,8 @@ def calcular(d: dict) -> dict:
     return {
         "renglones": salida,
         "pendientes": pendientes,
-        "fob": round(fob_total, 2), "flete_seguro": round(flete, 2), "cif": round(fob_total + flete, 2),
+        "fob": round(fob_total, 2), "fob_despacho": round(fob_base, 2), "ajuste_fob": round(fob_base - fob_total, 2),
+        "flete_seguro": round(flete, 2), "cif": round(cif_total, 2),
         "derechos": round(derechos_total, 2), "gastos": round(gastos_usd, 2), "gastos_pesos": round(en_pesos, 2),
         "total": round(total, 2),
         "coeficiente": round(total / fob_total, 4) if fob_total > EPS else None,
@@ -261,6 +278,14 @@ class Costos:
             nota = re.sub(r"^Importado de la planilla de [^.]*\.", NOTA_IMPORTADO, r.get("nota") or "")
             if r.get("creado_por") != PLANILLA or nota != (r.get("nota") or ""):
                 r["creado_por"], r["nota"], cambio = PLANILLA, nota, True
+            # Antes el FOB del despacho quedaba solo en la nota (y la diferencia no se repartia)
+            if "fob_despacho" not in r:
+                r["fob_despacho"], cambio = None, True
+                m = _NOTA_FOB.search(r["nota"])
+                if m:
+                    fob, suma = (float(x.replace(",", "")) for x in m.groups())
+                    if suma > EPS and abs(fob / suma - 1) <= DIFERENCIA_FOB:
+                        r["fob_despacho"], r["nota"] = fob, _NOTA_FOB.sub("", r["nota"])
         if cambio:
             self._guardar(datos)
         return datos
@@ -494,15 +519,19 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
         fecha = renglones[0][3] if isinstance(renglones[0][3], (int, float)) else renglones[0][2]
         fecha_iso = (datetime(1899, 12, 30) + timedelta(days=float(fecha))).date().isoformat() if isinstance(fecha, (int, float)) else ""
         suma = sum(i["cantidad"] * i["precio"] for i in items)
-        nota = NOTA_IMPORTADO
+        nota, fob_despacho = NOTA_IMPORTADO, None
         if abs(suma - fob) > 0.5:
-            nota += f" Ahí el FOB decía {fob:,.2f} y los productos suman {suma:,.2f}."
+            if suma > EPS and abs(fob / suma - 1) <= DIFERENCIA_FOB:
+                fob_despacho = round(float(fob), 2)    # cargos de la factura o descuentos: se reparten
+            else:                                       # seguro falta un producto: que lo revisen
+                nota += f" Ahí el FOB decía {fob:,.2f} y los productos suman {suma:,.2f}."
         salida.append({
             "carpeta": (c or {}).get("id", ""), "carpeta_corto": (c or {}).get("corto", ""),
             "referencia": f"Folio {folio}" + (f" · {orden}" if orden else ""),
             "proveedor": (c or {}).get("proveedor") or _txt(renglones[0][6]),
             "fecha": fecha_iso, "cotizacion": cot,
-            # el flete y seguro sale del CIF de la planilla, sobre el FOB real de los productos
+            # FOB y CIF del despacho: el CIF es el que se reparte entre los productos
+            "fob_despacho": fob_despacho,
             "flete_seguro": round(max(0.0, cif - fob), 2), "tasa_estadistica": TASA_ESTADISTICA,
             "gastos": gastos, "renglones": items, "nota": nota, "completo": True,
         })
@@ -533,7 +562,8 @@ def excel_calculo(r: dict) -> bytes:
     c = r["calculo"]
     resumen = [["Carpeta", r.get("carpeta_corto") or ""], ["Ingreso", r.get("referencia") or ""],
                ["Proveedor", r.get("proveedor") or ""], ["Fecha de ingreso", r.get("fecha") or ""],
-               ["Cotización", r.get("cotizacion")], ["FOB USD", c["fob"]], ["Flete y seguro USD", c["flete_seguro"]],
+               ["Cotización", r.get("cotizacion")], ["FOB de los productos USD", c["fob"]],
+               ["FOB del despacho USD", c["fob_despacho"]], ["Flete y seguro USD", c["flete_seguro"]],
                ["CIF USD", c["cif"]], ["Derechos y tasa USD", c["derechos"]], ["Otros gastos USD", c["gastos"]],
                ["Costo total USD", c["total"]], ["Coeficiente", c["coeficiente"]]]
     for g in r["gastos"]:

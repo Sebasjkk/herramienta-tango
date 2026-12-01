@@ -285,7 +285,7 @@
     $("vista").replaceChildren(HT.esqueleto(6));
     await Promise.all([lista ? null : cargarLista(false), cargarDescripciones()]);
     const base = { id: null, carpeta: "", carpeta_corto: "", referencia: "", proveedor: "", fecha: hoyIso(), cotizacion: null,
-      flete_seguro: null, tasa_estadistica: lista.tasa_estadistica, gastos: lista.gastos_iniciales.map(g => ({ ...g })), renglones: [], nota: "" };
+      fob_despacho: null, flete_seguro: null, tasa_estadistica: lista.tasa_estadistica, gastos: lista.gastos_iniciales.map(g => ({ ...g })), renglones: [], nota: "" };
     if (corto) {
       const imp = await cargarImportaciones();
       const c = imp.carpetas.find(x => x.corto === corto);
@@ -350,7 +350,8 @@
     // gastos
     const b2 = el("section", "tarjeta bloque"); b2.append(el("h2", "", "Gastos del despacho"));
     const g2 = el("div", "grilla");
-    g2.append(conEtiqueta("Flete y seguro (USD)", campoNum(calc.flete_seguro, v => calc.flete_seguro = v, { placeholder: "CIF − FOB" })),
+    g2.append(conEtiqueta("FOB del despacho (USD)", campoNum(calc.fob_despacho, v => calc.fob_despacho = v, { placeholder: "= productos" })),
+      conEtiqueta("Flete y seguro (USD)", campoNum(calc.flete_seguro, v => calc.flete_seguro = v, { placeholder: "CIF − FOB" })),
       conEtiqueta("Tasa de estadística (%)", campoNum(calc.tasa_estadistica, v => calc.tasa_estadistica = v)));
     b2.append(g2);
     const gastos = el("div", "gastos");
@@ -446,7 +447,9 @@
     tot.replaceChildren();
     const caja = (t, v, grande) => { const d = el("div", "tot" + (grande ? " grande" : "")); d.append(el("span", "", t), el("b", "", v)); tot.append(d); };
     if (!c) return;
-    caja("FOB", usd(c.fob)); caja("Flete y seguro", usd(c.flete_seguro)); caja("CIF", usd(c.cif));
+    caja("FOB", usd(c.fob));
+    if (Math.abs(c.ajuste_fob || 0) >= 0.01) caja("Diferencia FOB despacho", usd(c.ajuste_fob));
+    caja("Flete y seguro", usd(c.flete_seguro)); caja("CIF", usd(c.cif));
     caja("Derechos y tasa", usd(c.derechos)); caja("Otros gastos", usd(c.gastos)); caja("Costo total", usd(c.total), true);
     caja("Coeficiente", coefTxt(c.coeficiente), true);
     $("falta").textContent = c.pendientes && c.pendientes.length ? "Falta: " + c.pendientes.join(", ") : "";
