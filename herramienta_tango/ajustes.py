@@ -131,6 +131,36 @@ class Ajustes:
         return armar_planilla_ajuste(self.uno(id_ajuste)["renglones"], plantilla)
 
 
+# ------------------------------------------------------------------ desde el inventario Excel
+# El Inventario Metco tiene el stock real de cada articulo, pero no por partida. Se compara con el
+# deposito Central de Tango (inventario.comparar, lo mismo que Stock > Comparar con inventario) y la
+# pantalla decide: sin partidas o con un solo lote se ajusta directo; con varios lotes hay que repartir.
+ESTADOS_EXCEL = ("Tango tiene más", "Tango tiene menos", "Revisar unidad", "No está en Tango", "Solo en Tango")
+
+
+def desde_inventario(contenido: bytes, servicio, nombre_archivo: str = "") -> dict:
+    """Lo que difiere entre el Excel y Tango (Central), una fila por articulo. Los que coinciden solo se cuentan."""
+    from . import inventario
+    try:
+        r = inventario.comparar(contenido, servicio, nombre_archivo)
+    except inventario.InventarioInvalido as e:
+        raise PedidoInvalido(str(e)) from None
+    filas = []
+    for f in r["filas"]:
+        if f["estado"] not in ESTADOS_EXCEL:
+            continue
+        if f["estado"] == "Solo en Tango" and abs(f["tango_central"] or 0) <= EPS:
+            continue                       # solo tiene stock en otros depositos: no es de este ajuste
+        filas.append({k: f[k] for k in ("estado", "tipo", "codigo_excel", "descripcion_excel", "cantidad_excel", "unidad_excel",
+                                        "excel_en_unidad_tango", "codigo_tango", "descripcion_tango", "unidad_tango",
+                                        "tango_central", "diferencia", "ubicacion", "notas")})
+    res = r["resumen"]
+    return {"resumen": {"archivo": (nombre_archivo or "")[:120], "saldos_tango": res["saldos_tango"],
+                        "articulos_comparados": res["articulos_comparados"], "estados": res["estados"],
+                        "cargado": datetime.now().isoformat(timespec="seconds")},
+            "filas": filas}
+
+
 _registro: Ajustes | None = None
 _registro_lock = threading.Lock()
 

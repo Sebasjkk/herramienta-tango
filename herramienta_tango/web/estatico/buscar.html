@@ -63,6 +63,17 @@
 
   /* Filtros y orden debajo del buscador */
   .barra-filtros { margin-top: 10px; }
+  /* Grupos como las hojas del inventario Excel: Todos · Polvos · Alambres · Repuestos · Soldadura */
+  .fila-grupos { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; border-bottom: 1px solid var(--linea); }
+  .grupos { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+  .grupos::-webkit-scrollbar { display: none; }
+  .grupo { flex: none; font: inherit; font-size: .92rem; font-weight: 600; border: 0; background: none; color: var(--plomo);
+           padding: 8px 12px 10px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .grupo b { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .75; }
+  .grupo[aria-selected="true"] { color: var(--patina); border-bottom-color: var(--patina); }
+  .grupo:hover { color: var(--grafito); }
+  .grupo:focus-visible { outline: 2px solid var(--patina); outline-offset: -2px; border-radius: 6px; }
+  .grupos-excel { flex: none; margin-bottom: 8px; white-space: nowrap; }
   .resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 8px; }
   .resumen-fila .resumen { margin: 0 2px; }
   .resumen-fila select { flex: none; min-height: 34px; font-size: .82rem; padding-top: 3px; padding-bottom: 3px; }
@@ -101,7 +112,7 @@
     .busqueda.viendo-ficha .resultados-col { display: none; }
     .busqueda:not(.viendo-ficha) .detalle { display: none; }
     .volver { display: inline-flex; margin: 0 0 10px; }
-    body:has(.busqueda.viendo-ficha) .barra-filtros { display: none; }   /* en la ficha no hacen falta */
+    body:has(.busqueda.viendo-ficha) .barra-filtros, body:has(.busqueda.viendo-ficha) .fila-grupos { display: none; }   /* en la ficha no hacen falta */
   }
   .lista-mezclas { list-style: none; margin: 0; padding: 0; }
   .fila-mezcla { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-bottom: 1px solid var(--linea-suave); font-size: .9rem; }
@@ -180,6 +191,10 @@
           <input type="file" id="foto" accept="image/*" capture="environment" hidden>
         </div>
         <p class="nota escaneo" id="escaneo" hidden></p>
+        <div class="fila-grupos" id="fila-grupos" hidden>
+          <div class="grupos" id="grupos" role="tablist" aria-label="Grupos de artículos"></div>
+          <button type="button" class="boton-texto grupos-excel" id="grupos-excel" title="De dónde sale el grupo de cada artículo">Excel de inventario</button>
+        </div>
         <div class="barra-filtros">
           <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
         </div>
@@ -228,6 +243,13 @@
   ];
   const params = new URLSearchParams(location.search);
   let filtro = FILTROS.some(f => f.id === params.get("f")) ? params.get("f") : "todos";
+  // Grupos (como las hojas del inventario Excel). El grupo de cada articulo lo da la Herramienta del
+  // servidor: la hoja del Excel donde esta o, si no esta, lo que se deduce del codigo y la unidad.
+  const GRUPOS = ["Polvos", "Alambres", "Repuestos", "Soldadura", "Otros"];
+  let grupoSel = GRUPOS.includes(params.get("g")) ? params.get("g") : "todos";
+  let gruposPor = new Map();   // codigo -> grupo
+  let gruposExcel = null;      // {cargado, cargado_por, archivo, articulos} del Excel subido (null = no hay)
+  const grupoDe = a => gruposPor.get(a.cod) || "Otros";
   const selOrden = $("orden");                  // se muestra junto a la cantidad de resultados
   let orden = params.get("orden") || "";        // "" = automatico: parecidos si hay texto, A-Z si no
   const EPS = 0.0001;
@@ -235,7 +257,7 @@
   let stockPor = new Map();    // codigo -> [lotes]
   let stockArt = new Map();    // codigo -> [saldo por deposito], para los que no llevan partidas
   let preciosPor = new Map();  // codigo -> [precios]
-  let cargado = { articulos: false, stock: false, stockArt: false, precios: false };
+  let cargado = { articulos: false, stock: false, stockArt: false, precios: false, grupos: false };
   let errores = [];
   let seleccion = null;        // codigo elegido
   let resultados = [];
@@ -261,6 +283,7 @@
       consulta("/api/stock/partidas", indexarStock, "stock"),
       consulta("/api/stock/articulos", indexarStockArt, "stockArt"),
       consulta("/api/precios", indexarPrecios, "precios"),
+      consulta("/api/categorias", indexarGrupos, "grupos"),
       cargarImportaciones(forzar),
     ])).filter(Boolean);
     $("busqueda").classList.remove("cargando");
@@ -317,6 +340,10 @@
     }
     reindexarTexto();
   }
+  function indexarGrupos(d) {
+    gruposPor = new Map(Object.entries(d.grupos || {}));
+    gruposExcel = d.excel || null;
+  }
   function reindexarTexto() {
     for (const a of arts.values()) {
       const lotes = (stockPor.get(a.cod) || []).map(l => l.partida);
@@ -369,6 +396,7 @@
     const p = new URLSearchParams();
     const q = $("q").value.trim();
     if (q) p.set("q", q);
+    if (grupoSel !== "todos") p.set("g", grupoSel);
     if (filtro !== "todos") p.set("f", filtro);
     if (orden) p.set("orden", orden);
     if (seleccion) p.set("art", seleccion);
@@ -379,14 +407,15 @@
   // Exportar los articulos de la busqueda y el filtro actuales (todos, no solo los que se dibujaron)
   function exportarLista() {
     const f = FILTROS.find(x => x.id === filtro);
-    const nombre = ["Artículos", f.id !== "todos" ? f.titulo.toLowerCase() : "", $("q").value.trim()].filter(Boolean).join(" - ");
-    HT.exportar(nombre, [["Código"], ["Descripción"], ["Unidad"], ["Stock", "numero"], ["Lotes con saldo", "numero"], ["Depósitos"],
+    const nombre = ["Artículos", grupoSel !== "todos" ? grupoSel.toLowerCase() : "", f.id !== "todos" ? f.titulo.toLowerCase() : "",
+                    $("q").value.trim()].filter(Boolean).join(" - ");
+    HT.exportar(nombre, [["Código"], ["Descripción"], ["Grupo"], ["Unidad"], ["Stock", "numero"], ["Lotes con saldo", "numero"], ["Depósitos"],
                           ["Usa partidas"], ["Punto de pedido", "numero"], ["Precios cargados", "numero"]],
       resultados.map(a => {
         const st = stockDe(a.cod);
         const deps = st.porDeposito ? st.deps.filter(d => Math.abs(d.saldo) > EPS).map(d => titulo(d.deposito))
                                     : [...new Set(st.conSaldo.map(l => titulo(l.deposito)))];
-        return [a.cod, a.desc, unidad(a.um), (st.lotes.length || st.porDeposito) ? Math.round(st.total * 10000) / 10000 : null,
+        return [a.cod, a.desc, cargado.grupos ? grupoDe(a) : "", unidad(a.um), (st.lotes.length || st.porDeposito) ? Math.round(st.total * 10000) / 10000 : null,
                 st.conSaldo.length || null, deps.join(", "), a.usaPart === true ? "Sí" : a.usaPart === false ? "No" : "",
                 a.puntoPedido || null, (preciosPor.get(a.cod) || []).filter(p => p.precio > 0).length || null];
       }));
@@ -433,6 +462,61 @@
   }
 
   // ---------------------------------------------------------------- dibujo
+  // Pestañas de grupo, con cuantos articulos de la busqueda actual hay en cada una
+  function dibujarGrupos(base) {
+    const fila = $("fila-grupos");
+    if (!cargado.grupos) { fila.hidden = true; return; }
+    fila.hidden = false;
+    const cuenta = new Map(GRUPOS.map(g => [g, 0]));
+    for (const r of base) cuenta.set(grupoDe(r.a), cuenta.get(grupoDe(r.a)) + 1);
+    const cont = $("grupos");
+    cont.replaceChildren();
+    for (const g of ["todos", ...GRUPOS]) {
+      const n = g === "todos" ? base.length : cuenta.get(g);
+      if (g === "Otros" && !n && grupoSel !== g) continue;          // Otros solo si hay algo
+      const b = el("button", "grupo", g === "todos" ? "Todos" : g);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(g === grupoSel));
+      b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => { grupoSel = g; mostrar = PAGINA; render(); });
+      cont.append(b);
+    }
+  }
+
+  function dialogoExcelGrupos() {
+    HT.ventana("Grupos de artículos", (d, cerrar) => {
+      const x = gruposExcel;
+      d.append(el("p", "", "Cada artículo va al grupo de la hoja del Inventario Metco donde está (Inv. Polvo, Inv. Alambre, Inv. Repuesto, Inv. Soldadura). Los que no están en el Excel se clasifican solos por el código, la unidad y la descripción; lo que no se puede deducir queda en Otros."));
+      d.append(el("p", "nota", x
+        ? `Excel cargado: «${x.archivo || "inventario"}», ${fmt.format(x.articulos)} artículos, el ${new Date(x.cargado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} (${(x.cargado_por || "").replace(/\s*\([^)]*\)\s*$/, "")}).`
+        : "Todavía no se cargó el Excel: por ahora todos los grupos se deducen solos."));
+      d.append(el("p", "nota", "Cuando el Excel cambie (artículos nuevos o que pasan de hoja), volvé a subirlo. Es el mismo archivo de siempre, tal cual."));
+      const err = el("p", "mensaje-error"); err.hidden = true;
+      const acc = el("div", "acciones");
+      const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
+      const b = el("button", "boton primario", x ? "Subir el Excel de nuevo" : "Subir el Excel"); b.type = "button";
+      b.addEventListener("click", () => {
+        const i = el("input"); i.type = "file"; i.accept = ".xls,.xlsx";
+        i.addEventListener("change", async () => {
+          const f = i.files[0]; if (!f) return;
+          err.hidden = true; b.disabled = true; b.textContent = "Leyendo el Excel…";
+          try {
+            const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+            const r = (await HT.escribir("/api/categorias/inventario", { archivo, nombre: f.name })).datos;
+            indexarGrupos((await pedir("/api/categorias", true)).datos);
+            cerrar(); render();
+            HT.avisar(`Listo: ${fmt.format(r.articulos)} artículos del Excel (` + Object.entries(r.por_grupo).map(([g, n]) => `${g} ${fmt.format(n)}`).join(", ") + ")", null, 6);
+          } catch (e) { err.textContent = e.message; err.hidden = false; b.disabled = false; b.textContent = "Subir el Excel"; }
+        });
+        i.click();
+      });
+      acc.append(c, b);
+      d.append(err, acc);
+    });
+  }
+  $("grupos-excel").addEventListener("click", dialogoExcelGrupos);
+
   function dibujarFiltros(base) {
     const cont = $("filtros");
     cont.replaceChildren();
@@ -459,7 +543,9 @@
       col.replaceChildren(errores.length ? cajaError(errores[0], () => cargar(true)) : HT.esqueleto(8));
       return;
     }
-    const base = buscar(texto);
+    const todos = buscar(texto);
+    dibujarGrupos(todos);
+    const base = grupoSel === "todos" || !cargado.grupos ? todos : todos.filter(r => grupoDe(r.a) === grupoSel);
     dibujarFiltros(base);
     const f = FILTROS.find(x => x.id === filtro);
     resultados = ordenar(base.filter(r => f.f(r.a, r.st)), tokens(texto).length).map(r => r.a);
@@ -468,12 +554,13 @@
       $("detalle").replaceChildren();
       const a = el("div", "aviso");
       const p = el("p");
-      if (tokens(texto).length) p.append("Ningún artículo coincide con ", el("strong", "", `«${texto.trim()}»`), filtro !== "todos" ? " con ese filtro." : ".");
-      else p.append("No hay artículos con ese filtro.");
+      const enGrupo = grupoSel !== "todos" && cargado.grupos ? ` en ${grupoSel}` : "";
+      if (tokens(texto).length) p.append("Ningún artículo coincide con ", el("strong", "", `«${texto.trim()}»`), enGrupo, filtro !== "todos" ? " con ese filtro." : ".");
+      else p.append(`No hay artículos${enGrupo} con ese filtro.`);
       a.append(p);
-      if (filtro !== "todos") {
+      if (filtro !== "todos" || enGrupo) {
         const b = el("button", "boton chico", "Ver todos"); b.type = "button";
-        b.addEventListener("click", () => { filtro = "todos"; render(); });
+        b.addEventListener("click", () => { filtro = "todos"; grupoSel = "todos"; render(); });
         a.append(b);
       } else a.append(el("p", "", "Probá con menos palabras o con parte del código."));
       col.replaceChildren(a);
@@ -481,11 +568,13 @@
       return;
     }
     bus.classList.add("con-resultados");
-    if (!seleccion || !arts.has(seleccion)) {
-      seleccion = window.matchMedia("(min-width: 960px)").matches ? resultados[0].cod : null;
+    const enPc = window.matchMedia("(min-width: 960px)").matches;
+    // en la PC la ficha acompaña a la lista: si lo elegido quedo afuera (otro grupo o filtro), se abre el primero
+    if (!seleccion || !arts.has(seleccion) || (enPc && cargado.grupos && !resultados.some(a => a.cod === seleccion))) {
+      seleccion = enPc ? resultados[0].cod : null;
     }
     const frag = document.createDocumentFragment();
-    if (!tokens(texto).length && filtro === "todos") { const r = seccionRecientes(); if (r) frag.append(r); }
+    if (!tokens(texto).length && filtro === "todos" && grupoSel === "todos") { const r = seccionRecientes(); if (r) frag.append(r); }
     const n = resultados.length;
     const cab = el("div", "resumen-fila");
     frag.append(cab);

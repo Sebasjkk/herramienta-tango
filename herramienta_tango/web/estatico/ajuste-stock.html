@@ -15,6 +15,7 @@
   .bloque h2 { font-size: 1rem; margin: 12px 18px 4px; }
   .bloque > .nota { margin: 0 18px 10px; }
   .bloque .buscador { margin: 6px 18px 0; }
+  .bloque .acciones-bloque { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 18px 0; }
 
   .resultados { list-style: none; margin: 8px 18px 0; padding: 0; }
   .resultados li { border-top: 1px solid var(--linea); }
@@ -27,10 +28,39 @@
   .resultados small { color: var(--plomo); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .resultados .ya small { color: var(--patina); }
 
+  /* resumen del inventario Excel */
+  .cuentas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 18px 4px; }
+  .cuenta { border: 1px solid var(--linea); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column;
+            align-items: flex-start; justify-content: flex-start; }
+  button.cuenta:hover { border-color: var(--patina); }
+  .cuenta b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+  .cuenta span { font-size: .8rem; color: var(--plomo); }
+  .cuenta.atencion { border-color: var(--ambar); background: var(--ambar-suave); }
+  .cuenta.atencion b { color: var(--ambar); }
+  .cuenta.bien b { color: var(--patina); }
+  .info-excel { margin: 8px 18px 0; font-size: .86rem; }
+  .info-excel summary { cursor: pointer; color: var(--patina); font-weight: 600; font-size: .84rem; padding: 4px 0; }
+  .lista-info { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 320px; overflow: auto; }
+  .lista-info li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--linea); }
+  .lista-info li small { display: block; color: var(--plomo); font-size: .78rem; }
+
+  .pestanas-sel { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 4px 0 12px; border-bottom: 1px solid var(--linea); }
+  .pestanas-sel::-webkit-scrollbar { display: none; }
+  .pestana-sel { flex: none; font: inherit; font-size: .92rem; font-weight: 600; border: 0; background: none; color: var(--plomo);
+                 padding: 8px 12px 10px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .pestana-sel b { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .75; }
+  .pestana-sel[aria-selected="true"] { color: var(--patina); border-bottom-color: var(--patina); }
+
   .art { padding: 12px 16px 10px; margin-bottom: 10px; }
+  .art.repartir { border-color: var(--ambar); box-shadow: inset 4px 0 0 var(--ambar); }
   .art-cab { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
   .art-cab h3 { font-size: .98rem; margin: 0; overflow-wrap: anywhere; }
   .art-cab h3 small { display: block; font-weight: 400; color: var(--plomo); font-size: .8rem; margin-top: 1px; }
+  .excel-art { font-size: .82rem; color: var(--plomo); margin: 6px 0 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .excel-art b { color: var(--grafito); font-variant-numeric: tabular-nums; }
+  .marca { display: inline-block; font-size: .76rem; font-weight: 700; padding: 2px 9px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+  .marca.falta { background: var(--ambar-suave); color: var(--ambar); }
+  .marca.listo { background: var(--patina-suave); color: var(--patina-oscura); }
   .lote { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px 10px; align-items: center;
           padding: 9px 0; border-top: 1px dashed var(--linea); margin-top: 8px; }
   .lote .nom b { display: block; font-size: .92rem; overflow-wrap: anywhere; }
@@ -41,7 +71,8 @@
   .dif.ok { background: var(--patina-suave); color: var(--patina-oscura); }
   .dif.mas { background: var(--ambar-suave); color: var(--ambar); }
   .dif.menos { background: var(--oxido-suave); color: var(--oxido); }
-  .agregar-lote { margin-top: 8px; font-size: .82rem; }
+  .pie-art { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+  .pie-art .boton-texto { font-size: .82rem; }
 
   .titulo-seccion { font-size: 1rem; margin: 18px 2px 8px; }
   .acciones-cierre { display: flex; gap: 8px; }
@@ -49,6 +80,7 @@
   .cierre .fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   .cierre .resumen { font-size: .9rem; color: var(--plomo); }
   .cierre .resumen b { color: var(--grafito); }
+  .ver-mas { width: 100%; margin-bottom: 12px; }
 
   .hist { list-style: none; margin: 0; padding: 0; }
   .hist > li { padding: 12px 18px; border-top: 1px solid var(--linea); }
@@ -79,7 +111,7 @@
         </div>
       </header>
       <div id="contenido"></div>
-      <p class="pie">Se ajusta el depósito Central. Escribís el stock real de uno o más artículos (lote por lote si llevan partidas) y la Herramienta arma la planilla de Ajustes de stock con la diferencia: lo que sobra entra y lo que falta sale. Tango no cambia hasta que se importa esa planilla en Stock &gt; Movimientos masivos &gt; Ajustes de stock. Cada ajuste queda guardado con quién lo hizo y cuánto decía Tango.</p>
+      <p class="pie">Se ajusta el depósito Central. Escribís el stock real de uno o más artículos (lote por lote si llevan partidas), o lo cargás del inventario Excel, y la Herramienta arma la planilla de Ajustes de stock con la diferencia: lo que sobra entra y lo que falta sale. Tango no cambia hasta que se importa esa planilla en Stock &gt; Movimientos masivos &gt; Ajustes de stock. Cada ajuste queda guardado con quién lo hizo y cuánto decía Tango.</p>
     </div>
   </div>
 </div>
@@ -92,23 +124,32 @@
   const { $, el, norm, tokens, num, unidad, pedir, cajaError, escribir, ventana, campo, avisar } = HT;
   const EPS = 0.0001;
   const MAX_RESULTADOS = 15;
+  const POR_PAGINA = 40;
   const CLAVE_BORRADOR = "ht_ajuste_borrador";
+  const CLAVE_EXCEL = "ht_ajuste_excel";
 
   let lista = null;                  // {ajustes, plantilla}
   let stock = new Map();             // codigo -> {codigo, descripcion, unidad, partidas, lotes: Map(partida -> saldo), _t}
-  let seleccion = [];                // [{codigo, lotes: [{partida, real (texto), nueva}]}]
+  // [{codigo, lotes: [{partida, real (texto), nueva}], excel?: total del inventario en unidad de Tango, ex?: {...}}]
+  let seleccion = [];
+  let excel = null;                  // {resumen, revisar: [], noEnTango: [], soloTango: []} del ultimo inventario cargado
+  let pestana = "todos", mostrar = POR_PAGINA;
   let actualizado = null;
 
   const leerNumero = t => { t = String(t ?? "").trim(); if (!t) return NaN; return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
   const r4 = n => Math.round(n * 1e4) / 1e4;
+  const aTexto = n => String(r4(n)).replace(".", ",");
   const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
   const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
   const esCentral = d => norm(d).replace(/^\d+\s*/, "") === "central";
   const tangoDe = (codigo, partida) => ((stock.get(codigo) || {}).lotes || new Map()).get(partida) || 0;
 
-  try { seleccion = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || "[]"); } catch { seleccion = []; }
+  const leerLocal = (clave, defecto) => { try { const v = JSON.parse(localStorage.getItem(clave) || "null"); return v ?? defecto; } catch { return defecto; } };
+  seleccion = leerLocal(CLAVE_BORRADOR, []);
   if (!Array.isArray(seleccion)) seleccion = [];
+  excel = leerLocal(CLAVE_EXCEL, null);
   const guardarBorrador = () => { try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify(seleccion)); } catch {} };
+  const guardarExcel = () => { try { excel ? localStorage.setItem(CLAVE_EXCEL, JSON.stringify(excel)) : localStorage.removeItem(CLAVE_EXCEL); } catch {} };
 
   // ---------------------------------------------------------------- datos
   async function cargar(forzar) {
@@ -158,12 +199,59 @@
 
   const totalTango = x => [...x.lotes.values()].reduce((s, v) => s + v, 0);
 
+  // ---------------------------------------------------------------- estado de cada articulo
+  // lotes que se muestran: los que tienen saldo en Central + los agregados a mano
+  function lotesDe(s) {
+    const x = stock.get(s.codigo) || { lotes: new Map(), partidas: false };
+    const nombres = [...x.lotes.keys()];
+    for (const l of s.lotes) if (!nombres.includes(l.partida)) nombres.push(l.partida);
+    if (!nombres.length && !x.partidas) nombres.push("");
+    return nombres.sort((a, b) => a.localeCompare(b, "es", { numeric: true })).map(p => {
+      const g = s.lotes.find(l => l.partida === p);
+      return { partida: p, tango: tangoDe(s.codigo, p), real: g ? g.real : "", nueva: g ? !!g.nueva : false };
+    });
+  }
+
+  // Para lo que vino del Excel: cuanto suman los lotes (lo escrito, y lo que no se toco como esta en Tango)
+  // contra el total del Excel. "listo" = coincide; "repartir" = falta repartir por partida.
+  function estadoExcel(s) {
+    if (typeof s.excel !== "number") return null;
+    let suma = 0;
+    for (const l of lotesDe(s)) {
+      const v = String(l.real).trim() === "" ? NaN : leerNumero(l.real);
+      suma += isFinite(v) ? v : l.tango;
+    }
+    const falta = r4(s.excel - suma);
+    const tol = Math.max(0.01, Math.abs(s.excel) * 0.001);
+    return { suma: r4(suma), falta, listo: Math.abs(falta) <= tol };
+  }
+  const categoria = s => { const e = estadoExcel(s); return !e ? "manual" : e.listo ? "listos" : "repartir"; };
+
+  // renglones que van al ajuste (con stock real escrito y distinto de Tango). Lo del Excel que falta
+  // repartir no va: cada articulo se ajusta entero, de una vez, cuando sus lotes suman lo del Excel.
+  function renglones() {
+    const salida = [];
+    for (const s of seleccion) {
+      if (categoria(s) === "repartir") continue;
+      const x = stock.get(s.codigo) || {};
+      for (const l of lotesDe(s)) {
+        if (String(l.real).trim() === "") continue;
+        const real = leerNumero(l.real);
+        if (!isFinite(real) || real < 0) continue;
+        const dif = r4(real - l.tango);
+        if (Math.abs(dif) < EPS) continue;
+        salida.push({ codigo: s.codigo, partida: l.partida, descripcion: x.descripcion || "", unidad: x.unidad || "",
+                      tango: l.tango, real, nueva: l.nueva, diferencia: dif });
+      }
+    }
+    return salida;
+  }
+
   // ---------------------------------------------------------------- pantalla
   function dibujar() {
     const frag = [];
     if (!lista.plantilla) frag.push(cajaPlantilla());
-    frag.push(cajaBuscar(), cajaSeleccion());
-    frag.push(cajaHistorial());
+    frag.push(cajaBuscar(), cajaExcel(), cajaSeleccion(), cajaHistorial());
     $("contenido").replaceChildren(...frag);
   }
 
@@ -211,50 +299,150 @@
     ul.replaceChildren(...items);
   }
 
-  function agregar(codigo) {
-    const x = stock.get(codigo); if (!x) return;
+  function agregar(codigo, enfocar = true) {
+    if (!stock.has(codigo)) return;
     let s = seleccion.find(y => y.codigo === codigo);
-    if (!s) {
-      s = { codigo, lotes: [] };
-      seleccion.push(s);
-      guardarBorrador();
-    }
-    $("q").value = ""; $("q").dispatchEvent(new Event("input"));
+    if (!s) { s = { codigo, lotes: [] }; seleccion.unshift(s); guardarBorrador(); }
+    if (!enfocar) return;
+    if ($("q")) { $("q").value = ""; $("q").dispatchEvent(new Event("input")); }
+    pestana = "todos"; mostrar = Math.max(mostrar, seleccion.indexOf(s) + 1);
     redibujarSeleccion();
     const t = document.querySelector(`.art[data-codigo="${CSS.escape(codigo)}"] input`);
     if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
   }
 
-  // lotes que se muestran de un articulo: los que tienen saldo en Central + los agregados a mano
-  function lotesDe(s) {
-    const x = stock.get(s.codigo) || { lotes: new Map(), partidas: false };
-    const nombres = [...x.lotes.keys()];
-    for (const l of s.lotes) if (!nombres.includes(l.partida)) nombres.push(l.partida);
-    if (!nombres.length && !x.partidas) nombres.push("");
-    return nombres.sort((a, b) => a.localeCompare(b, "es", { numeric: true })).map(p => {
-      const g = s.lotes.find(l => l.partida === p);
-      return { partida: p, tango: tangoDe(s.codigo, p), real: g ? g.real : "", nueva: g ? !!g.nueva : false };
-    });
+  // ---------------------------------------------------------------- inventario Excel
+  function cajaExcel() {
+    const caja = el("section", "tarjeta bloque"); caja.id = "caja-excel";
+    llenarExcel(caja);
+    return caja;
   }
 
-  // renglones que van al ajuste (con stock real escrito y distinto de Tango)
-  function renglones() {
-    const salida = [];
-    for (const s of seleccion) {
-      const x = stock.get(s.codigo) || {};
-      for (const l of lotesDe(s)) {
-        if (String(l.real).trim() === "") continue;
-        const real = leerNumero(l.real);
-        if (!isFinite(real) || real < 0) continue;
-        const dif = r4(real - l.tango);
-        if (Math.abs(dif) < EPS) continue;
-        salida.push({ codigo: s.codigo, partida: l.partida, descripcion: x.descripcion || "", unidad: x.unidad || "",
-                      tango: l.tango, real, nueva: l.nueva, diferencia: dif });
-      }
+  function llenarExcel(caja) {
+    const hijos = [el("h2", "", "Cargar el stock del inventario Excel")];
+    const acc = el("div", "acciones-bloque");
+    const subir = el("button", "boton" + (excel ? "" : " primario"), excel ? "Subir otro Excel" : "Subir Inventario Metco"); subir.type = "button";
+    subir.addEventListener("click", subirInventario);
+    acc.append(subir);
+    if (!excel) {
+      hijos.push(el("p", "nota", "El Excel tiene el stock real de cada artículo, pero no por partida. Se compara con el depósito Central de Tango y lo que difiere se agrega para ajustar: los artículos sin partidas o con un solo lote quedan listos; los que tienen varios lotes quedan marcados para que repartas el total entre sus partidas."), acc);
+      caja.replaceChildren(...hijos);
+      return;
     }
-    return salida;
+    const r = excel.resumen, est = r.estados || {};
+    const enSel = seleccion.filter(s => typeof s.excel === "number");
+    const nListos = enSel.filter(s => categoria(s) === "listos").length;
+    const nRepartir = enSel.length - nListos;
+    hijos.push(el("p", "nota", `«${r.archivo || "Inventario"}», cargado el ${fechaHora(r.cargado)} contra Tango de las ${(r.saldos_tango || "").slice(11, 16)} h. ${num(r.articulos_comparados)} artículos del Excel.`));
+    const cuentas = el("div", "cuentas");
+    const cuenta = (n, texto, clase, alTocar) => {
+      const c = el(alTocar ? "button" : "div", "cuenta " + (clase || "")); if (alTocar) { c.type = "button"; c.style.cssText = "font:inherit;text-align:left;cursor:pointer;background:none;color:inherit"; c.addEventListener("click", alTocar); }
+      c.append(el("b", "", num(n)), el("span", "", texto)); cuentas.append(c);
+    };
+    const irA = p => () => { pestana = p; mostrar = POR_PAGINA; redibujarSeleccion(); $("seleccion").scrollIntoView({ behavior: "smooth" }); };
+    cuenta(est["Coincide"] || 0, "coinciden con Tango", "bien");
+    cuenta(nListos, "listos para ajustar", "", nListos ? irA("listos") : null);
+    cuenta(nRepartir, "falta repartir por partida", nRepartir ? "atencion" : "", nRepartir ? irA("repartir") : null);
+    cuenta(excel.revisar.length, "revisar la unidad", excel.revisar.length ? "atencion" : "");
+    cuenta(excel.noEnTango.length, "no están en Tango");
+    cuenta(excel.soloTango.length, "solo en Tango (Central)");
+    hijos.push(cuentas);
+    if (excel.revisar.length) hijos.push(listaInfo(`Revisar la unidad (${excel.revisar.length})`, excel.revisar,
+      f => `${f.cantidad_excel ?? ""} ${f.unidad_excel || ""} en el Excel · Tango lo lleva en ${unidad(f.unidad_tango) || "?"}. ${f.notas || ""}`, true));
+    if (excel.noEnTango.length) hijos.push(listaInfo(`No están en Tango (${excel.noEnTango.length})`, excel.noEnTango,
+      f => `${f.cantidad_excel ?? ""} ${f.unidad_excel || ""} en el Excel. ${f.notas || ""}`, false));
+    if (excel.soloTango.length) hijos.push(listaInfo(`Solo en Tango: tienen stock en Central y el Excel no los nombra (${excel.soloTango.length})`, excel.soloTango,
+      f => `Tango: ${num(f.tango_central)} ${unidad(f.unidad_tango)}. ${f.notas || ""}`, true));
+    const quitar = el("button", "boton", "Quitar lo del Excel"); quitar.type = "button";
+    quitar.addEventListener("click", () => {
+      seleccion = seleccion.filter(s => typeof s.excel !== "number"); excel = null;
+      guardarBorrador(); guardarExcel(); llenarExcel($("caja-excel")); redibujarSeleccion();
+    });
+    acc.append(quitar);
+    hijos.push(acc);
+    caja.replaceChildren(...hijos);
   }
 
+  function listaInfo(titulo, filas, detalle, conAgregar) {
+    const d = el("details", "info-excel");
+    d.append(el("summary", "", titulo));
+    d.addEventListener("toggle", () => {
+      if (!d.open || d.children.length > 1) return;
+      const ul = el("ul", "lista-info");
+      for (const f of filas) {
+        const li = el("li");
+        const t = el("div");
+        t.append(el("b", "", f.codigo_tango || f.codigo_excel || "(sin código)"), " ", f.descripcion_tango || f.descripcion_excel || "",
+                 el("small", "", detalle(f)));
+        li.append(t);
+        if (conAgregar && f.codigo_tango && stock.has(f.codigo_tango)) {
+          const b = el("button", "boton-texto", "Agregar"); b.type = "button";
+          b.addEventListener("click", () => {
+            agregar(f.codigo_tango, false);                       // sin redibujar el resumen: la lista queda abierta
+            llenarSeleccion($("seleccion"));
+            b.replaceWith(el("small", "", "Agregado ✓"));
+          });
+          li.append(b);
+        }
+        ul.append(li);
+      }
+      d.append(ul);
+    });
+    return d;
+  }
+
+  function subirInventario() {
+    const i = el("input"); i.type = "file"; i.accept = ".xls,.xlsx";
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      $("estado").textContent = "Comparando el inventario con Tango…";
+      avisar("Comparando el inventario con Tango… puede tardar un minuto", null, 10);
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await escribir("/api/ajustes/inventario", { archivo, nombre: f.name })).datos;
+        // la comparacion usa el saldo de Tango de ahora: se vuelve a leer para que los lotes coincidan
+        const [sp, sa, ar] = await Promise.all([pedir("/api/stock/partidas", true), pedir("/api/stock/articulos", true), pedir("/api/articulos", false)]);
+        armarStock(sp.datos, sa.datos, ar.datos);
+        actualizado = new Date(sp.actualizado);
+        $("estado").textContent = "Tango de las " + HT.hora(actualizado) + " h";
+        const n = usarInventario(d);
+        dibujar();
+        pestana = n.repartir ? "repartir" : "listos"; mostrar = POR_PAGINA; redibujarSeleccion();
+        avisar(`${n.listos} listos para ajustar · ${n.repartir} para repartir por partida`, null, 6);
+      } catch (e) { $("estado").textContent = actualizado ? "Tango de las " + HT.hora(actualizado) + " h" : ""; avisar(e.message, null, 8); }
+    });
+    i.click();
+  }
+
+  // Lo que difiere pasa a "Para ajustar". Sin partidas: el total va directo. Con partidas: si hay un solo
+  // lote (o el Excel dice 0) se completa solo; si hay varios, queda para repartir.
+  function usarInventario(d) {
+    seleccion = seleccion.filter(s => typeof s.excel !== "number");          // lo de un Excel anterior se reemplaza
+    excel = { resumen: d.resumen, revisar: [], noEnTango: [], soloTango: [] };
+    const n = { listos: 0, repartir: 0 };
+    for (const f of d.filas) {
+      if (f.estado === "Revisar unidad") { excel.revisar.push(f); continue; }
+      if (f.estado === "No está en Tango") { excel.noEnTango.push(f); continue; }
+      if (f.estado === "Solo en Tango") { excel.soloTango.push(f); continue; }
+      const x = stock.get(f.codigo_tango);
+      if (!x || typeof f.excel_en_unidad_tango !== "number") { excel.revisar.push(f); continue; }
+      const objetivo = r4(Math.max(0, f.excel_en_unidad_tango));
+      const lotes = [...x.lotes.keys()];
+      const s = { codigo: x.codigo, lotes: [], excel: objetivo,
+                  ex: { cantidad: f.cantidad_excel, unidad: f.unidad_excel, ubicacion: f.ubicacion, notas: f.notas } };
+      const previo = seleccion.find(y => y.codigo === x.codigo);
+      if (previo) seleccion = seleccion.filter(y => y !== previo);
+      if (!x.partidas) s.lotes = [{ partida: "", real: aTexto(objetivo), nueva: false }];
+      else if (objetivo <= EPS) s.lotes = lotes.map(p => ({ partida: p, real: "0", nueva: false }));
+      else if (lotes.length === 1) s.lotes = [{ partida: lotes[0], real: aTexto(objetivo), nueva: false }];
+      seleccion.push(s);
+      n[categoria(s)] = (n[categoria(s)] || 0) + 1;
+    }
+    guardarBorrador(); guardarExcel();
+    return n;
+  }
+
+  // ---------------------------------------------------------------- para ajustar
   function cajaSeleccion() {
     const caja = el("section"); caja.id = "seleccion";
     llenarSeleccion(caja);
@@ -263,14 +451,35 @@
 
   function redibujarSeleccion() {
     const c = $("seleccion"); if (c) llenarSeleccion(c);
+    const e = $("caja-excel"); if (e && excel) llenarExcel(e);
     dibujarResultados();
   }
 
   function llenarSeleccion(caja) {
-    const hijos = [];
-    if (seleccion.length) hijos.push(el("h2", "titulo-seccion", "Para ajustar"));
-    for (const s of seleccion) hijos.push(tarjeta(s));
-    if (seleccion.length) hijos.push(cajaCierre());
+    if (!seleccion.length) { caja.replaceChildren(); return; }
+    const hijos = [el("h2", "titulo-seccion", "Para ajustar")];
+    const cuenta = { todos: seleccion.length, repartir: 0, listos: 0, manual: 0 };
+    for (const s of seleccion) cuenta[categoria(s)]++;
+    if (cuenta.repartir + cuenta.listos) {
+      if (!cuenta[pestana] && pestana !== "todos") pestana = "todos";
+      const ps = el("div", "pestanas-sel"); ps.setAttribute("role", "tablist");
+      for (const [id, titulo] of [["todos", "Todos"], ["repartir", "Falta repartir por partida"], ["listos", "Listos del Excel"], ["manual", "Agregados a mano"]]) {
+        if (id !== "todos" && !cuenta[id]) continue;
+        const b = el("button", "pestana-sel", titulo); b.type = "button"; b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(id === pestana)); b.append(el("b", "", num(cuenta[id])));
+        b.addEventListener("click", () => { pestana = id; mostrar = POR_PAGINA; llenarSeleccion(caja); });
+        ps.append(b);
+      }
+      hijos.push(ps);
+    } else pestana = "todos";
+    const vis = seleccion.filter(s => pestana === "todos" || categoria(s) === pestana);
+    for (const s of vis.slice(0, mostrar)) hijos.push(tarjeta(s));
+    if (vis.length > mostrar) {
+      const b = el("button", "boton ver-mas", `Mostrar más (${num(vis.length - mostrar)} restantes)`); b.type = "button";
+      b.addEventListener("click", () => { mostrar += POR_PAGINA; llenarSeleccion(caja); });
+      hijos.push(b);
+    }
+    hijos.push(cajaCierre());
     caja.replaceChildren(...hijos);
   }
 
@@ -283,17 +492,42 @@
     const quitar = el("button", "boton-texto", "Quitar"); quitar.type = "button";
     quitar.addEventListener("click", () => { seleccion = seleccion.filter(y => y !== s); guardarBorrador(); redibujarSeleccion(); });
     cab.append(h, quitar); t.append(cab);
-    const lotes = lotesDe(s);
-    if (!lotes.length) t.append(el("p", "nota", "Tango no tiene lotes con saldo en Central. Si hay stock, agregá el lote."));
-    for (const l of lotes) t.append(filaLote(s, x, l, u));
-    if (x.partidas) {
-      const b = el("button", "boton-texto agregar-lote", "+ Lote que no está en Tango"); b.type = "button";
-      b.addEventListener("click", () => loteNuevo(s)); t.append(b);
+    let pintarExcel = () => {};
+    if (typeof s.excel === "number") {
+      const linea = el("div", "excel-art");
+      const marca = el("span", "marca");
+      linea.append(marca);
+      pintarExcel = () => {
+        const e = estadoExcel(s);
+        const conv = s.ex && s.ex.unidad && unidad(s.ex.unidad) !== u ? ` (${num(s.ex.cantidad)} ${s.ex.unidad})` : "";
+        linea.replaceChildren(el("span", "", "Excel: "), el("b", "", `${num(s.excel)} ${u}`), conv,
+                              el("span", "", `· los lotes suman ${num(e.suma)} ${u}`), marca);
+        if (s.ex && s.ex.ubicacion) linea.append(el("span", "", `· ${s.ex.ubicacion}`));
+        marca.className = "marca " + (e.listo ? "listo" : "falta");
+        marca.textContent = e.listo ? "Coincide con el Excel" : `Falta repartir ${e.falta > 0 ? "+" : "−"}${num(Math.abs(e.falta))} ${u}`;
+        t.classList.toggle("repartir", !e.listo);
+      };
+      t.append(linea);
     }
+    const lotes = lotesDe(s);
+    if (!lotes.length) t.append(el("p", "nota", "Tango no tiene lotes con saldo en Central. Agregá el lote donde está el stock."));
+    for (const l of lotes) t.append(filaLote(s, x, l, u, pintarExcel));
+    const pie = el("div", "pie-art");
+    if (x.partidas) {
+      const b = el("button", "boton-texto", "+ Lote que no está en Tango"); b.type = "button";
+      b.addEventListener("click", () => loteNuevo(s)); pie.append(b);
+    }
+    if (typeof s.excel === "number" && x.partidas && lotes.length > 1) {
+      const b = el("button", "boton-texto", "Lo que falta, al lote…"); b.type = "button";
+      b.title = "Deja los demás lotes como están en Tango y pone la diferencia con el Excel en uno";
+      b.addEventListener("click", () => faltaAUnLote(s, lotes, u)); pie.append(b);
+    }
+    if (pie.children.length) t.append(pie);
+    pintarExcel();
     return t;
   }
 
-  function filaLote(s, x, l, u) {
+  function filaLote(s, x, l, u, alCambiar) {
     const f = el("div", "lote");
     const nom = el("div", "nom");
     nom.append(el("b", "", l.partida || (x.partidas ? "(sin partida)" : "Stock")),
@@ -317,18 +551,45 @@
       let g = s.lotes.find(y => y.partida === l.partida);
       if (!g) { g = { partida: l.partida, real: "", nueva: l.nueva }; s.lotes.push(g); }
       g.real = inp.value;
-      guardarBorrador(); pintar(); actualizarResumen();
+      guardarBorrador(); pintar(); alCambiar(); actualizarResumen();
     });
     inp.addEventListener("keydown", ev => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
       const todos = [...document.querySelectorAll("#seleccion .lote input")];
       const sig = todos[todos.indexOf(inp) + 1];
-      if (sig) sig.focus(); else $("q").focus();
+      if (sig) sig.focus(); else if ($("q")) $("q").focus();
     });
     pintar();
     f.append(nom, inp, info);
     return f;
+  }
+
+  // Pone en un lote lo que hace falta para que el total de lotes de igual al Excel
+  function faltaAUnLote(s, lotes, u) {
+    ventana("Lo que falta, a un lote", (d, cerrar) => {
+      const e = estadoExcel(s);
+      d.append(el("p", "", `El Excel dice ${num(s.excel)} ${u} y los lotes suman ${num(e.suma)} ${u}. Elegí el lote donde va la diferencia (${e.falta > 0 ? "+" : "−"}${num(Math.abs(e.falta))} ${u}); los demás quedan como están.`));
+      const ul = el("ul", "lista-info");
+      for (const l of lotes) {
+        const actual = String(l.real).trim() === "" ? l.tango : leerNumero(l.real);
+        const nuevo = r4(actual + e.falta);
+        const li = el("li");
+        li.append(el("div", "", `${l.partida || "(sin partida)"} · ahora ${num(actual)} ${u}`));
+        const b = el("button", "boton chico", nuevo < -EPS ? "No alcanza" : `Dejar en ${num(nuevo)} ${u}`); b.type = "button";
+        b.disabled = nuevo < -EPS;
+        b.addEventListener("click", () => {
+          let g = s.lotes.find(y => y.partida === l.partida);
+          if (!g) { g = { partida: l.partida, real: "", nueva: l.nueva }; s.lotes.push(g); }
+          g.real = aTexto(Math.max(0, nuevo));
+          guardarBorrador(); cerrar(); redibujarSeleccion();
+        });
+        li.append(b); ul.append(li);
+      }
+      d.append(ul);
+      const acc = el("div", "acciones"); const c = el("button", "boton", "Cancelar"); c.type = "button"; c.addEventListener("click", cerrar);
+      acc.append(c); d.append(acc);
+    });
   }
 
   function loteNuevo(s) {
@@ -336,7 +597,7 @@
       d.append(el("p", "", `Para ${s.codigo}. Va como entrada con ese número de partida.`));
       const f = el("form");
       const i = campo(f, "Número de partida", { maxLength: 30, autocomplete: "off" });
-      const { ok, error } = HT.botones(f, "Agregar", cerrar);
+      const { error } = HT.botones(f, "Agregar", cerrar);
       f.addEventListener("submit", ev => {
         ev.preventDefault();
         const p = i.value.trim();
@@ -349,13 +610,12 @@
       });
       d.append(f);
       setTimeout(() => i.focus(), 50);
-      void ok;
     });
   }
 
   function cajaCierre() {
     const c = el("section", "tarjeta cierre");
-    const nota = el("input", "campo"); nota.id = "nota"; nota.maxLength = 200; nota.placeholder = "Motivo (opcional): ej. merma, rotura, error de carga";
+    const nota = el("input", "campo"); nota.id = "nota"; nota.maxLength = 200; nota.placeholder = "Motivo (opcional): ej. merma, rotura, inventario 2026";
     nota.setAttribute("aria-label", "Motivo del ajuste");
     try { nota.value = localStorage.getItem(CLAVE_BORRADOR + "_nota") || ""; } catch {}
     nota.addEventListener("input", () => { try { localStorage.setItem(CLAVE_BORRADOR + "_nota", nota.value); } catch {} });
@@ -363,10 +623,14 @@
     const res = el("span", "resumen"); res.id = "resumen";
     const acc = el("div", "acciones-cierre");
     const vaciar = el("button", "boton", "Vaciar"); vaciar.type = "button";
-    vaciar.addEventListener("click", () => { seleccion = []; guardarBorrador(); try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {} redibujarSeleccion(); });
+    vaciar.addEventListener("click", () => {
+      seleccion = []; excel = null; guardarBorrador(); guardarExcel();
+      try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {}
+      dibujar();
+    });
     const b = el("button", "boton primario", "Armar planilla para Tango"); b.type = "button"; b.id = "armar";
     b.addEventListener("click", confirmar);
-    acc.append(vaciar, " ", b);
+    acc.append(vaciar, b);
     fila.append(res, acc);
     c.append(nota, fila);
     setTimeout(actualizarResumen, 0);
@@ -378,8 +642,10 @@
     const rs = renglones();
     const ent = rs.filter(r => r.diferencia > 0).length;
     res.replaceChildren();
+    const sinRepartir = seleccion.filter(s => categoria(s) === "repartir").length;
     if (!rs.length) res.append("Escribí el stock real de lo que quieras ajustar.");
-    else res.append(el("b", "", `${rs.length} ${rs.length === 1 ? "renglón" : "renglones"}`), ` · ${ent} entran · ${rs.length - ent} salen`);
+    else res.append(el("b", "", `${num(rs.length)} ${rs.length === 1 ? "renglón" : "renglones"}`), ` · ${num(ent)} entran · ${num(rs.length - ent)} salen`);
+    if (sinRepartir) res.append(` · ${num(sinRepartir)} sin repartir (no van hasta que coincidan con el Excel)`);
     $("armar").disabled = !rs.length;
   }
 
@@ -419,8 +685,10 @@
     }
     if (!rs.length) { avisar("No hay nada que ajustar"); actualizarResumen(); return; }
     b.disabled = false;
+    const sinRepartir = seleccion.filter(s => categoria(s) === "repartir").length;
     ventana("¿Armar este ajuste?", (d, cerrar) => {
-      d.append(el("p", "", `Depósito Central · ${rs.length} ${rs.length === 1 ? "renglón" : "renglones"}. Se guarda en el historial y se descarga la planilla para importar en Tango.`));
+      d.append(el("p", "", `Depósito Central · ${num(rs.length)} ${rs.length === 1 ? "renglón" : "renglones"}. Se guarda en el historial y se descarga la planilla para importar en Tango.`));
+      if (sinRepartir) d.append(el("p", "info", `${num(sinRepartir)} ${sinRepartir === 1 ? "artículo del Excel todavía no está repartido" : "artículos del Excel todavía no están repartidos"} por partida: no van en esta planilla y quedan en la lista para después.`));
       d.append(tablaCambios(rs));
       const f = el("form");
       const { ok, error } = HT.botones(f, "Guardar y descargar", cerrar);
@@ -428,12 +696,16 @@
         ev.preventDefault(); ok.disabled = true; error("");
         try {
           const r = (await escribir("/api/ajustes/crear", { nota: ($("nota") || {}).value || "", renglones: rs })).datos;
-          seleccion = []; guardarBorrador(); try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {}
+          // lo ajustado sale de la lista (entero); lo que falta repartir queda para despues
+          const ajustados = new Set(rs.map(x => x.codigo));
+          seleccion = seleccion.filter(s => !ajustados.has(s.codigo));
+          guardarBorrador();
+          try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {}
           cerrar();
           location.href = `/ajustes/${r.id}.xlsx`;
           pasosTango(r);
           lista = (await pedir("/api/ajustes", true)).datos;
-          dibujar();
+          await cargar(true);
         } catch (e) { error(e.message); ok.disabled = false; }
       });
       d.append(f);

@@ -14,6 +14,9 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/recuentos/{crear,contar,estado,borrar,plantilla,referencia}
     GET /api/ajustes                 ajustes de stock manuales (y si ya esta la plantilla de Ajustes)
     GET /ajustes/<id>.xlsx           planilla de Ajustes de stock de ese ajuste, para importar en Tango
+    GET /api/categorias              grupo de cada articulo (Polvos, Alambres, Repuestos, Soldadura, Otros) y el Excel cargado
+    POST /api/categorias/inventario  {"nombre", "archivo": base64 del Inventario Metco} -> grupos segun sus hojas
+    POST /api/ajustes/inventario     {"nombre", "archivo": base64 del Inventario Metco} -> lo que difiere con Tango (Central)
     POST /api/ajustes/crear          {"nota", "renglones": [{codigo, partida, descripcion, unidad, tango, real, nueva}]}
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
     GET /api/costos/<id>             un calculo con el costo de cada producto
@@ -155,7 +158,8 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
-             "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear",
+             "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
+             "/api/categorias/inventario",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa"}
@@ -176,7 +180,7 @@ def recuentos():
 def es_ruta_recuento(ruta: str) -> bool:
     """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "ajustes", "costos"))
+               for x in ("recuentos", "ajustes", "costos", "categorias"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -314,6 +318,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/mezclas": lambda qs, f: (s().mezclas.registro.todas(), time.time()),
         "/api/recuentos": lambda qs, f: (_lista_recuentos(), time.time()),
         "/api/ajustes": lambda qs, f: (_lista_ajustes(), time.time()),
+        "/api/categorias": lambda qs, f: _categorias(s, f),
         "/api/costos": lambda qs, f: (_lista_costos(), time.time()),
         "/api/listas/importar/estado": lambda qs, f: (s().importador.estado(), time.time()),
         "/api/listas/restaurar/estado": lambda qs, f: (s().editor.estado_restauracion(), time.time()),
@@ -343,6 +348,13 @@ def _info_plantilla() -> dict | None:
 
 def _lista_recuentos() -> dict:
     return {"recuentos": recuentos().todos(), "plantilla": _info_plantilla()}
+
+
+def _categorias(s, forzar: bool) -> tuple[dict, float]:
+    from .. import categorias
+    articulos, momento = s().articulos(forzar)
+    reg = categorias.registro()
+    return {"excel": reg.info(), **reg.grupos(articulos)}, momento
 
 
 def _lista_ajustes() -> dict:
@@ -773,7 +785,7 @@ def crear_manejador(contexto):
             return f"{nombre} ({self.client_address[0]})" if nombre else self.client_address[0]
 
         def _post_app(self, ruta: str) -> None:
-            datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta == "/api/recuentos/referencia"
+            datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario")
                                       else MAX_CUERPO_ARCHIVO if ruta in RUTAS_ARCHIVO else MAX_CUERPO)
             if datos is None:
                 return
@@ -830,6 +842,21 @@ def crear_manejador(contexto):
                     r = self._post_recuento(ruta, datos, texto, entero, quien)
                 elif ruta.startswith("/api/costos/"):
                     r = self._post_costos(ruta, datos, texto, entero, quien)
+                elif ruta == "/api/categorias/inventario":
+                    from .. import categorias
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    r = categorias.registro().cargar(contenido, texto("nombre"), quien)
+                    log.info(f"Categorías: {quien} cargó el inventario «{texto('nombre')}» ({r['articulos']} artículos)")
+                elif ruta == "/api/ajustes/inventario":
+                    from .. import ajustes
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    r = ajustes.desde_inventario(contenido, contexto.servicio(), texto("nombre"))
                 elif ruta == "/api/ajustes/crear":
                     from .. import ajustes
                     r = ajustes.registro().crear(datos.get("renglones"), texto("nota"), quien)

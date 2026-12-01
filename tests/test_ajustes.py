@@ -76,5 +76,27 @@ class TestAjustes(unittest.TestCase):
             self.reg.planilla(a["id"], self.dir / "no-esta.xlsx")
 
 
+class TestDesdeInventario(unittest.TestCase):
+    def test_solo_lo_que_difiere(self):
+        from herramienta_tango.ajustes import desde_inventario
+        from test_xls import INVENTARIO, Servicio, armar_xls
+        r = desde_inventario(armar_xls(INVENTARIO), Servicio(), "Inventario Metco 2026.xls")
+        f = {x["codigo_tango"] or x["codigo_excel"] or x["descripcion_excel"]: x for x in r["filas"]}
+        self.assertNotIn("01000125", f)                                       # coincide: solo se cuenta
+        self.assertEqual(r["resumen"]["estados"]["Coincide"], 2)
+        self.assertEqual((f["1000300"]["estado"], f["1000300"]["excel_en_unidad_tango"], f["1000300"]["tango_central"]),
+                         ("Tango tiene menos", 10.5, 8.5))
+        self.assertEqual(f["1000500"]["estado"], "Revisar unidad")
+        self.assertEqual(f["ZINC9"]["estado"], "Solo en Tango")
+        self.assertEqual(r["resumen"]["archivo"], "Inventario Metco 2026.xls")
+
+    def test_no_es_inventario(self):
+        from herramienta_tango.ajustes import desde_inventario
+        from test_xls import Servicio
+        otro = xlsx.escribir_libro([("Hoja1", [("A", "texto")], [["x"]])])
+        with self.assertRaises(PedidoInvalido):
+            desde_inventario(otro, Servicio())
+
+
 if __name__ == "__main__":
     unittest.main()
