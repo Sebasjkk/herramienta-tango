@@ -46,7 +46,7 @@ window.HT = (() => {
     { id: "etiquetas", grupo: "Stock", titulo: "Etiquetas de envío", corto: "Etiquetas", href: "/etiquetas", icono: "etiquetas" },
     { id: "carpetas", grupo: "Importaciones", titulo: "Carpetas", corto: "Carpetas", href: "/importaciones", icono: "barco" },
     { id: "en-camino", grupo: "Importaciones", titulo: "En camino", corto: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
-    { id: "costos", grupo: "Importaciones", titulo: "Costo de carpeta", corto: "Costos", href: "/costos", icono: "plata" },
+    { id: "costos", grupo: "Importaciones", titulo: "Costos", corto: "Costos", href: "/costos", icono: "plata" },
   ];
 
   // ---------------------------------------------------------------- tema (claro / oscuro)

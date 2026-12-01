@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B6E69">
-<title>Costo de carpeta | Herramienta Sianco</title>
+<title>Costos | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
@@ -21,6 +21,7 @@
   .chip-rev { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--ambar); border: 1px solid var(--ambar-borde);
     background: var(--ambar-suave); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
   .sube { color: var(--oxido); } .baja { color: var(--patina); }
+  .costo-art b { font-size: 1rem; color: var(--patina); font-variant-numeric: tabular-nums; }
 
   /* editor */
   .editor { display: grid; gap: 14px; }
@@ -73,7 +74,7 @@
     <div class="pagina">
       <header class="cabecera">
         <div class="cabecera-sup">
-          <h1 id="titulo">Costo de carpeta</h1>
+          <h1 id="titulo">Costos</h1>
           <div class="datos"><span id="estado">Cargando…</span></div>
         </div>
       </header>
@@ -96,7 +97,9 @@
   let lista = null;            // {calculos, vigentes, gastos_iniciales, tasa_estadistica}
   let importaciones = null;    // carpetas de Tango
   let descripciones = null;    // codigo -> descripcion
-  let pestana = new URLSearchParams(location.search).get("v") === "vigentes" ? "vigentes" : "calculos";
+  // Lo primero que se ve es el costo de cada articulo; los calculos por carpeta van en la otra pestana
+  const pestanaDe = p => p.get("v") === "calculos" ? "calculos" : "vigentes";
+  let pestana = pestanaDe(new URLSearchParams(location.search));
 
   // ------------------------------------------------------------------ datos
   async function cargarLista(forzar) {
@@ -135,11 +138,11 @@
       if (p.get("ver")) return await abrir(Number(p.get("ver")));
       if (p.get("carpeta")) return await nuevo(p.get("carpeta"));
       if (p.has("nuevo")) return await nuevo("");
-      pestana = p.get("v") === "vigentes" ? "vigentes" : "calculos";
-      $("titulo").textContent = "Costo de carpeta";
+      pestana = pestanaDe(p);
+      $("titulo").textContent = "Costos";
       $("vista").replaceChildren(HT.esqueleto(5));
       await cargarLista(true);
-      $("estado").textContent = `${fmt.format(lista.calculos.length)} cálculos guardados`;
+      $("estado").textContent = `${fmt.format(lista.vigentes.length)} artículos con costo · ${fmt.format(lista.calculos.length)} cálculos guardados`;
       renderLista();
     } catch (e) {
       $("estado").textContent = "Sin datos";
@@ -160,10 +163,10 @@
     frag.append(acc);
 
     const tabs = el("div", "filtros");
-    for (const [id, t, n] of [["calculos", "Cálculos por carpeta", lista.calculos.length], ["vigentes", "Último costo por artículo", lista.vigentes.length]]) {
+    for (const [id, t, n] of [["vigentes", "Costos", lista.vigentes.length], ["calculos", "Cálculos por carpeta", lista.calculos.length]]) {
       const b = el("button", "filtro", t); b.type = "button"; b.append(el("b", "", fmt.format(n)));
       b.setAttribute("aria-pressed", String(pestana === id));
-      b.addEventListener("click", () => { pestana = id; history.replaceState(null, "", id === "vigentes" ? "/costos?v=vigentes" : "/costos"); renderLista(); });
+      b.addEventListener("click", () => { pestana = id; history.replaceState(null, "", id === "calculos" ? "/costos?v=calculos" : "/costos"); renderLista(); });
       tabs.append(b);
     }
     const barra = el("div", "barra-cs");
@@ -206,9 +209,10 @@
   function tablaVigentes(texto) {
     const ts = tokens(texto);
     const filas = lista.vigentes.filter(v => !ts.length || ts.every(t => norm([v.codigo, v.descripcion, v.carpeta_corto].join(" ")).includes(t)));
-    if (!filas.length) return el("p", "aviso", "Nada para mostrar.");
+    if (!filas.length) return el("p", "aviso", lista.vigentes.length ? "Nada coincide con la búsqueda."
+      : "Todavía no hay costos calculados. Se arman con los cálculos de cada carpeta: empezá con «Nuevo cálculo».");
     const t = el("table", "tabla lista-cs"); const h = el("tr");
-    for (const [x, c] of [["Artículo", ""], ["Último ingreso", ""], ["Costo USD", "der"], ["Anterior", "der"]]) h.append(el("th", c, x));
+    for (const [x, c] of [["Artículo", ""], ["Costo USD", "der"], ["Anterior", "der"], ["Último ingreso", ""]]) h.append(el("th", c, x));
     const th = el("thead"); th.append(h); const tb = el("tbody");
     for (const v of filas) {
       const tr = el("tr");
@@ -217,11 +221,11 @@
       const ing = el("td"); const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
       ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
       ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
-      const costo = el("td", "der", usd4(v.costo_stock) + (v.unidad_stock ? " / " + v.unidad_stock : ""));
+      const costo = el("td", "der costo-art"); costo.append(el("b", "", usd4(v.costo_stock)), v.unidad_stock ? " / " + v.unidad_stock : "");
       if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock * 0.45359237) + " / lb"));
       const ant = el("td", "der", v.anterior == null ? "—" : usd4(v.anterior));
       if (v.anterior) { const p = (v.costo_stock / v.anterior - 1) * 100; ant.append(el("div", "nota " + (p > 0 ? "sube" : "baja"), (p > 0 ? "+" : "") + fmt.format(Math.round(p * 10) / 10) + " %")); }
-      tr.append(td, ing, costo, ant);
+      tr.append(td, costo, ant, ing);
       tb.append(tr);
     }
     t.append(th, tb);
