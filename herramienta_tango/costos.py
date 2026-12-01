@@ -234,9 +234,13 @@ class Costos:
 
     def _leer(self) -> list[dict]:
         try:
-            return json.loads(self.ruta.read_text(encoding="utf-8"))
+            datos = json.loads(self.ruta.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
+        for r in datos:
+            if r.get("origen") == "excel":
+                r["creado_por"] = "Planilla de Francisco"     # no quien la subio
+        return datos
 
     def _guardar(self, datos: list[dict]) -> None:
         self.ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -302,7 +306,7 @@ class Costos:
                 repetidos += 1
                 continue
             try:
-                nuevos.append(self.guardar(b, quien, origen="excel")["id"])
+                nuevos.append(self.guardar(b, "Planilla de Francisco", origen="excel")["id"])
             except PedidoInvalido as e:
                 errores.append(f"{b['referencia']}: {e}")
         return {"importados": len(nuevos), "repetidos": repetidos, "errores": errores}

@@ -330,7 +330,12 @@
 
   function renderEditor() {
     $("titulo").textContent = calc.carpeta_corto ? "Costo de la carpeta " + calc.carpeta_corto : "Costo de ingreso";
-    $("estado").textContent = calc.id ? `Guardado${calc.modificado ? " · modificado " + fecha(calc.modificado) + " por " + (calc.modificado_por || "") : calc.creado ? " · " + fecha(calc.creado) + " por " + (calc.creado_por || "") : ""}` : "Sin guardar";
+    // Los importados de la planilla no dicen quien los subio: solo de donde vienen
+    const quien = x => x ? " por " + x : "";
+    $("estado").textContent = !calc.id ? "Sin guardar"
+      : calc.modificado ? `Guardado · modificado ${fecha(calc.modificado)}${quien(calc.modificado_por)}`
+      : calc.origen === "excel" ? `Importado de la planilla de Francisco · ${fecha(calc.creado)}`
+      : `Guardado · ${fecha(calc.creado)}${quien(calc.creado_por)}`;
     const ed = el("div", "editor");
 
     // cabecera
