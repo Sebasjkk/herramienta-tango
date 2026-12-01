@@ -41,6 +41,30 @@ class TestCalculo(unittest.TestCase):
         self.assertLess(r["costo_unitario"], planilla)
         self.assertEqual(c["avisos"], [])
 
+    def test_fob_del_despacho(self):
+        # Carpeta 3251061 (folio 784): el despacho declara FOB 4.034 y los productos suman 3.819,40;
+        # CIF 4.447, derechos 9 %, gastos 1.000. Se reparte todo lo que se pago, ni mas ni menos.
+        d = {"referencia": "Folio 784", "fob_despacho": 4034, "flete_seguro": 413, "tasa_estadistica": 3,
+             "gastos": [{"concepto": "Danzas", "importe": 500, "moneda": "USD"},
+                        {"concepto": "Despacho y gastos", "importe": 500, "moneda": "USD"}],
+             "renglones": [{"codigo": "0039812", "cantidad": 10, "precio": 101.492, "derechos": 9},
+                           {"codigo": "0039814", "cantidad": 10, "precio": 101.492, "derechos": 9},
+                           {"codigo": "0039815", "cantidad": 10, "precio": 73.788, "derechos": 9},
+                           {"codigo": "0039816", "cantidad": 6, "precio": 73.788, "derechos": 9},
+                           {"codigo": "0039813", "cantidad": 6, "precio": 101.492, "derechos": 9}]}
+        c = costos.calcular(costos.limpiar(d))
+        self.assertAlmostEqual(c["cif"], 4447, places=2)
+        self.assertAlmostEqual(c["ajuste_fob"], 4034 - c["fob"], places=2)
+        self.assertAlmostEqual(c["total"], 4447 * 1.12 + 1000, places=0)
+        self.assertAlmostEqual(c["renglones"][0]["costo_unitario"], 101.492 * (4447 * 1.12 + 1000) / c["fob"], places=2)
+        self.assertEqual(c["avisos"], [])
+        # sin FOB del despacho, el de los productos (como antes)
+        sin = costos.calcular(costos.limpiar({**d, "fob_despacho": None}))
+        self.assertAlmostEqual(sin["cif"], c["fob"] + 413, places=2)
+        # muy distinto: seguro falta un producto
+        d["renglones"].pop()
+        self.assertTrue(costos.calcular(costos.limpiar(d))["avisos"])
+
     def test_libras_a_kilos(self):
         d = _carpeta_949(renglones=[{"codigo": "1000125", "cantidad": 50, "unidad": "lb", "precio": 23.79,
                                      "equivalencia": costos.LIBRA_KG, "derechos": 12.6}])
@@ -184,7 +208,8 @@ class TestPlanillaInventarios(unittest.TestCase):
         self.assertEqual((r["1000125"]["cantidad"], r["1000125"]["unidad"]), (50, "lb"))
         self.assertAlmostEqual(r["1000125"]["equivalencia"], costos.LIBRA_KG)
         self.assertEqual((r["1002519"]["cantidad"], r["1002519"]["equivalencia"]), (10, 1))   # en kg: sin pasar de lb
-        self.assertIn("FOB decía 3,000.00", x["nota"])
+        self.assertIn("FOB decía 3,000.00", x["nota"])       # 38 % distinto: no se reparte, que lo revisen
+        self.assertIsNone(x["fob_despacho"])
         # sin codigo SAP (la unidad esta en esa columna) y sin carpeta en Tango
         z = b[1]
         self.assertEqual((z["carpeta"], z["renglones"][0]["codigo"], z["renglones"][0]["unidad"]), ("", "", "lb"))
@@ -217,6 +242,30 @@ class TestPlanillaInventarios(unittest.TestCase):
             r = reg.uno(datos[0]["id"])
             self.assertEqual((r["creado_por"], r["nota"]), (costos.PLANILLA, costos.NOTA_IMPORTADO + " Ahí el FOB decía 1."))
             self.assertNotIn("Alguien", ruta.read_text(encoding="utf-8"))
+
+    def test_fob_del_despacho_poco_distinto_se_reparte(self):
+        h = self._hojas()
+        h["Altas 2026"][3][21] = 2200.0                       # productos 2.173,50: 1,2 % de cargos de la factura
+        x = costos.desde_planilla(h, [], [])[0]
+        self.assertEqual(x["fob_despacho"], 2200.0)
+        self.assertEqual(x["nota"], costos.NOTA_IMPORTADO)
+        self.assertAlmostEqual(costos.calcular(costos.limpiar(x))["cif"], 3100.0, places=2)
+
+    def test_lo_importado_antes_toma_el_fob_de_la_nota(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "costos.json"
+            reg = costos.Costos(ruta)
+            reg.importar(costos.desde_planilla(self._hojas(), [], []), "x")
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+            for r in datos:
+                r.pop("fob_despacho")
+            datos[0]["nota"] = costos.NOTA_IMPORTADO + " Ahí el FOB decía 2,200.00 y los productos suman 2,173.50."
+            datos[1]["nota"] = costos.NOTA_IMPORTADO + " Ahí el FOB decía 3,000.00 y los productos suman 2,173.50."
+            ruta.write_text(json.dumps(datos), encoding="utf-8")
+            a, b = reg.uno(datos[0]["id"]), reg.uno(datos[1]["id"])
+            self.assertEqual((a["fob_despacho"], a["nota"]), (2200.0, costos.NOTA_IMPORTADO))
+            self.assertIsNone(b["fob_despacho"])
+            self.assertIn("3,000.00", b["nota"])
 
     def test_planilla_sin_hoja(self):
         with self.assertRaises(PedidoInvalido):
