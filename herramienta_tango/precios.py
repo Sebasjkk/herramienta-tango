@@ -55,8 +55,9 @@ class PedidoInvalido(ValueError):
 
 # ------------------------------------------------------------------ registro
 class RegistroCambios:
-    def __init__(self, ruta: Path):
+    def __init__(self, ruta: Path, seccion: str = "precios"):
         self.ruta = ruta
+        self.seccion = seccion          # en el historial de actividad (actividad.py)
         self._lock = threading.Lock()
 
     def anotar(self, quien: str, accion: str, **datos) -> None:
@@ -64,6 +65,10 @@ class RegistroCambios:
         with self._lock, open(self.ruta, "a", encoding="utf-8") as f:
             f.write(json.dumps(entrada, ensure_ascii=False) + "\n")
         log.info(f"Precios: {quien} - {accion} - {json.dumps(datos, ensure_ascii=False)[:300]}")
+        from . import actividad
+        enlace = "/pedidos" if self.seccion == "ventas" else "/precios"
+        actividad.anotar(self.seccion, accion[:1].upper() + accion[1:], describir(accion, datos), quien, enlace,
+                         error=accion.startswith("error"))
 
     def ultimos(self, cantidad: int = 200) -> list[dict]:
         if not self.ruta.exists():
@@ -81,6 +86,45 @@ class RegistroCambios:
 
 def ruta_registro() -> Path:
     return config.CARPETA / "cambios_precios.jsonl"
+
+
+def describir(accion: str, d: dict) -> str:
+    """Una linea legible de un cambio de precios o de pedidos, para el historial de actividad."""
+    def precio(x):
+        if not isinstance(x, dict) or x.get("precio") is None:
+            return "—"
+        try:
+            return f"{float(x['precio']):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        except (TypeError, ValueError):
+            return str(x["precio"])
+    partes = []
+    if d.get("lista"):
+        partes.append(f"Lista {d['lista']}")
+    if d.get("articulo"):
+        partes.append(f"artículo {d['articulo']}")
+    if d.get("razon_social") or d.get("cliente"):
+        partes.append(f"cliente {d.get('razon_social') or d.get('cliente')}")
+    if d.get("pedido"):
+        partes.append(f"pedido {str(d['pedido']).lstrip('0')}")
+    if "antes" in d and "despues" in d:
+        partes.append(f"{precio(d['antes'])} → {precio(d['despues'])}")
+    elif "despues" in d:
+        partes.append(f"precio {precio(d['despues'])}")
+    elif "antes" in d:
+        partes.append(f"tenía {precio(d['antes'])}")
+    if isinstance(d.get("porcentaje"), (int, float)):
+        partes.append(f"{d['porcentaje']:+g} %")
+    if d.get("alcance"):
+        partes.append(str(d["alcance"]))
+    if isinstance(d.get("articulos"), int):
+        partes.append(f"{d['articulos']} artículos")
+    if d.get("lista_anterior"):
+        partes.append(f"antes tenía {d['lista_anterior']}")
+    if d.get("errores"):
+        partes.append(f"{len(d['errores'])} con error")
+    if d.get("error"):
+        partes.append(str(d["error"])[:150])
+    return " · ".join(partes)
 
 
 # ------------------------------------------------------------------ utilidades

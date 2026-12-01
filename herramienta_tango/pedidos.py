@@ -78,7 +78,7 @@ class EditorPedidos:
     def __init__(self, cliente, servicio, registro: RegistroCambios | None = None):
         self._c = cliente
         self._servicio = servicio
-        self.registro = registro or RegistroCambios(config.CARPETA / "cambios_pedidos.jsonl")
+        self.registro = registro or RegistroCambios(config.CARPETA / "cambios_pedidos.jsonl", seccion="ventas")
         self._lock = threading.Lock()
 
     def detalle(self, id_pedido: int) -> dict:

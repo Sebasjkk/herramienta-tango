@@ -300,7 +300,8 @@ dialog { background: var(--papel); color: var(--grafito); border: 1px solid var(
   opacity: 1; transform: none; transition: opacity var(--medio) var(--curva), transform var(--medio) var(--curva),
     overlay var(--medio) allow-discrete, display var(--medio) allow-discrete; }
 @starting-style { dialog[open] { opacity: 0; transform: translateY(10px) scale(.98); } }
-dialog::backdrop { background: var(--velo); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+/* sin desenfoque (backdrop-filter): con ventanas largas que se desplazan, en Chrome/Edge hacia parpadear la ventana */
+dialog::backdrop { background: var(--velo);
   transition: opacity var(--medio), overlay var(--medio) allow-discrete, display var(--medio) allow-discrete; }
 @starting-style { dialog[open]::backdrop { opacity: 0; } }
 .ayuda { max-width: 480px; width: calc(100% - 32px); padding: 22px 24px; }
@@ -478,6 +479,7 @@ th.ordenable[aria-sort="ascending"]::after { content: "↑"; opacity: 1; }
 .pestana-seccion[aria-current="page"] { color: var(--patina); border-bottom-color: var(--patina); }
 .pestana-seccion[aria-current="page"]:hover { background: none; }
 .pestana-seccion:focus-visible { outline: 2px solid var(--patina); outline-offset: -2px; }
+.pestana-historial { margin-left: auto; font-weight: 500; font-size: .85rem; }
 @media print { .pestanas-seccion { display: none; } }
 
 /* "?" al lado del titulo: la explicacion de la pantalla (antes era el parrafo de abajo) */

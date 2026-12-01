@@ -24,6 +24,7 @@ window.HT = (() => {
     remitos: '<path d="M3 7.5h10v9H3z"/><path d="M13 10.5h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="16.5" cy="17.5" r="1.6"/>',
     pedidos: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12h6"/>',
     recuento: '<path d="M8 4.5h8v2.5H8z"/><path d="M8 5.5H5.5v15h13v-15H16"/><path d="M8.5 12l2 2 4-4M8.5 17h7"/>',
+    historial: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4.5v3.8h3.8"/><path d="M12 8v4.3l2.8 1.8"/>',
     ajuste: '<path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="15" r="2.2"/><circle cx="12" cy="8.5" r="2.2"/><circle cx="19" cy="13" r="2.2"/>',
     mezclas: '<path d="M9 3.5h6M10 3.5v5.2L5 18a1.6 1.6 0 0 0 1.4 2.5h11.2A1.6 1.6 0 0 0 19 18l-5-9.3V3.5"/><path d="M7.2 14h9.6"/>',
     cotizaciones: '<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8h5M9 12.5h7M9 16h5"/>',
@@ -41,6 +42,7 @@ window.HT = (() => {
     { id: "stock", titulo: "Stock", corto: "Stock", icono: "stock", movil: true },
     { id: "inventario", titulo: "Inventario", corto: "Inventario", icono: "recuento" },
     { id: "importaciones", titulo: "Importaciones", corto: "Import.", icono: "barco" },
+    { id: "historial", titulo: "Historial", corto: "Historial", icono: "historial" },
   ];
   // Pantallas, en el orden de sus pestañas. grupo = titulo de su seccion (lo muestra el buscador Ctrl K)
   const MODULOS = [
@@ -61,6 +63,7 @@ window.HT = (() => {
     { id: "en-camino", seccion: "importaciones", titulo: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
     { id: "costos", seccion: "importaciones", titulo: "Costos", href: "/costos", icono: "plata" },
     { id: "valorizacion", seccion: "importaciones", titulo: "Valorización", href: "/valorizacion", icono: "plata" },
+    { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
   ];
   for (const m of MODULOS) {
     const s = SECCIONES.find(x => x.id === m.seccion);
@@ -667,6 +670,11 @@ window.HT = (() => {
       if (m.id === activo) a.setAttribute("aria-current", "page");
       nav.append(a);
     }
+    // a la derecha: lo ultimo que se hizo en esta seccion
+    const h = el("a", "pestana-seccion pestana-historial");
+    h.href = "/historial?seccion=" + sec; h.title = "Lo último que se hizo en " + SECCIONES.find(s => s.id === sec).titulo;
+    h.innerHTML = svg("historial"); h.append(el("span", "", "Historial"));
+    nav.append(h);
     pagina.prepend(nav);
     const act = nav.querySelector('[aria-current="page"]');
     if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - 16;

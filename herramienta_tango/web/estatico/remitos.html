@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="/comun.css">
 <script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
 <style>
+  .diag { max-height: min(60vh, 620px); overflow: auto; overscroll-behavior: contain; padding-right: 4px; }
+  dialog.diag-factura { max-width: 640px; }
   .diag h3 { font-size: .92rem; margin: 16px 0 6px; }
   .diag .veredicto { font-size: 1rem; font-weight: 600; margin: 4px 0 2px; }
   .diag .veredicto.ok { color: var(--patina); }
@@ -193,6 +195,7 @@
     const texto0 = "¿Está facturado y no aparece? Buscar su factura en la base";
     const b = el("button", "boton-texto", texto0); b.type = "button";
     b.addEventListener("click", async () => {
+      if (b.disabled) return;
       b.disabled = true; b.textContent = "Buscando (puede tardar un par de minutos)…";
       try {
         const datos = (await pedir(`/api/remitos/${r.id}/diagnostico-factura`, true)).datos;
@@ -227,7 +230,10 @@
       if (n && n !== rem.N_COMP) facturas.add(`${t || "FAC"} ${nroComp(n)}`);
     }
     const anulado = rem.ESTADO_MOV === "A" || (rem.FECHA_ANU && !String(rem.FECHA_ANU).startsWith("1800"));
+    // una sola a la vez: si quedo otra abierta, se cierra antes
+    for (const vieja of document.querySelectorAll("dialog.diag-factura")) { if (vieja.open) vieja.close(); vieja.remove(); }
     HT.ventana("Remito " + (r.numero_corto || nroComp(rem.N_COMP)), (dlg, cerrar) => {
+      dlg.classList.add("diag-factura");
       const v = el("div", "diag");
       let veredicto, clase;
       if (anulado) { veredicto = "El remito está anulado."; clase = "no"; }

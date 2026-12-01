@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Historial | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .dia { margin: 18px 0 0; }
+  .dia h2 { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--plomo); margin: 0 2px 8px; }
+  .lista-act { list-style: none; margin: 0; padding: 0; }
+  .act { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline;
+         padding: 11px 16px; border-top: 1px solid var(--linea); }
+  .act:first-child { border-top: 0; }
+  .act .hora { color: var(--plomo); font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .act .que b { font-weight: 600; }
+  .act .que .sec { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; margin-left: 6px;
+                   background: var(--zinc); color: var(--plomo); vertical-align: 1px; }
+  .act .que p { margin: 2px 0 0; font-size: .86rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .act .der { text-align: right; font-size: .82rem; color: var(--plomo); white-space: nowrap; }
+  .act .der a { display: block; color: var(--patina); font-weight: 600; margin-top: 2px; }
+  .act.error .que b { color: var(--oxido); }
+  @media (max-width: 599px) {
+    .act { grid-template-columns: 44px minmax(0, 1fr); }
+    .act .der { grid-column: 2; text-align: left; }
+    .act .der a { display: inline; margin-left: 8px; }
+  }
+  .ver-mas { width: 100%; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Historial</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: artículo, remito, lista, persona…" aria-label="Buscar en el historial">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Secciones"></div></div>
+      </div>
+      <div id="contenido"></div>
+      <p class="pie">Lo que se hizo desde la Herramienta en cada sección: quién, cuándo y qué. Se guarda en la Herramienta del servidor, así que todas las PCs ven lo mismo. Lo que se hace directamente en Tango no aparece acá. Los cambios de precios y pedidos también quedan en su registro detallado, con el antes y el después.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("historial");
+  const { $, el, norm, tokens, fmt, pedir, cajaError } = HT;
+  const POR_PAGINA = 80;
+  const params = new URLSearchParams(location.search);
+  let entradas = [], secciones = {}, seccion = params.get("seccion") || "todas", mostrar = POR_PAGINA;
+  const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "") || "Alguien";
+  const diaDe = iso => (iso || "").slice(0, 10);
+  const hoyIso = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  function tituloDia(dia) {
+    const hoy = hoyIso();
+    const ayer = new Date(hoy + "T00:00:00"); ayer.setDate(ayer.getDate() - 1);
+    if (dia === hoy) return "Hoy";
+    if (dia === new Date(ayer - ayer.getTimezoneOffset() * 60000).toISOString().slice(0, 10)) return "Ayer";
+    const t = new Date(dia + "T00:00:00").toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    try {
+      const d = (await pedir("/api/actividad", forzar)).datos;
+      entradas = d.entradas.map(e => ({ ...e, _t: norm([e.accion, e.detalle, e.quien].join(" ")) }));
+      secciones = d.secciones;
+      $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+      render();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  function render() {
+    const ts = tokens($("q").value);
+    const base = entradas.filter(e => ts.every(t => e._t.includes(t)));
+    // filtros por seccion (los que estan en cero no se muestran)
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, titulo] of [["todas", "Todas"], ...Object.entries(secciones)]) {
+      const n = id === "todas" ? base.length : base.filter(e => e.seccion === id).length;
+      if (!n && id !== "todas" && id !== seccion) continue;
+      const b = el("button", "filtro", titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === seccion)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => {
+        seccion = id; mostrar = POR_PAGINA;
+        history.replaceState(null, "", id === "todas" ? "/historial" : "/historial?seccion=" + id);
+        render();
+      });
+      fs.append(b);
+    }
+    const vis = base.filter(e => seccion === "todas" || e.seccion === seccion);
+    const cont = $("contenido");
+    if (!vis.length) {
+      cont.replaceChildren(el("p", "aviso", entradas.length ? "No hay nada con eso." : "Todavía no hay acciones anotadas. Desde ahora, cada cambio que se haga en la Herramienta queda acá."));
+      return;
+    }
+    const frag = [];
+    let dia = null, ul = null;
+    for (const e of vis.slice(0, mostrar)) {
+      if (diaDe(e.fecha) !== dia) {
+        dia = diaDe(e.fecha);
+        const s = el("section", "dia"); s.append(el("h2", "", tituloDia(dia)));
+        const caja = el("div", "tarjeta"); ul = el("ul", "lista-act"); caja.append(ul); s.append(caja);
+        frag.push(s);
+      }
+      const li = el("li", "act" + (e.error ? " error" : ""));
+      const que = el("div", "que");
+      que.append(el("b", "", e.accion));
+      if (seccion === "todas") que.append(el("span", "sec", secciones[e.seccion] || e.seccion));
+      if (e.detalle) que.append(el("p", "", e.detalle));
+      const der = el("div", "der", quienCorto(e.quien));
+      if (e.enlace) { const a = el("a", "", "Ver"); a.href = e.enlace; der.append(a); }
+      li.append(el("span", "hora", (e.fecha || "").slice(11, 16)), que, der);
+      ul.append(li);
+    }
+    if (vis.length > mostrar) {
+      const b = el("button", "boton ver-mas", `Mostrar ${fmt.format(Math.min(POR_PAGINA, vis.length - mostrar))} más`); b.type = "button";
+      b.addEventListener("click", () => { mostrar += POR_PAGINA; render(); });
+      frag.push(b);
+    }
+    cont.replaceChildren(...frag);
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>
