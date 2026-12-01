@@ -62,6 +62,16 @@
   .remito.anulado { opacity: .62; }
   .remito.anulado .num { text-decoration: line-through; text-decoration-thickness: 1px; }
   .acciones-rem { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .ped .manual { color: var(--patina); font-weight: 600; }
+  .vincular { margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--linea); border-radius: var(--radio); display: grid; gap: 8px; }
+  .vincular h4 { margin: 0; font-size: .88rem; }
+  .vincular .fila-v { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: .88rem; }
+  .vincular .fila-v small { color: var(--plomo); }
+  .lista-ped { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
+  .lista-ped button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; gap: 1px; padding: 8px 6px;
+                      border-top: 1px solid var(--linea); }
+  .lista-ped button:hover, .lista-ped button:focus-visible { background: var(--patina-suave); }
+  .lista-ped small { color: var(--plomo); }
   .mas { text-align: center; color: var(--plomo); font-size: .88rem; }
 </style>
 </head>
@@ -108,6 +118,8 @@
       ayuda: "Sin pedido: se hicieron directo, sin un pedido detrás. No tienen orden de compra del cliente asociada en Tango." },
     { id: "sinfac", titulo: "Sin facturar", f: r => r.sin_facturar === true,
       ayuda: "Sin facturar: ninguna factura está hecha con este remito y Tango lo tiene pendiente. Si aparece una «posible factura», es una del mismo cliente y por el mismo importe que se hizo sin elegir el remito." },
+    { id: "nofac", titulo: "No se facturan", f: r => !!r.no_factura,
+      ayuda: "No se facturan: remitos marcados en la Herramienta que no se van a facturar (muestras, préstamos, garantías): se hacen para que la mercadería viaje con documentación. No cuentan como pendientes." },
     { id: "anulados", titulo: "Anulados", f: r => r.anulado === true,
       ayuda: "Anulados: remitos que se anularon en Tango. La mercadería volvió al stock; no se entregaron ni se facturan." },
   ];
@@ -116,6 +128,9 @@
   let abrirSiUno = !!params.get("q");
   if (GRUPOS.some(g => g.id === params.get("pestana"))) grupo = params.get("pestana");
   const renglones = new Map();   // id -> datos | Promise
+  let motivos = ["Muestra", "Préstamo", "Garantía", "Reposición sin cargo", "Otro"];
+  let reabrir = null;            // numero del remito a dejar abierto despues de vincular algo
+  const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
 
   const corto = n => (n || "").trim().slice(-8).replace(/^0+/, "") || "0";   // pedido sin el prefijo de sucursal
   const textoBusqueda = r => norm([r.numero_corto, r.numero, r.cliente, r.codigo_cliente,
@@ -126,6 +141,7 @@
     try {
       const d = await pedir("/api/remitos/vista", forzar);
       remitos = d.datos.remitos.map(r => ({ ...r, _t: textoBusqueda(r) }));
+      if (d.datos.motivos_no_factura) motivos = d.datos.motivos_no_factura;
       $("aviso").hidden = !d.datos.aviso; $("aviso").textContent = d.datos.aviso || "";
       if (d.datos.origen === "ultimo_remito") $("aviso").append(" ", botonDiagnostico());
       $("estado").textContent = HT.textoDatos(d);
@@ -315,6 +331,11 @@
     const ul = $("lista");
     if (!filas.length) { ul.replaceChildren(el("li", "aviso", remitos.length ? "No hay remitos que coincidan." : "No hay remitos en el último año.")); return; }
     ul.replaceChildren(...filas.slice(0, mostrar).map(itemRemito));
+    if (reabrir) {
+      const det = [...ul.querySelectorAll("details")].find(x => x.dataset.numero === reabrir);
+      reabrir = null;
+      if (det) det.open = true;
+    }
     // Entrando con /remitos?q=<numero> y un solo resultado: se abre
     if (abrirSiUno && filas.length === 1) { abrirSiUno = false; const d = ul.querySelector("details"); if (d) d.open = true; }
     if (filas.length > mostrar) {
@@ -333,7 +354,7 @@
 
   function itemRemito(r) {
     const li = el("li");
-    const d = el("details", "tarjeta remito" + (r.anulado ? " anulado" : ""));
+    const d = el("details", "tarjeta remito" + (r.anulado ? " anulado" : "")); d.dataset.numero = r.numero;
     const s = el("summary");
     const ped = el("span", "ped");
     if (r.anulado) ped.append(el("span", "sin", "Anulado"), r.fecha_anulacion ? ` el ${fecha(r.fecha_anulacion)}` : "",
@@ -342,17 +363,20 @@
       ped.append(el("span", "con", r.pedidos.length > 1 ? "Pedidos " : "Pedido "));
       r.pedidos.forEach((p, k) => {
         if (k) ped.append(", ");
+        if (p.manual) ped.append(el("span", "manual", "vinculado "));
         // Sin enlace al PDF: Tango no genera el PDF de pedidos por la API (19845 y 12481 responden
         // "no implementado", 26/11/2026). La ruta /pedido/<id>.pdf queda por si aparece una ficha que lo haga.
         ped.append(corto(p.numero), p.orden_compra ? ` · OC ${p.orden_compra}` : "");
       });
     } else ped.append(el("span", "sin", "Sin pedido"));
-    if (Array.isArray(r.facturas)) {
+    if (r.no_factura && !(r.facturas || []).length) {
+      ped.append(" · ", el("span", "sin", "No se factura"), ` · ${r.no_factura.motivo}`);
+    } else if (Array.isArray(r.facturas)) {
       ped.append(" · ");
       const pdfFac = f => f.n_comp ? `/factura.pdf?t=${encodeURIComponent(f.t_comp)}&n=${encodeURIComponent(f.n_comp)}` : null;
       if (r.facturas.length) {
         ped.append(el("span", "con", "Facturado "));
-        r.facturas.forEach((f, k) => { if (k) ped.append(", "); ped.append(linkPdf(f.numero, pdfFac(f))); });
+        r.facturas.forEach((f, k) => { if (k) ped.append(", "); ped.append(linkPdf(f.numero, pdfFac(f))); if (f.manual) ped.append(el("span", "manual", " (vinculada)")); });
       } else if (r.facturado_segun_tango) {
         ped.append(el("span", "con", "Facturado"), " (según Tango)");
       } else {
@@ -376,7 +400,11 @@
   }
 
   async function detalle(r, cuerpo) {
-    if (!r.id) { cuerpo.replaceChildren(el("p", "nota", "Tango no informó el número interno de este remito: no se pueden leer sus artículos.")); return; }
+    if (!r.id) {
+      cuerpo.replaceChildren(el("p", "nota", "Tango no informó el número interno de este remito: no se pueden leer sus artículos."));
+      if (!r.anulado) cuerpo.append(bloqueVincular(r));
+      return;
+    }
     if (!renglones.has(r.id)) renglones.set(r.id, pedir(`/api/remitos/${r.id}/renglones`, true).then(x => x.datos));
     cuerpo.replaceChildren(el("p", "nota", "Leyendo los artículos…"));
     try {
@@ -398,8 +426,8 @@
         const f = r.posibles_facturas[0];
         cuerpo.append(el("p", "nota aviso-posible",
           `La factura ${f.numero} (${fecha(f.fecha)}) es del mismo cliente y por el mismo importe, pero se hizo sin elegir este remito: ` +
-          `para Tango este remito sigue sin facturar` + (f.sin_entregar ? " y esa factura, sin entregar" : "") + ". Es casi seguro la misma venta. " +
-          "De acá en adelante, conviene facturar desde el remito."));
+          `para Tango este remito sigue sin facturar` + (f.sin_entregar ? " y esa factura, sin entregar" : "") + ". Es casi seguro la misma venta: " +
+          "si es esa, confirmala abajo y deja de figurar como sin facturar. De acá en adelante, conviene facturar desde el remito."));
       } else if (r.facturado_segun_tango) {
         cuerpo.append(el("p", "nota", "Tango lo tiene como facturado, pero no se encontró con qué factura."));
       }
@@ -408,11 +436,122 @@
       if (r.codigo_cliente) { const cl = el("a", "boton chico", "Ver cliente"); cl.href = "/clientes?ver=" + encodeURIComponent(r.codigo_cliente); acc.append(cl); }
       cuerpo.append(acc);
       if (!d.partidas_leidas) cuerpo.append(el("p", "nota", "No se pudieron leer las partidas de este remito."));
+      if (!r.anulado) cuerpo.append(bloqueVincular(r));
       if (!r.anulado && !(r.facturas && r.facturas.length)) cuerpo.append(botonDiagFactura(r));
     } catch (e) {
       renglones.delete(r.id);
       cuerpo.replaceChildren(el("p", "mensaje-error", textoError(e)));
+      if (!r.anulado) cuerpo.append(bloqueVincular(r));        // vincular no depende de poder leer los articulos
     }
+  }
+
+  // ---------------------------------------------------------------- vincular a mano (solo en la Herramienta)
+  async function guardarVinculo(r, ruta, datos, aviso) {
+    await HT.escribir(ruta, { remito: r.numero, ...datos });
+    HT.avisar(aviso);
+    reabrir = r.numero;
+    await cargar(false);
+  }
+  const conError = f => async (...x) => { try { await f(...x); } catch (e) { HT.avisar(e.message, null, 6); } };
+
+  function bloqueVincular(r) {
+    const b = el("div", "vincular");
+    b.append(el("h4", "", "Vincular en la Herramienta"));
+    const fila = (...hijos) => { const f = el("div", "fila-v"); f.append(...hijos); b.append(f); return f; };
+    const boton = (texto, alTocar, primario) => { const x = el("button", "boton chico" + (primario ? " primario" : ""), texto); x.type = "button"; x.addEventListener("click", conError(alTocar)); return x; };
+    const hecho = x => x ? el("small", "", `por ${quienCorto(x.quien)}`) : "";
+    // Factura
+    const fm = (r.facturas || []).find(f => f.manual);
+    if (fm) {
+      fila(`Factura ${fm.numero} confirmada a mano`, hecho(fm),
+           boton("Quitar", () => guardarVinculo(r, "/api/vinculos/factura", { factura: null }, "Se quitó la factura vinculada")));
+    } else if (r.no_factura) {
+      fila(`No se factura: ${r.no_factura.motivo}` + (r.no_factura.nota ? ` (${r.no_factura.nota})` : ""), hecho(r.no_factura),
+           boton("Quitar marca", () => guardarVinculo(r, "/api/vinculos/no-factura", { motivo: "" }, "Vuelve a figurar como sin facturar")));
+    } else if (r.sin_facturar) {
+      const f = fila();
+      for (const p of r.posibles_facturas || []) {
+        f.append(boton(`Es la factura ${p.numero}`, () => guardarVinculo(r, "/api/vinculos/factura",
+          { factura: { numero: p.numero, t_comp: p.t_comp, n_comp: p.n_comp, fecha: p.fecha } }, `Factura ${p.numero} vinculada`), true));
+      }
+      f.append(boton((r.posibles_facturas || []).length ? "Es otra factura…" : "Vincular factura…", () => dialogoFactura(r)),
+               boton("No se factura…", () => dialogoNoFactura(r)));
+    }
+    // Pedido
+    const pm = r.pedidos.find(p => p.manual);
+    if (pm) fila(`Pedido ${corto(pm.numero)} vinculado a mano`, hecho(pm),
+                 boton("Quitar", () => guardarVinculo(r, "/api/vinculos/pedido", { pedido: null }, "Se quitó el pedido vinculado")));
+    else if (!r.pedidos.length) fila(boton("Vincular a un pedido…", () => dialogoPedido(r)));
+    if (b.children.length === 1) return document.createDocumentFragment();
+    b.append(el("small", "nota", "Queda en la Herramienta para todos los equipos. En Tango no cambia nada."));
+    return b;
+  }
+
+  function dialogoFactura(r) {
+    HT.ventana("Vincular factura", (d, cerrar) => {
+      d.append(el("p", "", `Remito ${r.numero_corto} · ${r.cliente || r.codigo_cliente}. Escribí el número de la factura con que se facturó (como figura en Tango, por ejemplo A 00003-00013006).`));
+      const f = el("form");
+      const i = HT.campo(f, "Número de factura", { maxLength: 40, autocomplete: "off" });
+      const { ok, error } = HT.botones(f, "Vincular", cerrar);
+      f.addEventListener("submit", async ev => {
+        ev.preventDefault(); ok.disabled = true; error("");
+        try { await guardarVinculo(r, "/api/vinculos/factura", { factura: { numero: i.value } }, "Factura vinculada"); cerrar(); }
+        catch (e) { error(e.message); ok.disabled = false; }
+      });
+      d.append(f); setTimeout(() => i.focus(), 50);
+    });
+  }
+
+  function dialogoNoFactura(r) {
+    HT.ventana("Este remito no se factura", (d, cerrar) => {
+      d.append(el("p", "", `Remito ${r.numero_corto} · ${r.cliente || r.codigo_cliente}. Sale de «Sin facturar» y pasa a «No se facturan». Se puede deshacer.`));
+      const f = el("form");
+      const l = el("label", "etiqueta", "Motivo"); const sel = el("select", "campo"); sel.id = "motivo-nf"; l.htmlFor = sel.id;
+      for (const m of motivos) { const o = el("option", "", m); o.value = m; sel.append(o); }
+      f.append(l, sel);
+      const nota = HT.campo(f, "Nota (opcional)", { maxLength: 200, placeholder: "Ej.: muestra para prueba de recubrimiento" });
+      const { ok, error } = HT.botones(f, "Guardar", cerrar);
+      f.addEventListener("submit", async ev => {
+        ev.preventDefault(); ok.disabled = true; error("");
+        try { await guardarVinculo(r, "/api/vinculos/no-factura", { motivo: sel.value, nota: nota.value }, "Marcado como que no se factura"); cerrar(); }
+        catch (e) { error(e.message); ok.disabled = false; }
+      });
+      d.append(f);
+    });
+  }
+
+  let pedidosCache = null;
+  function dialogoPedido(r) {
+    HT.ventana("Vincular a un pedido", (d, cerrar) => {
+      d.append(el("p", "", `Remito ${r.numero_corto} del ${fecha(r.fecha)} · ${r.cliente || r.codigo_cliente}. Elegí el pedido al que corresponde.`));
+      const q = el("input", "campo"); q.type = "search"; q.placeholder = "Número de pedido u orden de compra"; q.setAttribute("aria-label", "Buscar pedido");
+      const todosCli = el("label", "nota"); const chk = el("input"); chk.type = "checkbox"; todosCli.append(chk, " Ver pedidos de todos los clientes");
+      const ul = el("ul", "lista-ped"); ul.append(el("li", "nota", "Leyendo los pedidos…"));
+      const acc = el("div", "acciones"); const c = el("button", "boton", "Cancelar"); c.type = "button"; c.addEventListener("click", cerrar); acc.append(c);
+      d.append(q, todosCli, ul, acc);
+      const pintar = () => {
+        if (!pedidosCache) return;
+        const ts = tokens(q.value);
+        const lista = pedidosCache
+          .filter(p => chk.checked || !r.codigo_cliente || p.codigo_cliente === r.codigo_cliente)
+          .filter(p => ts.every(t => norm([corto(p.numero), p.numero, p.orden_compra_cliente, p.cliente].join(" ")).includes(t)))
+          .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "")).slice(0, 60);
+        ul.replaceChildren(...(lista.length ? lista.map(p => {
+          const li = el("li"); const b = el("button"); b.type = "button";
+          b.append(el("b", "", `Pedido ${corto(p.numero)}` + (p.orden_compra_cliente ? ` · OC ${p.orden_compra_cliente}` : "")),
+                   el("small", "", [fecha(p.fecha), chk.checked ? p.cliente : "", p.fecha_entrega ? "entrega " + fecha(p.fecha_entrega) : ""].filter(Boolean).join(" · ")));
+          b.addEventListener("click", conError(async () => {
+            await guardarVinculo(r, "/api/vinculos/pedido", { pedido: { id: p.id, numero: p.numero, orden_compra: p.orden_compra_cliente } }, `Pedido ${corto(p.numero)} vinculado`);
+            cerrar();
+          }));
+          li.append(b); return li;
+        }) : [el("li", "nota", chk.checked ? "No hay pedidos con eso." : "Este cliente no tiene pedidos con eso. Probá con «Ver pedidos de todos los clientes».")]));
+      };
+      q.addEventListener("input", pintar); chk.addEventListener("change", pintar);
+      (pedidosCache ? Promise.resolve() : pedir("/api/pedidos").then(x => { pedidosCache = x.datos; }))
+        .then(pintar, e => ul.replaceChildren(el("li", "mensaje-error", textoError(e))));
+      setTimeout(() => q.focus(), 50);
+    });
   }
 
   if (params.get("q")) $("q").value = params.get("q");

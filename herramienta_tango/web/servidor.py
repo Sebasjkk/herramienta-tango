@@ -16,6 +16,8 @@ de la empresa consulte Tango sin conocer su API:
     GET /ajustes/<id>.xlsx           planilla de Ajustes de stock de ese ajuste, para importar en Tango
     GET /api/categorias              grupo de cada articulo (Polvos, Alambres, Repuestos, Soldadura, Otros) y el Excel cargado
     POST /api/categorias/inventario  {"nombre", "archivo": base64 del Inventario Metco} -> grupos segun sus hojas
+    GET /api/vinculos                lo vinculado a mano en remitos (factura, pedido, "no se factura")
+    POST /api/vinculos/{factura,pedido,no-factura}  {"remito", "factura"|"pedido"|"motivo","nota"} (null/"" = quitar)
     POST /api/ajustes/inventario     {"nombre", "archivo": base64 del Inventario Metco} -> lo que difiere con Tango (Central)
     POST /api/ajustes/crear          {"nota", "renglones": [{codigo, partida, descripcion, unidad, tango, real, nueva}]}
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
@@ -159,6 +161,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
+             "/api/vinculos/factura", "/api/vinculos/pedido", "/api/vinculos/no-factura",
              "/api/categorias/inventario",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
@@ -180,7 +183,7 @@ def recuentos():
 def es_ruta_recuento(ruta: str) -> bool:
     """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "ajustes", "costos", "categorias"))
+               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -318,6 +321,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/mezclas": lambda qs, f: (s().mezclas.registro.todas(), time.time()),
         "/api/recuentos": lambda qs, f: (_lista_recuentos(), time.time()),
         "/api/ajustes": lambda qs, f: (_lista_ajustes(), time.time()),
+        "/api/vinculos": lambda qs, f: (_vinculos().todos(), time.time()),
         "/api/categorias": lambda qs, f: _categorias(s, f),
         "/api/costos": lambda qs, f: (_lista_costos(), time.time()),
         "/api/listas/importar/estado": lambda qs, f: (s().importador.estado(), time.time()),
@@ -355,6 +359,11 @@ def _categorias(s, forzar: bool) -> tuple[dict, float]:
     articulos, momento = s().articulos(forzar)
     reg = categorias.registro()
     return {"excel": reg.info(), **reg.grupos(articulos)}, momento
+
+
+def _vinculos():
+    from .. import vinculos
+    return vinculos.registro()
 
 
 def _lista_ajustes() -> dict:
@@ -850,6 +859,16 @@ def crear_manejador(contexto):
                         raise DatoInvalido("No se pudo leer el archivo.") from None
                     r = categorias.registro().cargar(contenido, texto("nombre"), quien)
                     log.info(f"Categorías: {quien} cargó el inventario «{texto('nombre')}» ({r['articulos']} artículos)")
+                elif ruta.startswith("/api/vinculos/"):
+                    reg = _vinculos()
+                    remito = texto("remito")
+                    if ruta == "/api/vinculos/factura":
+                        r = reg.factura(remito, datos.get("factura"), quien)
+                    elif ruta == "/api/vinculos/pedido":
+                        r = reg.pedido(remito, datos.get("pedido"), quien)
+                    else:
+                        r = reg.no_factura(remito, texto("motivo"), texto("nota"), quien)
+                    log.info(f"Remitos: {quien} cambió {ruta.rsplit('/', 1)[1]} del remito {remito}")
                 elif ruta == "/api/ajustes/inventario":
                     from .. import ajustes
                     try:

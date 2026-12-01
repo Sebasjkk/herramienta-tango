@@ -5,7 +5,7 @@ La lista sale de la consulta Live de comprobantes de venta (API). El vinculo con
 se lee de la base (que renglones de stock apuntan a que pedido), porque el pedido de Tango
 guarda solo su ultimo remito: con entregas parciales, los remitos anteriores quedarian como
 "sin pedido". Si la base no esta disponible, se usa ese ultimo remito y se avisa.
-Solo lectura.
+Solo lectura de Tango. Encima se aplica lo vinculado a mano en la Herramienta (vinculos.py).
 """
 
 from __future__ import annotations
@@ -82,7 +82,13 @@ def vista(servicio, forzar: bool = False) -> dict:
                        "anulado": bool(anulado),
                        "fecha_anulacion": anulado.get("fecha_anulacion") if anulado else None,
                        "usuario_anulacion": anulado.get("usuario_anulacion") if anulado else ""})
-    return {"remitos": salida, "origen": origen, "aviso": aviso}, momento
+    # Lo vinculado a mano en la Herramienta (factura confirmada, pedido, "no se factura")
+    from . import vinculos
+    hechos, error = vinculos.leer_todos()
+    salida = [vinculos.aplicar(x, hechos.get(_clave(x["numero"]))) for x in salida]
+    if error:
+        aviso = " ".join(filter(None, [aviso, error]))
+    return {"remitos": salida, "origen": origen, "aviso": aviso, "motivos_no_factura": list(vinculos.MOTIVOS)}, momento
 
 
 def renglones(id_remito: int) -> dict:
