@@ -67,6 +67,12 @@
   .chip-rev.pendiente { color: var(--ambar); border-color: var(--ambar); background: var(--ambar-suave); }
   .falta { margin: 10px 0 0; font-size: .9rem; color: var(--ambar); }
   .falta:empty { display: none; }
+  .alternativa { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--linea); }
+  .alternativa:empty { display: none; }
+  .alternativa h3 { margin: 0 0 4px; font-size: .92rem; }
+  .alternativa ul { margin: 0 0 10px; padding-left: 18px; font-size: .85rem; color: var(--plomo); }
+  .alternativa .tot b { color: var(--plomo); }
+  table.prod td .alt { font-size: .76rem; font-weight: 500; color: var(--plomo); }
   .botonera .completo { font-weight: 600; margin-right: 6px; }
 </style>
 </head>
@@ -229,7 +235,7 @@
       ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
       ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
       const costo = el("td", "der costo-art"); costo.dataset.orden = v.costo_stock == null ? "" : String(v.costo_stock).replace(".", ","); costo.append(el("b", "", usd4(v.costo_stock)), v.unidad_stock ? " / " + v.unidad_stock : "");
-      if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock * 0.45359237) + " / lb"));
+      if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock / 2.205) + " / lb"));
       const ant = el("td", "der", v.anterior == null ? "—" : usd4(v.anterior));
       if (v.anterior != null) ant.dataset.orden = String(v.anterior).replace(".", ",");
       if (v.anterior) { const p = (v.costo_stock / v.anterior - 1) * 100; ant.append(el("div", "nota " + (p > 0 ? "sube" : "baja"), (p > 0 ? "+" : "") + fmt.format(Math.round(p * 10) / 10) + " %")); }
@@ -279,7 +285,8 @@
         const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = mal; r.readAsDataURL(f); });
         const r = (await HT.escribir("/api/costos/importar", { archivo: b64, nombre: f.name })).datos;
         let txt = `Se importaron ${r.importados} cálculos.`;
-        if (r.repetidos) txt += ` ${r.repetidos} ya estaban.`;
+        if (r.actualizados) txt += ` ${r.actualizados} se actualizaron con la planilla.`;
+        if (r.repetidos) txt += ` ${r.repetidos} ya estaban y se modificaron en la app: no se tocaron.`;
         if (r.errores.length) txt += ` ${r.errores.length} con error.`;
         HT.avisar(txt, null, 8);
         if (r.errores.length) console.warn(r.errores);
@@ -411,7 +418,8 @@
     const b4 = el("section", "tarjeta bloque"); b4.append(el("h2", "", "Resultado"));
     const tot = el("div", "totales"); tot.id = "totales"; const av = el("ul", "avisos"); av.id = "avisos";
     const falta = el("p", "falta"); falta.id = "falta";
-    b4.append(tot, falta, av);
+    const alt = el("div", "alternativa"); alt.id = "alternativa";
+    b4.append(tot, falta, av, alt);
     ed.append(b4);
 
     // botones
@@ -477,6 +485,18 @@
     $("falta").textContent = c.pendientes && c.pendientes.length ? "Falta: " + c.pendientes.join(", ") : "";
     const av = $("avisos"); av.replaceChildren();
     for (const a of c.avisos) av.append(el("li", "", a));
+    // Como se veria sin el flete dos veces ni los derechos sobre los gastos
+    const alt = $("alternativa"); alt.replaceChildren();
+    if (c.sin_doble && c.total) {
+      const lista = el("ul");
+      lista.append(el("li", "", "El flete: la planilla lo cuenta dos veces; acá, una sola."),
+        el("li", "", "Los derechos: la planilla los cobra también sobre los gastos de despacho; acá, solo sobre el CIF, que es como cobra la aduana."));
+      const cajas = el("div", "totales");
+      const caja2 = (t, v) => { const d = el("div", "tot"); d.append(el("span", "", t), el("b", "", v)); cajas.append(d); };
+      caja2("Costo total", usd(c.sin_doble.total)); caja2("Coeficiente", coefTxt(c.sin_doble.coeficiente));
+      caja2("Diferencia", usd(c.sin_doble.diferencia) + " (" + fmt.format(Math.round(c.sin_doble.diferencia / c.total * 1000) / 10) + " %)");
+      alt.append(el("h3", "", "Cómo se vería sin esto"), lista, cajas);
+    }
     const filas = [...$("prod").children];
     // los renglones vacios no vienen en el calculo: se emparejan por orden entre los que tienen datos
     let k = 0;
@@ -488,6 +508,7 @@
       const celdas = tr.children;
       celdas[5].textContent = x ? fmtPrecio.format(x.fob) : "";
       celdas[6].textContent = x && x.costo_unitario != null ? usd4(x.costo_unitario) + (x.unidad_compra ? " / " + x.unidad_compra : "") : "";
+      if (x && x.costo_unitario_real != null) celdas[6].append(el("div", "alt", "sin esto: " + usd4(x.costo_unitario_real)));
       celdas[7].textContent = x && x.costo_stock != null && x.equivalencia !== 1 ? usd4(x.costo_stock) + (x.unidad_stock ? " / " + x.unidad_stock : "") : (x && x.costo_stock != null ? "igual" : "");
       celdas[8].textContent = x ? coefTxt(x.coeficiente) : "";
       tr.classList.toggle("revisar", !!(x && x.revisar));

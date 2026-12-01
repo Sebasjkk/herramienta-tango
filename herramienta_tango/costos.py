@@ -4,7 +4,12 @@ Costo de ingreso de cada carpeta de importacion: precio del proveedor + flete + 
 Reemplaza la planilla "Movimiento de inventarios". Por carpeta se cargan solo los
 totales de los papeles del despacho; los productos, cantidades y precios vienen de Tango.
 
-Calculo (todo en dolares):
+El costo que vale es EXACTAMENTE el de la planilla (columnas P a S):
+  costo unitario = precio / FOB x CIF / FOB x (1 + derechos % + tasa %) x (CIF + gastos)
+  (FOB y CIF los del despacho; lo comprado en lb pasa a kg multiplicando por 2,205)
+
+Al lado se muestra como se veria sin el flete dos veces ni los derechos sobre los gastos
+(lo que realmente se pago, repartido):
   FOB de cada renglon  = cantidad x precio del proveedor
   CIF                  = FOB + flete y seguro, repartido segun el FOB de cada renglon
   Derechos y tasa      = CIF del renglon x (derechos % de su posicion + tasa de estadistica %)
@@ -37,6 +42,7 @@ from . import config
 from .precios import PedidoInvalido
 
 LIBRA_KG = 0.45359237
+LIBRA_PLANILLA = 2.205         # la planilla pasa de costo por lb a costo por kg multiplicando por esto
 TASA_ESTADISTICA = 3.0
 MAX_RENGLONES = 300
 MAX_GASTOS = 30
@@ -133,7 +139,12 @@ def limpiar(d: dict) -> dict:
         if not codigo and not descripcion and not cantidad and not precio:
             continue
         eq = _num(r.get("equivalencia"), f"Renglón {i}, equivalencia", vacio=1.0) or 1.0
-        renglones.append({"codigo": codigo, "descripcion": descripcion, "unidad": _txt(r.get("unidad"), 10),
+        x = {}
+        # Por cuanto multiplico la planilla para pasar a unidad de stock (2,2025 o 2,205 segun la fila)
+        factor = _num(r.get("factor_stock"), f"Renglón {i}, factor")
+        if factor:
+            x["factor_stock"] = factor
+        renglones.append({**x, "codigo": codigo, "descripcion": descripcion, "unidad": _txt(r.get("unidad"), 10),
                           "cantidad": cantidad, "equivalencia": eq, "precio": precio,
                           "derechos": _num(r.get("derechos"), f"Renglón {i}, derechos %"),
                           "posicion": _txt(r.get("posicion"), 30)})
@@ -202,23 +213,39 @@ def calcular(d: dict) -> dict:
     cif_total = fob_base + flete
     tasa = d.get("tasa_estadistica")
     tasa = TASA_ESTADISTICA if tasa is None else tasa
-    salida, total, derechos_total = [], 0.0, 0.0
+    salida, total, total_real, derechos_total = [], 0.0, 0.0, 0.0
     for r in renglones:
         fob = r["cantidad"] * r["precio"]
         parte = fob / fob_total if fob_total > EPS else 0.0
-        cif = cif_total * parte
         pct = r["derechos"]
-        derechos = cif * ((pct or 0.0) + tasa) / 100
-        gastos = gastos_usd * parte
-        costo = cif + derechos + gastos
-        unit = costo / r["cantidad"] if r["cantidad"] > EPS else None
+        factor = 1 + ((pct or 0.0) + tasa) / 100
         eq = r["equivalencia"] or 1.0
+        en_lb = abs(eq - LIBRA_KG) < 0.001
+        con_cant = r["cantidad"] > EPS
+        # Como la planilla (columnas P, Q, R y S): precio / FOB x CIF / FOB x (1 + derechos + tasa) x (CIF + gastos)
+        unit = (r["precio"] / fob_base * cif_total / fob_base * factor * (cif_total + gastos_usd)
+                if con_cant and fob_base > EPS else None)
+        # Sin el flete dos veces ni derechos sobre los gastos: CIF + derechos sobre el CIF + gastos, repartidos
+        cif = cif_total * parte
+        derechos = cif * (factor - 1)
+        gastos = gastos_usd * parte
+        costo_real = cif + derechos + gastos
+        unit_real = costo_real / r["cantidad"] if con_cant else None
+        # lo comprado en lb pasa a kg: la planilla multiplica por 2,205 (en las filas viejas, 2,2025)
+        f_stock = r.get("factor_stock")
+        a_stock = ((lambda u: u * f_stock) if f_stock else (lambda u: u * LIBRA_PLANILLA) if en_lb
+                   else (lambda u: u / eq))
+        costo = unit * r["cantidad"] if unit is not None else 0.0
         compra, stock = unidades(eq, r["unidad"])
-        coef = unit / r["precio"] if unit is not None and r["precio"] > EPS else None
+        # coeficiente sobre el costo por unidad de stock, como la columna U de la planilla
+        coef = a_stock(unit) * eq / r["precio"] if unit is not None and r["precio"] > EPS else None
         x = {**r, "fob": round(fob, 2), "cif": round(cif, 2), "derechos_usd": round(derechos, 2),
              "gastos_usd": round(gastos, 2), "costo_total": round(costo, 2),
              "costo_unitario": round(unit, 4) if unit is not None else None,
-             "costo_stock": round(unit / eq, 4) if unit is not None else None,
+             "costo_stock": round(a_stock(unit), 4) if unit is not None else None,
+             "costo_total_real": round(costo_real, 2),
+             "costo_unitario_real": round(unit_real, 4) if unit_real is not None else None,
+             "costo_stock_real": round(a_stock(unit_real), 4) if unit_real is not None else None,
              "unidad_compra": compra, "unidad_stock": stock,
              "coeficiente": round(coef, 4) if coef is not None else None, "revisar": ""}
         if pct is None and r["cantidad"] > EPS:
@@ -227,6 +254,7 @@ def calcular(d: dict) -> dict:
             x["revisar"] = f"Coeficiente {coef:.2f}: revisar cantidad, unidad o precio"
         salida.append(x)
         total += costo
+        total_real += costo_real
         derechos_total += derechos
     faltan = sum(1 for x in salida if x["revisar"] == "Falta el % de derechos")
     # Coeficiente muy distinto al del resto de la carpeta (como Metco 12C en la planilla: 3,10 contra 1,4)
@@ -253,6 +281,10 @@ def calcular(d: dict) -> dict:
         "derechos": round(derechos_total, 2), "gastos": round(gastos_usd, 2), "gastos_pesos": round(en_pesos, 2),
         "total": round(total, 2),
         "coeficiente": round(total / fob_total, 4) if fob_total > EPS else None,
+        # Como se veria sin el flete dos veces ni los derechos sobre los gastos (lo que se pago)
+        "sin_doble": {"total": round(total_real, 2),
+                      "coeficiente": round(total_real / fob_total, 4) if fob_total > EPS else None,
+                      "diferencia": round(total_real - total, 2)},
         "avisos": avisos,
         "revisar": sum(1 for x in salida if x["revisar"]),
     }
@@ -283,9 +315,8 @@ class Costos:
                 r["fob_despacho"], cambio = None, True
                 m = _NOTA_FOB.search(r["nota"])
                 if m:
-                    fob, suma = (float(x.replace(",", "")) for x in m.groups())
-                    if suma > EPS and abs(fob / suma - 1) <= DIFERENCIA_FOB:
-                        r["fob_despacho"], r["nota"] = fob, _NOTA_FOB.sub("", r["nota"])
+                    r["fob_despacho"] = float(m.group(1).replace(",", ""))
+                    r["nota"] = _NOTA_FOB.sub("", r["nota"])
         if cambio:
             self._guardar(datos)
         return datos
@@ -345,19 +376,31 @@ class Costos:
         return {"borrado": r.get("referencia") or r.get("carpeta_corto") or str(id_calculo)}
 
     def importar(self, borradores: list[dict], quien: str) -> dict:
-        """Guarda los calculos leidos de la planilla que todavia no esten (misma referencia)."""
+        """Guarda los calculos leidos de la planilla. Los que ya estaban (misma referencia) se
+        actualizan con lo que dice la planilla, salvo que alguien los haya modificado en la app."""
         with self._lock:
-            ya = {(x.get("origen"), x.get("referencia")) for x in self._leer()}
-        nuevos, repetidos, errores = [], 0, []
+            ya = {x.get("referencia"): x for x in self._leer() if x.get("origen") == "excel"}
+        nuevos, actualizados, repetidos, errores = [], 0, 0, []
         for b in borradores:
-            if ("excel", b["referencia"]) in ya:
-                repetidos += 1
-                continue
+            previo = ya.get(b["referencia"])
             try:
-                nuevos.append(self.guardar(b, PLANILLA, origen="excel")["id"])
+                if previo is None:
+                    nuevos.append(self.guardar(b, PLANILLA, origen="excel")["id"])
+                elif previo.get("modificado"):
+                    repetidos += 1
+                else:
+                    with self._lock:
+                        datos = self._leer()
+                        r = next((x for x in datos if x["id"] == previo["id"]), None)
+                        if r is not None:
+                            antes = {k: r.get(k) for k in ("carpeta", "carpeta_corto")}
+                            r.update(limpiar(b))
+                            r.update({k: v for k, v in antes.items() if v and not r.get(k)})
+                            self._guardar(datos)
+                    actualizados += 1
             except PedidoInvalido as e:
                 errores.append(f"{b['referencia']}: {e}")
-        return {"importados": len(nuevos), "repetidos": repetidos, "errores": errores}
+        return {"importados": len(nuevos), "actualizados": actualizados, "repetidos": repetidos, "errores": errores}
 
     # -------------------------------------------------------------- para valorizar y para Gustavo
     def costos_por_articulo(self) -> dict[str, list[dict]]:
@@ -447,6 +490,38 @@ def _en_libras(f: list, tango: dict | None, cantidad: float) -> bool:
     return bool(re.search(r"\d\s*lbs?\b", _txt(f[12]), re.I))
 
 
+FACTORES_PLANILLA = (1.0, 2.2025, LIBRA_PLANILLA)
+
+
+def _igualar_planilla(b: dict, costos_planilla: list) -> None:
+    """Que cada renglon de exactamente lo que dice la columna S de la planilla: se toma el factor
+    con que paso a unidad de stock (2,2025 o 2,205; a veces ninguno, a veces uno de mas) y, si
+    aun asi no da (la formula apunta a otra carpeta), se deja anotado."""
+    try:
+        c = calcular(limpiar(b))
+    except PedidoInvalido:
+        return
+    distintos = []
+    for item, x, s in zip(b["renglones"], c["renglones"], costos_planilla):
+        if not isinstance(s, (int, float)) or s <= 0 or not x["costo_unitario"]:
+            continue
+        r = s / x["costo_unitario"]
+        f = next((f for f in FACTORES_PLANILLA if abs(r / f - 1) < 0.0005), None)
+        if f is None:
+            if abs(s - x["costo_stock"]) > 0.01:
+                distintos.append(f"{x['codigo'] or x['descripcion'][:25]} daba {s:,.2f}")
+            continue
+        eq = item["equivalencia"] or 1.0
+        en_lb = abs(eq - LIBRA_KG) < 0.001
+        if f == 1.0 and not en_lb:
+            continue                       # por unidad de compra: a stock se pasa con la equivalencia de Tango
+        normal = LIBRA_PLANILLA if en_lb else 1 / eq
+        if abs(f / normal - 1) > 1e-9:
+            item["factor_stock"] = f
+    if distintos:
+        b["nota"] += " En la planilla " + "; ".join(distintos) + " (con otros totales)."
+
+
 def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_tango: list[str]) -> list[dict]:
     """Lee la hoja de altas de la planilla «Movimiento de inventarios»: un bloque por
     ingreso (encabezado «Item | Cant. | SAP», renglones y, en el ultimo, FOB, CIF, Danzas, ANA,
@@ -480,7 +555,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
         saps = {codigo_sin_ceros(f[11]) for f in renglones if _txt(f[11])}
         if c and eq_tango and not saps & set(eq_tango):
             c, eq_tango = None, {}         # el numero coincide pero los productos no: no es esa carpeta
-        items = []
+        items, usados = [], []
         for f in renglones:
             if isinstance(f[10], (int, float)):            # 4000
                 cantidad, unidad = float(f[10]), ""
@@ -510,6 +585,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
                           "equivalencia": eq, "precio": float(f[13]),
                           "derechos": float(f[19]) if isinstance(f[19], (int, float)) else None,
                           "posicion": _txt(f[5], 30)})
+            usados.append(f)
         fob, cif = tot[21], tot[22] if isinstance(tot[22], (int, float)) else tot[21]
         cot = tot[28] if isinstance(tot[28], (int, float)) and tot[28] > 0 else None
         gastos = []
@@ -519,12 +595,9 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
         fecha = renglones[0][3] if isinstance(renglones[0][3], (int, float)) else renglones[0][2]
         fecha_iso = (datetime(1899, 12, 30) + timedelta(days=float(fecha))).date().isoformat() if isinstance(fecha, (int, float)) else ""
         suma = sum(i["cantidad"] * i["precio"] for i in items)
-        nota, fob_despacho = NOTA_IMPORTADO, None
-        if abs(suma - fob) > 0.5:
-            if suma > EPS and abs(fob / suma - 1) <= DIFERENCIA_FOB:
-                fob_despacho = round(float(fob), 2)    # cargos de la factura o descuentos: se reparten
-            else:                                       # seguro falta un producto: que lo revisen
-                nota += f" Ahí el FOB decía {fob:,.2f} y los productos suman {suma:,.2f}."
+        # el FOB del despacho, como lo usa la planilla (si es muy distinto, el calculo avisa)
+        fob_despacho = round(float(fob), 2) if abs(suma - fob) > 0.5 else None
+        nota = NOTA_IMPORTADO
         salida.append({
             "carpeta": (c or {}).get("id", ""), "carpeta_corto": (c or {}).get("corto", ""),
             "referencia": f"Folio {folio}" + (f" · {orden}" if orden else ""),
@@ -535,6 +608,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
             "flete_seguro": round(max(0.0, cif - fob), 2), "tasa_estadistica": TASA_ESTADISTICA,
             "gastos": gastos, "renglones": items, "nota": nota, "completo": True,
         })
+        _igualar_planilla(salida[-1], [f[18] for f in usados])
     if not salida:
         raise PedidoInvalido("No encontré ingresos en la planilla (bloques con Item, Cant., SAP y el FOB al final).")
     return salida
@@ -546,7 +620,7 @@ def excel_vigentes(vigentes: list[dict]) -> bytes:
     n, t = "numero", "texto"
     filas = []
     for v in vigentes:
-        por_lb = v["costo_stock"] * LIBRA_KG if v["unidad_stock"] == "kg" and v["unidad_compra"] == "lb" else None
+        por_lb = v["costo_stock"] / LIBRA_PLANILLA if v["unidad_stock"] == "kg" and v["unidad_compra"] == "lb" else None
         filas.append([v["codigo"], v["descripcion"], v["costo_stock"], v["unidad_stock"], por_lb,
                       v["coeficiente"], v["derechos"], v["carpeta_corto"], v["referencia"], v["fecha"], v["proveedor"],
                       v["anterior"]])
@@ -565,13 +639,18 @@ def excel_calculo(r: dict) -> bytes:
                ["Cotización", r.get("cotizacion")], ["FOB de los productos USD", c["fob"]],
                ["FOB del despacho USD", c["fob_despacho"]], ["Flete y seguro USD", c["flete_seguro"]],
                ["CIF USD", c["cif"]], ["Derechos y tasa USD", c["derechos"]], ["Otros gastos USD", c["gastos"]],
-               ["Costo total USD", c["total"]], ["Coeficiente", c["coeficiente"]]]
+               ["Costo total USD", c["total"]], ["Coeficiente", c["coeficiente"]],
+               ["Sin flete doble ni derechos sobre gastos: costo total USD", c["sin_doble"]["total"]],
+               ["Sin flete doble ni derechos sobre gastos: coeficiente", c["sin_doble"]["coeficiente"]],
+               ["Sin flete doble ni derechos sobre gastos: diferencia USD", c["sin_doble"]["diferencia"]]]
     for g in r["gastos"]:
         resumen.append([f"  {g['concepto']} ({g['moneda']})", g["importe"]])
     cols = [("SAP", t), ("Descripción", t), ("Cantidad", n), ("Unidad", t), ("Precio USD", n), ("FOB USD", n),
-            ("Derechos %", n), ("CIF USD", n), ("Derechos y tasa USD", n), ("Gastos USD", n), ("Costo total USD", n),
-            ("Costo unitario USD", n), ("Costo por unidad de stock USD", n), ("Unidad de stock", t), ("Coeficiente", n), ("Revisar", t)]
+            ("Derechos %", n), ("Costo total USD", n), ("Costo unitario USD", n), ("Costo por unidad de stock USD", n),
+            ("Unidad de stock", t), ("Coeficiente", n),
+            ("Sin flete doble ni derechos s/gastos: costo unitario USD", n),
+            ("Sin flete doble ni derechos s/gastos: por unidad de stock USD", n), ("Revisar", t)]
     filas = [[x["codigo"], x["descripcion"], x["cantidad"], x["unidad_compra"], x["precio"], x["fob"], x["derechos"],
-              x["cif"], x["derechos_usd"], x["gastos_usd"], x["costo_total"], x["costo_unitario"], x["costo_stock"],
-              x["unidad_stock"], x["coeficiente"], x["revisar"]] for x in c["renglones"]]
+              x["costo_total"], x["costo_unitario"], x["costo_stock"], x["unidad_stock"], x["coeficiente"],
+              x["costo_unitario_real"], x["costo_stock_real"], x["revisar"]] for x in c["renglones"]]
     return xlsx.escribir_libro([("Resumen", [("Concepto", t), ("Valor", n)], resumen), ("Productos", cols, filas)])
