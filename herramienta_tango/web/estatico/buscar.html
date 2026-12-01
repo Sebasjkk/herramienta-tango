@@ -115,15 +115,37 @@
   .escaneo { margin: 6px 2px 0; }
 
   /* Sugerencias por codigo mientras se escribe (10, 100, 1000...) */
-  .sug-cod { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; list-style: none; margin: 0; padding: 4px;
-    background: var(--papel); border: 1px solid var(--linea); border-radius: 12px; box-shadow: var(--sombra); max-height: 360px; overflow-y: auto; }
-  .sug-cod button { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: baseline; text-align: left;
-    font: inherit; font-size: .92rem; color: inherit; background: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
-  .sug-cod button:hover, .sug-cod button.activa { background: var(--seleccion); }
-  .sug-cod .c { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--patina); }
-  .sug-cod .d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sug-cod .s { font-size: .8rem; color: var(--plomo); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .sug-cod .s.neg { color: var(--oxido); }
+  .sug-cod { position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 30; overflow: hidden;
+    background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); box-shadow: var(--sombra-alta);
+    transform-origin: top center; animation: sug-entra var(--medio) var(--curva); }
+  @keyframes sug-entra { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+  .sug-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 14px 6px;
+    font-size: .74rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tenue); }
+  .sug-cab b { color: var(--patina); letter-spacing: 0; text-transform: none; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .sug-cab span:last-child { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .sug-lista { list-style: none; margin: 0; padding: 0 6px 6px; max-height: min(380px, 55vh); overflow-y: auto; overscroll-behavior: contain; }
+  .sug-lista button { position: relative; width: 100%; display: grid; grid-template-columns: minmax(64px, auto) 1fr auto; gap: 12px; align-items: center;
+    text-align: left; font: inherit; font-size: .92rem; color: inherit; background: none; border: 0; border-radius: var(--radio-chico);
+    padding: 9px 10px; cursor: pointer; transition: background var(--rapido); }
+  .sug-lista button.activa { background: var(--seleccion); }
+  .sug-lista button.activa::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--patina); }
+  .sug-lista .c { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--plomo); letter-spacing: .01em; }
+  .sug-lista .c mark { background: none; color: var(--patina); font-weight: 700; }
+  .sug-lista .d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grafito); }
+  .sug-lista .exacto { margin-left: 6px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--patina); background: var(--patina-suave); border-radius: 999px; padding: 2px 7px; vertical-align: 1px; }
+  .sug-lista .s { font-size: .76rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+    border-radius: 999px; padding: 3px 9px; color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, transparent); }
+  .sug-lista .s.nada { color: var(--plomo); background: var(--zinc-oscuro); }
+  .sug-lista .s.neg { color: var(--oxido); background: var(--oxido-suave); }
+  .sug-lista .s:empty { display: none; }
+  .sug-pie { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--linea-suave); background: var(--papel-2);
+    font-size: .74rem; color: var(--tenue); }
+  .sug-pie kbd { font: 500 .7rem var(--fuente); color: var(--plomo); background: var(--papel); border: 1px solid var(--linea);
+    border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; margin-right: 4px; }
+  @media (hover: none) { .sug-pie { display: none; } }
+  @media (max-width: 599px) { .sug-lista button { grid-template-columns: auto 1fr; } .sug-lista .s { grid-column: 2; justify-self: start; } }
+  @media (prefers-reduced-motion: reduce) { .sug-cod { animation: none; } }
 </style>
 </head>
 <body>
@@ -145,7 +167,11 @@
             <input id="q" type="search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                    placeholder="Filtrar por código, descripción, partida o código de barras" enterkeyhint="search" autofocus>
             <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
-            <ul class="sug-cod" id="sug-cod" role="listbox" aria-label="Artículos con ese código" hidden></ul>
+            <div class="sug-cod" id="sug-cod" hidden>
+              <div class="sug-cab" id="sug-cab"></div>
+              <ul class="sug-lista" id="sug-lista" role="listbox" aria-label="Artículos con ese código"></ul>
+              <div class="sug-pie" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>moverse</span><span><kbd>Enter</kbd>abrir</span><span><kbd>Esc</kbd>cerrar</span></div>
+            </div>
           </div>
           <button type="button" class="boton escanear" id="escanear" title="Sacale una foto a la etiqueta: lee el código del artículo o de la partida">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A1.5 1.5 0 0 1 4.5 4H7M17 4h2.5A1.5 1.5 0 0 1 21 5.5V8M21 16v2.5a1.5 1.5 0 0 1-1.5 1.5H17M7 20H4.5A1.5 1.5 0 0 1 3 18.5V16"/><path d="M7 8v8M10 8v8M13.5 8v8M17 8v8"/></svg>
@@ -1073,10 +1099,12 @@
   // escribiendo "1000" aparecen el 1, el 10, el 100, el 1000, el 10001... para tocar directo.
   const MAX_SUG = 10;
   const sug = $("sug-cod");
+  const sugLista = $("sug-lista");
   let sugActiva = -1;
+  // Devuelve { q, total, lista }: q es lo escrito sin ceros adelante
   function sugerenciasCodigo(texto) {
     const t = norm(texto);
-    if (!t || /\s/.test(t)) return [];
+    if (!t || /\s/.test(t)) return { q: "", total: 0, lista: [] };
     const q = sinCeros(t) || t;
     const out = [];
     for (const a of arts.values()) {
@@ -1085,8 +1113,18 @@
       if (c.startsWith(q) || (c && q.startsWith(c))) out.push(a);
     }
     // primero el exacto, despues lo que esta "en el camino" (10, 100) y luego los que siguen, por largo y numero
-    return out.sort((x, y) => (x._cod !== q) - (y._cod !== q) || x._cod.length - y._cod.length
-                             || x.cod.localeCompare(y.cod, "es", { numeric: true })).slice(0, MAX_SUG);
+    out.sort((x, y) => (x._cod !== q) - (y._cod !== q) || x._cod.length - y._cod.length
+                      || x.cod.localeCompare(y.cod, "es", { numeric: true }));
+    return { q, total: out.length, lista: out.slice(0, MAX_SUG) };
+  }
+  // El codigo con la parte que coincide con lo escrito resaltada
+  function codigoResaltado(cod, q) {
+    const s = cod.trim();
+    const ceros = s.length - s.replace(/^0+/, "").length;
+    const n = Math.min(s.length, ceros + Math.min(q.length, s.length - ceros));
+    const span = el("span", "c");
+    span.append(el("mark", "", s.slice(0, n)), s.slice(n));
+    return span;
   }
   function cerrarSug() { sug.hidden = true; sugActiva = -1; $("q").removeAttribute("aria-activedescendant"); }
   function elegirSug(cod) {
@@ -1098,30 +1136,40 @@
     render();
   }
   function marcarSug(i) {
-    const items = sug.querySelectorAll("button");
+    const items = sugLista.querySelectorAll("button");
     sugActiva = items.length ? (i + items.length) % items.length : -1;
-    items.forEach((b, j) => b.classList.toggle("activa", j === sugActiva));
+    items.forEach((b, j) => { b.classList.toggle("activa", j === sugActiva); b.setAttribute("aria-selected", String(j === sugActiva)); });
     if (sugActiva >= 0) { items[sugActiva].scrollIntoView({ block: "nearest" }); $("q").setAttribute("aria-activedescendant", items[sugActiva].id); }
   }
   function dibujarSug() {
-    const lista = document.activeElement === $("q") ? sugerenciasCodigo($("q").value) : [];
+    const { q, total, lista } = document.activeElement === $("q") ? sugerenciasCodigo($("q").value) : { lista: [] };
     sugActiva = -1;
     if (!lista.length) { cerrarSug(); return; }
-    sug.replaceChildren(...lista.map((a, i) => {
+    const cab = $("sug-cab");
+    cab.replaceChildren(el("span", "", "Códigos "), el("span", "", total > lista.length ? `${fmt.format(total)} en total` : ""));
+    cab.firstChild.append(el("b", "", q), "…");
+    sugLista.replaceChildren(...lista.map((a, i) => {
       const li = el("li");
       const b = el("button"); b.type = "button"; b.id = "sug-" + i; b.setAttribute("role", "option"); b.tabIndex = -1;
       const st = stockDe(a.cod);
-      const stock = (st.lotes.length || st.porDeposito)
-        ? el("span", "s" + (st.total < -EPS ? " neg" : ""), Math.abs(st.total) <= EPS ? "Sin stock" : num(st.total) + " " + unidad(a.um))
-        : el("span", "s", "");
-      b.append(el("span", "c", a.cod), el("span", "d", a.desc || "(sin descripción)"), stock);
+      const conStock = st.lotes.length || st.porDeposito;
+      const stock = !conStock ? el("span", "s", "")
+        : Math.abs(st.total) <= EPS ? el("span", "s nada", "Sin stock")
+        : el("span", "s" + (st.total < -EPS ? " neg" : ""), num(st.total) + " " + unidad(a.um));
+      const d = el("span", "d", a.desc || "(sin descripción)");
+      const c = codigoResaltado(a.cod, q);
+      if (a._cod === q) c.append(el("span", "exacto", "exacto"));
+      b.append(c, d, stock);
+      b.title = `${a.cod.trim()} · ${a.desc || ""}`;
       // pointerdown para que no se pierda el foco del buscador antes del click
       b.addEventListener("pointerdown", e => e.preventDefault());
+      b.addEventListener("pointermove", () => { if (sugActiva !== i) marcarSug(i); });
       b.addEventListener("click", () => elegirSug(a.cod));
       li.append(b);
       return li;
     }));
     sug.hidden = false;
+    marcarSug(0);       // el primero queda listo para abrir con Enter
   }
   $("q").addEventListener("input", dibujarSug);
   $("q").addEventListener("focus", dibujarSug);
