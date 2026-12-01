@@ -44,6 +44,9 @@
   table.prod input:focus { outline: none; border-color: var(--patina); }
   table.prod input.num { text-align: right; }
   table.prod tr.revisar td:first-child { box-shadow: inset 3px 0 0 var(--ambar-fuerte); }
+  table.prod tr.resaltado td { background: var(--seleccion); animation: resaltar 1.6s var(--curva); }
+  table.prod tr.resaltado td:first-child { box-shadow: inset 3px 0 0 var(--patina); }
+  @keyframes resaltar { from { background: var(--patina-suave); } }
   table.prod td.costo { font-weight: 700; }
   table.prod .rev { color: var(--ambar); font-size: .76rem; }
   .totales { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
@@ -135,7 +138,7 @@
   async function mostrar() {
     const p = new URLSearchParams(location.search);
     try {
-      if (p.get("ver")) return await abrir(Number(p.get("ver")));
+      if (p.get("ver")) { await abrir(Number(p.get("ver"))); return marcarArticulo(p.get("art")); }
       if (p.get("carpeta")) return await nuevo(p.get("carpeta"));
       if (p.has("nuevo")) return await nuevo("");
       pestana = pestanaDe(p);
@@ -193,7 +196,7 @@
     const th = el("thead"); th.append(h); const tb = el("tbody");
     for (const c of filas) {
       const tr = el("tr");
-      const td = el("td"); const a = el("a", "", c.carpeta_corto ? "Carpeta " + c.carpeta_corto : (c.referencia || "Sin carpeta"));
+      const td = el("td"); td.dataset.orden = c.carpeta_corto || c.referencia || ""; const a = el("a", "", c.carpeta_corto ? "Carpeta " + c.carpeta_corto : (c.referencia || "Sin carpeta"));
       a.href = "/costos?ver=" + c.id; a.addEventListener("click", e => { e.preventDefault(); ir({ ver: c.id }); });
       td.append(a);
       if (!c.completo) { const p = el("span", "chip-rev pendiente", "Faltan gastos"); p.title = "Falta: " + c.pendientes.join(", "); td.append(p); }
@@ -216,14 +219,19 @@
     const th = el("thead"); th.append(h); const tb = el("tbody");
     for (const v of filas) {
       const tr = el("tr");
-      const td = el("td"); const a = el("a", "", v.descripcion || v.codigo); a.href = "/buscar?art=" + encodeURIComponent(v.codigo);
+      // Abre el calculo de la carpeta de donde sale el costo, con el articulo marcado, para poder editarlo
+      const td = el("td"); const a = el("a", "", v.descripcion || v.codigo);
+      a.href = "/costos?ver=" + v.id + "&art=" + encodeURIComponent(v.codigo);
+      a.title = "Abrir el cálculo de la carpeta de donde sale este costo";
+      a.addEventListener("click", e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); ir({ ver: v.id, art: v.codigo }); });
       td.append(a, el("div", "nota", v.codigo));
-      const ing = el("td"); const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
+      const ing = el("td"); ing.dataset.orden = v.fecha || ""; const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
       ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
       ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
-      const costo = el("td", "der costo-art"); costo.append(el("b", "", usd4(v.costo_stock)), v.unidad_stock ? " / " + v.unidad_stock : "");
+      const costo = el("td", "der costo-art"); costo.dataset.orden = v.costo_stock == null ? "" : String(v.costo_stock).replace(".", ","); costo.append(el("b", "", usd4(v.costo_stock)), v.unidad_stock ? " / " + v.unidad_stock : "");
       if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock * 0.45359237) + " / lb"));
       const ant = el("td", "der", v.anterior == null ? "—" : usd4(v.anterior));
+      if (v.anterior != null) ant.dataset.orden = String(v.anterior).replace(".", ",");
       if (v.anterior) { const p = (v.costo_stock / v.anterior - 1) * 100; ant.append(el("div", "nota " + (p > 0 ? "sube" : "baja"), (p > 0 ? "+" : "") + fmt.format(Math.round(p * 10) / 10) + " %")); }
       tr.append(td, costo, ant, ing);
       tb.append(tr);
@@ -316,6 +324,16 @@
     renderEditor();
   }
 
+  // Al venir desde la pestana Costos: lleva al renglon del articulo y lo resalta
+  function marcarArticulo(codigo) {
+    if (!codigo) return;
+    const i = calc.renglones.findIndex(r => sinCeros(String(r.codigo || "").trim()) === sinCeros(codigo.trim()));
+    const tr = i >= 0 && $("prod").children[i];
+    if (!tr) return;
+    tr.classList.add("resaltado");
+    tr.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+
   const campoNum = (valor, alCambiar, attrs) => {
     const i = el("input", "campo"); i.inputMode = "decimal"; i.autocomplete = "off";
     i.value = valor == null ? "" : String(valor).replace(".", ",");
@@ -378,7 +396,7 @@
 
     // productos
     const b3 = el("section", "tarjeta bloque"); b3.append(el("h2", "", "Productos"));
-    const env = el("div", "envoltura"); const t = el("table", "prod");
+    const env = el("div", "envoltura"); const t = el("table", "prod sin-orden");
     const h = el("tr");
     for (const [x, c] of [["Código", ""], ["Descripción", ""], ["Cantidad", "der"], ["Precio USD", "der"], ["Derechos %", "der"], ["FOB", "der"], ["Costo unit.", "der"], ["Por u. stock", "der"], ["Coef.", "der"], ["", ""]]) h.append(el("th", c, x));
     const thead = el("thead"); thead.append(h); const tb = el("tbody"); tb.id = "prod";

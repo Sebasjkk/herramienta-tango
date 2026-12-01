@@ -646,6 +646,108 @@ window.HT = (() => {
     } catch {}
   }
 
+  // ---------------------------------------------------------------- ordenar tablas
+  // En todas las pantallas: tocar el titulo de una columna ordena la tabla por esa columna;
+  // otro toque invierte el orden. Numeros y fechas arrancan de mayor a menor, textos de la A a la Z.
+  // Cada celda puede traer data-orden con el valor por el que se ordena (ej. una fecha ISO);
+  // si no, se usa su texto principal (sin las notas de abajo). No se ordenan las tablas con
+  // campos para editar ni las marcadas con la clase "sin-orden". El orden elegido se mantiene
+  // cuando la pantalla vuelve a dibujar la misma tabla (al filtrar, al actualizar).
+  const ordenTablas = new Map();      // firma de la tabla -> { col, asc }
+  const firmaTabla = t => location.pathname + "|" + [...t.tHead.rows[0].cells].map(c => c.textContent.trim()).join("|");
+  const esOrdenable = t => t.tHead && t.tHead.rows.length && t.tBodies.length && !t.classList.contains("sin-orden")
+                           && !t.tBodies[0].querySelector("input, select, textarea");
+  function textoCelda(td) {
+    if (!td) return "";
+    if (td.dataset.orden != null) return td.dataset.orden;
+    let s = "";
+    for (const n of td.childNodes) if (!(n.nodeType === 1 && /^(DIV|SMALL|P|UL)$/.test(n.tagName))) s += n.textContent;
+    return (s.trim() || td.textContent).trim();
+  }
+  const RE_FECHA = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/;
+  const RE_ISO = /^(\d{4})-(\d{2})-(\d{2})/;
+  const RE_NUM = /^(?:USD|US\$|\$|€)?\s*([−-]?\s*[\d.]*\d(?:,\d+)?)\s*(?:%|[^\d\s.,].*)?$/i;
+  function claveCelda(s, tipo) {
+    if (!s || s === "—" || s === "-") return null;
+    if (tipo === "fecha") {
+      let m = RE_ISO.exec(s); if (m) return +(m[1] + m[2] + m[3]);
+      m = RE_FECHA.exec(s); return m ? +(m[3] + m[2].padStart(2, "0") + m[1].padStart(2, "0")) : null;
+    }
+    if (tipo === "numero") {
+      const m = RE_NUM.exec(s); if (!m) return null;
+      const n = Number(m[1].replace(/\s/g, "").replace("−", "-").replace(/\./g, "").replace(",", "."));
+      return isNaN(n) ? null : n;
+    }
+    return s;
+  }
+  function tipoColumna(textos) {
+    const llenos = textos.filter(s => s && s !== "—" && s !== "-");
+    if (!llenos.length) return "texto";
+    if (llenos.every(s => RE_FECHA.test(s) || RE_ISO.test(s))) return "fecha";
+    if (llenos.every(s => RE_NUM.test(s))) return "numero";
+    return "texto";
+  }
+  function ordenarTabla(t, col, asc) {
+    const tb = t.tBodies[0];
+    const filas = [...tb.rows];
+    const textos = filas.map(f => textoCelda(f.cells[col]));
+    const tipo = tipoColumna(textos);
+    const claves = textos.map(s => claveCelda(s, tipo));
+    const idx = filas.map((_, i) => i);
+    const sig = asc ? 1 : -1;
+    idx.sort((a, b) => {
+      const x = claves[a], y = claves[b];
+      if (x == null || y == null) return (x == null) - (y == null) || a - b;     // vacios siempre al final
+      const c = tipo === "texto" ? x.localeCompare(y, "es", { numeric: true, sensitivity: "base" }) : x - y;
+      return c * sig || a - b;
+    });
+    tb.append(...idx.map(i => filas[i]));
+    vigia.takeRecords();      // mover las filas no es una tabla nueva: que el vigia no lo vuelva a ordenar
+    [...t.tHead.rows[0].cells].forEach((th, i) => {
+      if (i === col) th.setAttribute("aria-sort", asc ? "ascending" : "descending"); else th.removeAttribute("aria-sort");
+    });
+    return tipo;
+  }
+  function prepararTabla(t) {
+    if (!esOrdenable(t)) return;
+    for (const th of t.tHead.rows[0].cells) {
+      if (!th.textContent.trim() || th.classList.contains("ordenable")) continue;
+      th.classList.add("ordenable"); th.tabIndex = 0;
+      th.title = th.title || "Ordenar por esta columna";
+    }
+    const o = ordenTablas.get(firmaTabla(t));
+    if (o && t.tBodies[0].rows.length > 1) ordenarTabla(t, o.col, o.asc);
+  }
+  function alTocarTitulo(e) {
+    const th = e.target.closest && e.target.closest("th.ordenable");
+    if (!th || e.target.closest("a, button, input, select")) return;
+    const t = th.closest("table");
+    if (!t || !esOrdenable(t) || th.parentElement !== t.tHead.rows[0]) return;
+    const col = th.cellIndex;
+    const firma = firmaTabla(t);
+    const previo = ordenTablas.get(firma);
+    let asc;
+    if (previo && previo.col === col) asc = !previo.asc;
+    else asc = tipoColumna([...t.tBodies[0].rows].map(f => textoCelda(f.cells[col]))) === "texto";
+    ordenarTabla(t, col, asc);
+    ordenTablas.set(firma, { col, asc });
+  }
+  document.addEventListener("click", alTocarTitulo);
+  document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("th.ordenable")) { e.preventDefault(); alTocarTitulo(e); } });
+  // Las pantallas dibujan sus tablas en cualquier momento: se preparan apenas aparecen
+  let pendientes = null;
+  const vigia = new MutationObserver(cambios => {
+    for (const c of cambios) for (const n of c.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      const tablas = n.tagName === "TABLE" ? [n] : n.tagName === "TR" || n.tagName === "TBODY" || n.tagName === "THEAD" ? [n.closest("table")] : n.querySelectorAll("table");
+      for (const t of tablas) if (t) (pendientes || (pendientes = new Set())).add(t);
+    }
+    if (!pendientes) return;
+    const lote = pendientes; pendientes = null;
+    for (const t of lote) if (t.isConnected) prepararTabla(t);
+  });
+  vigia.observe(document.documentElement, { childList: true, subtree: true });
+
   // ---------------------------------------------------------------- recientes
   // Lo ultimo que se abrio en este equipo (articulos, clientes, pedidos, remitos, cotizaciones),
   // para volver de un toque desde el inicio. x = { tipo, clave, titulo, sub, href }
