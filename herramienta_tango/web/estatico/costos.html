@@ -60,8 +60,10 @@
     padding: 9px 12px; cursor: pointer; color: inherit; }
   .elegir-carpeta button:hover { background: var(--patina-suave); }
   .elegir-carpeta small { color: var(--plomo); }
-  .formula { font-size: .86rem; color: var(--plomo); }
-  .formula li { margin: 3px 0; }
+  .chip-rev.pendiente { color: var(--oxido); border-color: var(--oxido-borde); background: var(--oxido-suave); }
+  .falta { margin: 10px 0 0; font-size: .9rem; color: var(--oxido); }
+  .falta:empty { display: none; }
+  .botonera .completo { font-weight: 600; margin-right: 6px; }
 </style>
 </head>
 <body>
@@ -76,7 +78,6 @@
         </div>
       </header>
       <div id="vista"></div>
-      <p class="pie">Los costos se guardan en la Herramienta del servidor de Tango: todos ven los mismos. Tango no se modifica.</p>
     </div>
   </div>
 </div>
@@ -149,9 +150,6 @@
   // ------------------------------------------------------------------ lista
   function renderLista() {
     const frag = document.createDocumentFragment();
-    frag.append(el("p", "explica", "El costo de ingreso de cada carpeta: precio del proveedor + flete y seguro + derechos y tasa de estadística + gastos del despacho. " +
-      "Los productos y precios vienen de Tango; por carpeta solo se cargan los totales de los papeles del despacho. " +
-      "El último costo de cada artículo es el que usa la planilla de inventario, y la Valorización usa el de la carpeta de cada partida."));
     const acc = el("div", "acciones-cab");
     const bNuevo = el("button", "boton primario", "Nuevo cálculo"); bNuevo.type = "button";
     bNuevo.addEventListener("click", elegirCarpeta);
@@ -195,7 +193,8 @@
       const td = el("td"); const a = el("a", "", c.carpeta_corto ? "Carpeta " + c.carpeta_corto : (c.referencia || "Sin carpeta"));
       a.href = "/costos?ver=" + c.id; a.addEventListener("click", e => { e.preventDefault(); ir({ ver: c.id }); });
       td.append(a);
-      if (c.revisar) td.append(el("span", "chip-rev", c.revisar === 1 ? "1 para revisar" : `${c.revisar} para revisar`));
+      if (!c.completo) { const p = el("span", "chip-rev pendiente", "Faltan gastos"); p.title = "Falta: " + c.pendientes.join(", "); td.append(p); }
+      else if (c.revisar) td.append(el("span", "chip-rev", c.revisar === 1 ? "1 para revisar" : `${c.revisar} para revisar`));
       td.append(el("div", "nota", [c.referencia, `${c.productos} productos`, c.origen === "excel" ? "de la planilla" : ""].filter(Boolean).join(" · ")));
       tr.append(td, el("td", "", c.proveedor || ""), el("td", "", fecha(c.fecha)), el("td", "der", usd(c.fob)), el("td", "der", usd(c.total)), el("td", "der", coefTxt(c.coeficiente)));
       tb.append(tr);
@@ -235,7 +234,6 @@
     try { carpetas = (await cargarImportaciones()).carpetas; } catch (e) { HT.avisar(textoError(e)); return; }
     const hechas = new Set(lista.calculos.map(c => c.carpeta_corto));
     HT.ventana("¿De qué carpeta?", (d, cerrar) => {
-      d.append(el("p", "nota", "Las carpetas de Tango, de la más nueva a la más vieja. Se traen sus productos, cantidades y precios."));
       const q = el("input", "campo"); q.type = "search"; q.placeholder = "Número o proveedor"; q.style.width = "100%";
       const cont = el("div", "elegir-carpeta");
       const pintar = () => {
@@ -336,11 +334,11 @@
       : calc.modificado ? `Guardado · modificado ${fecha(calc.modificado)}${quien(calc.modificado_por)}`
       : calc.origen === "excel" ? `Importado de la planilla de movimiento de inventarios · ${fecha(calc.creado)}`
       : `Guardado · ${fecha(calc.creado)}${quien(calc.creado_por)}`;
+    if (calc.id && calc.completo === false) $("estado").textContent += " · faltan gastos";
     const ed = el("div", "editor");
 
     // cabecera
     const b1 = el("section", "tarjeta bloque"); b1.append(el("h2", "", "Ingreso"));
-    if (calc.carpeta) b1.append(el("p", "nota", `Carpeta ${calc.carpeta_corto} de Tango · ${calc.proveedor || ""}`));
     const g1 = el("div", "grilla");
     g1.append(conEtiqueta("Referencia (despacho, PO…)", campoTxt(calc.referencia, v => calc.referencia = v, { maxLength: 60 })),
       conEtiqueta("Fecha de ingreso", campoTxt(calc.fecha, v => calc.fecha = v, { type: "date" })),
@@ -350,12 +348,11 @@
     ed.append(b1);
 
     // gastos
-    const b2 = el("section", "tarjeta bloque"); b2.append(el("h2", "", "Gastos del despacho"),
-      el("p", "nota", "Los totales de la carpeta, de los papeles del despacho y las facturas. Sin IVA ni percepciones (se recuperan). Los de pesos se pasan con la cotización."));
+    const b2 = el("section", "tarjeta bloque"); b2.append(el("h2", "", "Gastos del despacho"));
     const g2 = el("div", "grilla");
     g2.append(conEtiqueta("Flete y seguro (USD)", campoNum(calc.flete_seguro, v => calc.flete_seguro = v, { placeholder: "CIF − FOB" })),
       conEtiqueta("Tasa de estadística (%)", campoNum(calc.tasa_estadistica, v => calc.tasa_estadistica = v)));
-    b2.append(g2, el("p", "nota", "El flete y el seguro forman el CIF: sobre el CIF se calculan los derechos y la tasa. Los demás gastos se reparten según el valor FOB de cada producto."));
+    b2.append(g2);
     const gastos = el("div", "gastos");
     const pintarGastos = () => {
       gastos.replaceChildren();
@@ -376,8 +373,7 @@
     ed.append(b2);
 
     // productos
-    const b3 = el("section", "tarjeta bloque"); b3.append(el("h2", "", "Productos"),
-      el("p", "nota", "Cantidad y precio en la unidad de compra (la de la factura). El costo por unidad de stock es el de Tango (por ejemplo, comprado en lb y stock en kg). El % de derechos se recuerda por artículo."));
+    const b3 = el("section", "tarjeta bloque"); b3.append(el("h2", "", "Productos"));
     const env = el("div", "envoltura"); const t = el("table", "prod");
     const h = el("tr");
     for (const [x, c] of [["Código", ""], ["Descripción", ""], ["Cantidad", "der"], ["Precio USD", "der"], ["Derechos %", "der"], ["FOB", "der"], ["Costo unit.", "der"], ["Por u. stock", "der"], ["Coef.", "der"], ["", ""]]) h.append(el("th", c, x));
@@ -391,20 +387,17 @@
     // resultado
     const b4 = el("section", "tarjeta bloque"); b4.append(el("h2", "", "Resultado"));
     const tot = el("div", "totales"); tot.id = "totales"; const av = el("ul", "avisos"); av.id = "avisos";
-    b4.append(tot, av);
-    const det = el("details"); det.append(el("summary", "", "Cómo se calcula"));
-    const ul = el("ul", "formula");
-    for (const x of ["FOB de cada producto = cantidad × precio del proveedor.",
-      "CIF = FOB + flete y seguro, repartido según el FOB de cada producto.",
-      "Derechos y tasa = CIF × (derechos % de su posición + tasa de estadística %).",
-      "Demás gastos (Danzas, ANA, despacho…) repartidos según el FOB de cada producto; los de pesos, divididos por la cotización.",
-      "Costo unitario = (CIF + derechos y tasa + gastos) ÷ cantidad. Coeficiente = costo unitario ÷ precio del proveedor.",
-      "La planilla anterior daba un 3 a 5 % más: contaba el flete dos veces y aplicaba los derechos también sobre los gastos."]) ul.append(el("li", "", x));
-    det.append(ul); b4.append(det);
+    const falta = el("p", "falta"); falta.id = "falta";
+    b4.append(tot, falta, av);
     ed.append(b4);
 
     // botones
     const bot = el("div", "botonera");
+    const chk = el("label", "chip completo");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = !!calc.completo; cb.id = "completo";
+    cb.addEventListener("change", () => { calc.completo = cb.checked; recalcular(); });
+    chk.append(cb, el("span", "", "Completo"));
+    bot.append(chk);
     const gu = el("button", "boton primario", calc.id ? "Guardar cambios" : "Guardar"); gu.type = "button"; gu.id = "guardar";
     gu.addEventListener("click", guardar);
     const vol = el("button", "boton", "Volver"); vol.type = "button"; vol.addEventListener("click", () => ir({}));
@@ -456,6 +449,7 @@
     caja("FOB", usd(c.fob)); caja("Flete y seguro", usd(c.flete_seguro)); caja("CIF", usd(c.cif));
     caja("Derechos y tasa", usd(c.derechos)); caja("Otros gastos", usd(c.gastos)); caja("Costo total", usd(c.total), true);
     caja("Coeficiente", coefTxt(c.coeficiente), true);
+    $("falta").textContent = c.pendientes && c.pendientes.length ? "Falta: " + c.pendientes.join(", ") : "";
     const av = $("avisos"); av.replaceChildren();
     for (const a of c.avisos) av.append(el("li", "", a));
     const filas = [...$("prod").children];

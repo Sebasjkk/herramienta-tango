@@ -149,12 +149,19 @@ def limpiar(d: dict) -> dict:
         "proveedor": _txt(d.get("proveedor")),
         "fecha": _fecha(d.get("fecha")),
         "cotizacion": _num(d.get("cotizacion"), "Cotización"),
-        "flete_seguro": _num(d.get("flete_seguro"), "Flete y seguro", vacio=0.0),
+        "flete_seguro": _num(d.get("flete_seguro"), "Flete y seguro"),     # None = todavia no llego
         "tasa_estadistica": _num(d.get("tasa_estadistica"), "Tasa de estadística", vacio=TASA_ESTADISTICA),
         "gastos": gastos,
         "renglones": renglones,
         "nota": _txt(d.get("nota"), 300),
+        # Los gastos llegan de a poco: hasta que se marca completo, el calculo no se usa como costo
+        "completo": bool(d.get("completo")),
     }
+
+
+def completo(r: dict) -> bool:
+    """Los guardados antes de que existiera la marca ya estaban completos."""
+    return r.get("completo", True) is not False
 
 
 # ------------------------------------------------------------------ calculo
@@ -174,8 +181,6 @@ def calcular(d: dict) -> dict:
                 gastos_usd += imp / cot
         else:
             gastos_usd += imp
-    if en_pesos and cot <= EPS:
-        avisos.append("Hay gastos en pesos y falta la cotización: no se sumaron.")
     if fob_total <= EPS:
         avisos.append("El FOB da cero: falta cantidad o precio.")
     flete = d.get("flete_seguro") or 0.0
@@ -208,8 +213,6 @@ def calcular(d: dict) -> dict:
         total += costo
         derechos_total += derechos
     faltan = sum(1 for x in salida if x["revisar"] == "Falta el % de derechos")
-    if faltan:
-        avisos.append(f"{faltan} producto(s) sin % de derechos: se calcularon solo con la tasa de estadística.")
     # Coeficiente muy distinto al del resto de la carpeta (como Metco 12C en la planilla: 3,10 contra 1,4)
     coefs = sorted(x["coeficiente"] for x in salida if x["coeficiente"])
     if len(coefs) >= 3:
@@ -217,8 +220,18 @@ def calcular(d: dict) -> dict:
         for x in salida:
             if x["coeficiente"] and not x["revisar"] and abs(x["coeficiente"] / mediana - 1) > 0.35:
                 x["revisar"] = f"Coeficiente {x['coeficiente']:.2f}, muy distinto al resto ({mediana:.2f})"
+    # Lo que todavia no se cargo (los gastos llegan de a poco)
+    pendientes = []
+    if d.get("flete_seguro") is None:
+        pendientes.append("Flete y seguro")
+    pendientes += [g["concepto"] for g in d["gastos"] if g["importe"] is None]
+    if cot <= EPS and any(g["moneda"] == "$" for g in d["gastos"]):
+        pendientes.append("Cotización")
+    if faltan:
+        pendientes.append(f"% de derechos ({faltan})")
     return {
         "renglones": salida,
+        "pendientes": pendientes,
         "fob": round(fob_total, 2), "flete_seguro": round(flete, 2), "cif": round(fob_total + flete, 2),
         "derechos": round(derechos_total, 2), "gastos": round(gastos_usd, 2), "gastos_pesos": round(en_pesos, 2),
         "total": round(total, 2),
@@ -264,7 +277,7 @@ class Costos:
         return {k: r.get(k) for k in ("id", "carpeta", "carpeta_corto", "referencia", "proveedor", "fecha", "origen",
                                        "creado", "creado_por", "modificado", "modificado_por")} | {
             "productos": len(r["renglones"]), "fob": c["fob"], "total": c["total"], "coeficiente": c["coeficiente"],
-            "revisar": c["revisar"], "avisos": len(c["avisos"])}
+            "revisar": c["revisar"], "avisos": len(c["avisos"]), "completo": completo(r), "pendientes": c["pendientes"]}
 
     def todos(self) -> list[dict]:
         with self._lock:
@@ -328,6 +341,8 @@ class Costos:
             datos = self._leer()
         por: dict[str, list[dict]] = {}
         for r in datos:
+            if not completo(r):
+                continue                   # faltan gastos: sigue valiendo el costo del ingreso anterior
             for x in calcular(r)["renglones"]:
                 if not x["codigo"] or x["costo_stock"] is None or x["cantidad"] <= EPS:
                     continue
@@ -489,7 +504,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
             "fecha": fecha_iso, "cotizacion": cot,
             # el flete y seguro sale del CIF de la planilla, sobre el FOB real de los productos
             "flete_seguro": round(max(0.0, cif - fob), 2), "tasa_estadistica": TASA_ESTADISTICA,
-            "gastos": gastos, "renglones": items, "nota": nota,
+            "gastos": gastos, "renglones": items, "nota": nota, "completo": True,
         })
     if not salida:
         raise PedidoInvalido("No encontré ingresos en la planilla (bloques con Item, Cant., SAP y el FOB al final).")

@@ -11,7 +11,7 @@ from herramienta_tango.precios import PedidoInvalido
 
 def _carpeta_949(**extra):
     """Carpeta 949 (folio 770 de la planilla), dos productos."""
-    d = {"carpeta": "0000100000949", "carpeta_corto": "949", "referencia": "Folio 770", "fecha": "2025-02-06",
+    d = {"carpeta": "0000100000949", "carpeta_corto": "949", "referencia": "Folio 770", "fecha": "2025-02-06", "completo": True,
          "cotizacion": 1054.5, "flete_seguro": 301.2, "tasa_estadistica": 3,
          "gastos": [{"concepto": "Danzas", "importe": 515.8, "moneda": "USD"},
                     {"concepto": "ANA", "importe": 10, "moneda": "USD"},
@@ -52,7 +52,8 @@ class TestCalculo(unittest.TestCase):
         d = _carpeta_949(cotizacion=None)
         d["renglones"][0]["derechos"] = None
         c = costos.calcular(costos.limpiar(d))
-        self.assertTrue(any("cotización" in a for a in c["avisos"]))
+        self.assertIn("Cotización", c["pendientes"])
+        self.assertIn("% de derechos (1)", c["pendientes"])
         self.assertEqual(c["renglones"][0]["revisar"], "Falta el % de derechos")
         # un producto con un coeficiente muy distinto al resto (como Metco 12C: 3,10 contra 1,4)
         d = _carpeta_949()
@@ -99,6 +100,28 @@ class TestRegistro(unittest.TestCase):
         # Excel para Gustavo y del calculo
         self.assertTrue(costos.excel_vigentes(self.reg.vigentes()).startswith(b"PK"))
         self.assertTrue(costos.excel_calculo(self.reg.uno(a["id"])).startswith(b"PK"))
+
+    def test_parcial_hasta_que_esta_completo(self):
+        """Los gastos llegan de a poco: se guarda lo que hay y no se usa como costo hasta marcarlo completo."""
+        viejo = self.reg.guardar(_carpeta_949(completo=True, fecha="2024-01-01"), "x")
+        d = _carpeta_949(fecha="2025-02-06", flete_seguro=None, cotizacion=None, completo=False,
+                         gastos=[{"concepto": "Danzas", "importe": 515.8, "moneda": "USD"},
+                                 {"concepto": "ANA", "importe": None, "moneda": "USD"},
+                                 {"concepto": "Despacho y gastos", "importe": None, "moneda": "$"}])
+        nuevo = self.reg.guardar(d, "x")
+        self.assertFalse(nuevo["completo"])
+        self.assertEqual(nuevo["calculo"]["pendientes"], ["Flete y seguro", "ANA", "Despacho y gastos", "Cotización"])
+        self.assertEqual([g["concepto"] for g in nuevo["gastos"]], ["Danzas", "ANA", "Despacho y gastos"])  # los vacios quedan
+        res = {x["id"]: x for x in self.reg.todos()}
+        self.assertEqual((res[nuevo["id"]]["completo"], len(res[nuevo["id"]]["pendientes"])), (False, 4))
+        # mientras falta, vale el costo del ingreso anterior
+        self.assertEqual({v["id"] for v in self.reg.vigentes()}, {viejo["id"]})
+        d = self.reg.uno(nuevo["id"])
+        d.update(flete_seguro=301.2, cotizacion=1054.5, completo=True)
+        d["gastos"][1]["importe"], d["gastos"][2]["importe"] = 10, 649_687.2
+        r = self.reg.guardar(d, "x")
+        self.assertEqual(r["calculo"]["pendientes"], [])
+        self.assertEqual({v["id"] for v in self.reg.vigentes()}, {nuevo["id"]})
 
     def test_valorizacion_usa_el_costo_cargado(self):
         # carpeta 949 llego en dos despachos: se promedia ponderando por cantidad
