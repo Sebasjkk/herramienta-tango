@@ -13,11 +13,17 @@ carpetas 862 y 979):
   Todo en dolares: un gasto en pesos (MON_CTE verdadero) se divide por su cotizacion.
 
 Para cada renglon (articulo + partida) con saldo en Central se usa, en este orden:
-  1. "carpeta":  el costo de la carpeta de su despacho (lo de arriba).
+  0. "cargado":  el costo de ingreso calculado en la Herramienta para la carpeta de la partida
+                 (pantalla Costo de carpeta: precio + flete + derechos + gastos del despacho).
+  1. "carpeta":  el costo de la carpeta de su despacho en Tango (lo de arriba; casi nunca tiene
+                 los gastos, porque no se cargan en Tango).
   2. "tango":    el costo que ya tiene grabado la partida en Tango (COSTO_EX), si es mayor a cero
                  (por ejemplo, un ajuste valorizado AJV).
   3. "ultima":   el precio de la ultima importacion del mismo articulo (sin gastos).
   4. "sin":      sin costo. Se muestra aparte; no suma.
+
+Ademas, "costo_ultimo" de cada renglon es el del ultimo ingreso cargado del articulo (como
+valoriza hoy la planilla de inventario de Gustavo); el resumen trae ese total aparte.
 
 Fuera del total: saldos negativos, el articulo INSUMOS y los articulos que no llevan partidas
 (se listan con un valor estimado, aparte).
@@ -36,6 +42,7 @@ VERIFICAR_VALOR = 10000.0     # valor del renglon en USD desde el que conviene v
 EPS = 0.000001
 
 ORIGENES = {
+    "cargado": "Costo de ingreso calculado (con gastos)",
     "carpeta": "Carpeta de importación de la partida",
     "tango": "Costo grabado en Tango",
     "ultima": "Última importación del artículo",
@@ -65,8 +72,11 @@ def _dep(v) -> str:
     return _txt(v).lstrip("0") or _txt(v)
 
 
-def calcular(datos: dict) -> dict:
-    """De las filas leidas de la base al detalle valorizado y los resumenes."""
+def calcular(datos: dict, cargados: tuple[dict, dict] | None = None) -> dict:
+    """De las filas leidas de la base al detalle valorizado y los resumenes.
+    cargados: (costo por (carpeta, codigo sin ceros), ultimo costo por codigo sin ceros), de costos.py."""
+    from .costos import codigo_sin_ceros
+    por_carpeta, ultimo_cargado = cargados or ({}, {})
     descripciones = {_txt(a.get("COD_ARTICU")): _txt(a.get("DESCRIPCIO")) for a in _lista(datos, "articulos")}
     partidas = {}
     for p in _lista(datos, "partidas"):
@@ -134,12 +144,17 @@ def calcular(datos: dict) -> dict:
         idc = p.get("carpeta") or ""
         costo_tango = _num(s.get("COSTO_EX"))
         referencia = ""
-        if idc and (idc, cod) in costo_pre:
+        k_cargado = (idc, codigo_sin_ceros(cod))
+        if idc and k_cargado in por_carpeta:
+            costo, origen, referencia = por_carpeta[k_cargado], "cargado", numero_corto(idc)
+        elif idc and (idc, cod) in costo_pre:
             unidades = despachado.get((npart, cod), 0)
             gasto = des.get((npart, cod), 0) / unidades if unidades > EPS else 0.0
             costo, origen, referencia = costo_pre[(idc, cod)] + gasto, "carpeta", numero_corto(idc)
         elif costo_tango > EPS:
             costo, origen = costo_tango, "tango"
+        elif codigo_sin_ceros(cod) in ultimo_cargado:
+            costo, origen, referencia = ultimo_cargado[codigo_sin_ceros(cod)], "ultima", "costo cargado"
         elif cod in ultima:
             costo, origen, referencia = ultima[cod]["costo"], "ultima", ultima[cod]["carpeta"]
         else:
@@ -154,6 +169,9 @@ def calcular(datos: dict) -> dict:
             "origen": origen, "referencia": referencia,
             "costo_tango": round(costo_tango, 4) if costo_tango > EPS else None,
         }
+        u = ultimo_cargado.get(codigo_sin_ceros(cod))
+        fila["costo_ultimo"] = round(u, 4) if u is not None else fila["costo"]
+        fila["valor_ultimo"] = round(cant * fila["costo_ultimo"], 2) if fila["costo_ultimo"] is not None else None
         if cant < 0:
             negativos.append(fila)
             continue
@@ -198,6 +216,7 @@ def resumir(filas: list, negativos: list, sin_partidas: list) -> dict:
     verificar = [f for f in filas if f.get("verificar")]
     return {
         "total": round(sum(f["valor"] or 0 for f in filas), 2),
+        "total_ultimo_costo": round(sum(f.get("valor_ultimo") or 0 for f in filas), 2),
         "renglones": len(filas),
         "articulos": len({f["codigo"] for f in filas}),
         "por_origen": por_origen,
@@ -215,6 +234,7 @@ def excel(r: dict, fecha: str) -> bytes:
     res = r["resumen"]
     n, t = "numero", "texto"
     resumen = [["Total valorizado (USD)", res["total"]],
+               ["Total al último costo de ingreso (USD)", res.get("total_ultimo_costo")],
                ["Renglones con saldo", res["renglones"]],
                ["Artículos", res["articulos"]],
                ["Fecha del cálculo", fecha], ["", None], ["Por origen del costo", None]]
@@ -229,8 +249,9 @@ def excel(r: dict, fecha: str) -> bytes:
                  res["sin_partidas"]["valor_estimado"]],
                 ["", None],
                 ["Criterio", None],
-                ["Depósito 1 (CENTRAL), sin INSUMOS, en dólares. Costo = factura de importación + gastos de despacho cargados en Tango.", None],
-                ["No incluye derechos ni gastos que no estén cargados en Tango.", None]]
+                ["Depósito 1 (CENTRAL), sin INSUMOS, en dólares. Costo = el de ingreso calculado en la Herramienta "
+                 "(precio + flete + derechos + gastos); si la carpeta no lo tiene, factura de importación + gastos cargados en Tango.", None],
+                ["Las partidas sin costo de ingreso calculado no incluyen derechos ni gastos que no estén cargados en Tango.", None]]
     cols = [("Código", t), ("Descripción", t), ("Partida", t), ("Despacho", t), ("Carpeta", t), ("Fecha partida", t),
             ("Cantidad", n), ("Costo unitario USD", n), ("Valor USD", n), ("Origen del costo", t), ("Carpeta de referencia", t)]
 

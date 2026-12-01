@@ -108,12 +108,13 @@
         <summary>Cómo se calcula</summary>
         <ul>
           <li>Se toma el stock de cada partida en el depósito 1 (CENTRAL). No se cuenta el artículo INSUMOS.</li>
+          <li>Si la carpeta de la partida tiene su costo de ingreso calculado en <a href="/costos">Costo de carpeta</a>, se usa ese: precio + flete + derechos + gastos del despacho. Si la carpeta llegó en dos despachos, se promedia por cantidad.</li>
           <li>El costo de una partida que entró por despacho es el de su carpeta de importación: el precio de la factura del proveedor más los gastos de despacho que estén cargados en Tango, repartidos como los reparte Tango. Es el mismo número que da la Simulación de Generación de costos.</li>
           <li>Si la partida no tiene carpeta pero en Tango ya tiene un costo grabado (por ejemplo, un ajuste valorizado), se usa ese.</li>
           <li>Si no, se usa el precio de la última importación del mismo artículo, sin gastos.</li>
           <li>Si tampoco hay eso, queda «sin costo» y no suma. Los saldos negativos y los artículos que no llevan partidas también van aparte.</li>
           <li>Todo en dólares: lo cargado en pesos se pasa con la cotización de ese gasto.</li>
-          <li><strong>No incluye</strong> derechos de importación ni gastos que no estén cargados en Tango, así que el costo real puesto en el depósito es algo mayor.</li>
+          <li>Las partidas sin costo de ingreso calculado <strong>no incluyen</strong> derechos de importación ni gastos que no estén cargados en Tango, así que su costo real puesto en el depósito es algo mayor.</li>
           <li>«Para verificar»: renglones con costo unitario de USD <span id="v-costo">2.000</span> o más, o que valen USD <span id="v-valor">10.000</span> o más. Conviene ver que existan antes de dar el número por bueno, sobre todo las partidas de 2016 a 2018.</li>
         </ul>
       </details>
@@ -142,7 +143,7 @@
   const params = new URLSearchParams(location.search);
   let datos = null, filtro = params.get("f") || "todo", mostrar = PAGINA;
 
-  const ORIGEN_CORTO = { carpeta: "Carpeta de la partida", tango: "Costo grabado en Tango", ultima: "Última importación", sin: "Sin costo" };
+  const ORIGEN_CORTO = { cargado: "Costo de ingreso (con gastos)", carpeta: "Carpeta en Tango (sin gastos)", tango: "Costo grabado en Tango", ultima: "Última importación", sin: "Sin costo" };
   const FILTROS = [
     { id: "todo", titulo: "Todo", lista: () => datos.filas, ayuda: "Todos los renglones con saldo en Central, del más caro al más barato." },
     { id: "verificar", titulo: "Para verificar", lista: () => datos.filas.filter(f => f.verificar), ayuda: "Lo que más pesa en el total: conviene ver que exista físicamente." },
@@ -194,8 +195,12 @@
     const acc = el("div", "acciones");
     const xls = el("a", "boton", "Descargar Excel"); xls.href = "/valorizacion.xlsx"; xls.setAttribute("download", "");
     acc.append(xls);
-    t.append(el("div", "rotulo", "Stock en Central, al costo"), v,
-      el("div", "detalle", `${fmt.format(r.renglones)} renglones · ${fmt.format(r.articulos)} artículos · sin derechos de importación`), acc);
+    const conGastos = (r.por_origen.cargado || {}).renglones || 0;
+    t.append(el("div", "rotulo", "Stock en Central, al costo de la carpeta de cada partida"), v,
+      el("div", "detalle", `${fmt.format(r.renglones)} renglones · ${fmt.format(r.articulos)} artículos · ` +
+        (conGastos ? `${fmt.format(conGastos)} con costo de ingreso completo (con derechos y gastos)` : "sin derechos de importación")), acc);
+    if (r.total_ultimo_costo != null)
+      t.append(el("div", "detalle", `Al último costo de ingreso de cada artículo (como la planilla de inventario): ${usd(r.total_ultimo_costo)}`));
     arriba.append(t);
 
     const cifras = el("section", "cifras");

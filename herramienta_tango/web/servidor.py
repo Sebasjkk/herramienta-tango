@@ -12,6 +12,12 @@ de la empresa consulte Tango sin conocer su API:
     GET /recuentos/<id>.xlsx         Excel del recuento (diferencias y todo lo contado)
     GET /recuentos/<id>/ajuste.xlsx  planilla de Ajustes de stock para importar en Tango (solo diferencias)
     POST /api/recuentos/{crear,contar,estado,borrar,plantilla,referencia}
+    GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
+    GET /api/costos/<id>             un calculo con el costo de cada producto
+    GET /costos/<id>.xlsx            ese calculo en Excel
+    GET /costos/vigentes.xlsx        costo de ingreso vigente de cada articulo (lo que usa el inventario de Gustavo)
+    POST /api/costos/{vista-previa,guardar,borrar,importar}
+    (recuentos y costos se guardan en la Herramienta del servidor de Tango; las otras PCs le reenvian el pedido)
     GET /api/articulos
     GET /api/depositos
     GET /api/clientes
@@ -146,8 +152,10 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
-             "/api/recuentos/plantilla", "/api/recuentos/referencia"}
-RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia"}
+             "/api/recuentos/plantilla", "/api/recuentos/referencia",
+             "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
+RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
+                 "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa"}
 
 _recuentos = None
 _recuentos_lock = threading.Lock()
@@ -163,7 +171,9 @@ def recuentos():
 
 
 def es_ruta_recuento(ruta: str) -> bool:
-    return ruta == "/api/recuentos" or ruta.startswith("/api/recuentos/") or ruta.startswith("/recuentos/")
+    """Lo que se guarda en la Herramienta del servidor de Tango: recuentos y costos de ingreso."""
+    return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
+               for x in ("recuentos", "costos"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -300,6 +310,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precios/cambios": lambda qs, f: (s().editor.registro.ultimos(300), time.time()),
         "/api/mezclas": lambda qs, f: (s().mezclas.registro.todas(), time.time()),
         "/api/recuentos": lambda qs, f: (_lista_recuentos(), time.time()),
+        "/api/costos": lambda qs, f: (_lista_costos(), time.time()),
         "/api/listas/importar/estado": lambda qs, f: (s().importador.estado(), time.time()),
         "/api/listas/restaurar/estado": lambda qs, f: (s().editor.estado_restauracion(), time.time()),
         "/api/precios/ajuste/estado": lambda qs, f: (s().editor.estado_ajuste(), time.time()),
@@ -326,9 +337,20 @@ def _lista_recuentos() -> dict:
     return {"recuentos": recuentos().todos(), "plantilla": plantilla}
 
 
+def _lista_costos() -> dict:
+    from .. import costos
+    reg = costos.registro()
+    return {"calculos": reg.todos(), "vigentes": reg.vigentes(), "gastos_iniciales": costos.GASTOS_INICIALES,
+            "tasa_estadistica": costos.TASA_ESTADISTICA}
+
+
 def ruta_variable(contexto, ruta: str):
     """/api/listas/<id> y /api/articulos/<codigo>/precios"""
     partes = ruta.strip("/").split("/")
+    if len(partes) == 3 and partes[:2] == ["api", "costos"] and partes[2].isdigit():
+        from .. import costos
+        id_calculo = int(partes[2])
+        return lambda qs, f: (costos.registro().uno(id_calculo), time.time())
     if len(partes) == 3 and partes[:2] == ["api", "recuentos"] and partes[2].isdigit():
         id_recuento = int(partes[2])
         return lambda qs, f: (recuentos().uno(id_recuento), time.time())
@@ -553,11 +575,11 @@ def crear_manejador(contexto):
             except urllib.error.HTTPError as e:
                 estado, tipo, disp, datos = e.code, e.headers.get("Content-Type"), None, e.read()
                 if estado == 404 and not (tipo or "").startswith("application/json"):
-                    datos = json.dumps({"ok": False, "error": "La Herramienta del servidor tiene una versión anterior sin "
-                                        "recuentos. Se actualiza sola en hasta 15 minutos."}).encode()
+                    datos = json.dumps({"ok": False, "error": "La Herramienta del servidor tiene una versión anterior que "
+                                        "no tiene esta pantalla. Se actualiza sola en hasta 15 minutos."}).encode()
                     tipo = "application/json; charset=utf-8"
             except (urllib.error.URLError, OSError) as e:
-                self._json(502, {"ok": False, "error": f"Los recuentos se guardan en la Herramienta del servidor "
+                self._json(502, {"ok": False, "error": f"Esto se guarda en la Herramienta del servidor de Tango "
                                  f"({destino[0]}) y no respondió. ¿Está prendida? {e}"})
                 return
             self._responder(estado, tipo or "application/octet-stream", datos,
@@ -646,6 +668,21 @@ def crear_manejador(contexto):
                     nombre = f"{'Ajuste de stock' if ajuste else 'Recuento'} {r['nombre']} {time.strftime('%d-%m-%Y')}.xlsx"
                     nombre = "".join(ch for ch in nombre if ch not in '\\/:*?"<>|')
                     contenido = recuentos().planilla_ajuste(int(id_texto)) if ajuste else recuentos().excel(int(id_texto))
+                    self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
+                                    {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
+                elif url.path.startswith("/costos/") and url.path.endswith(".xlsx"):
+                    from .. import costos
+                    resto = url.path[len("/costos/"):-5]
+                    hoy = time.strftime("%d-%m-%Y")
+                    if resto == "vigentes":
+                        nombre, contenido = f"Costos de ingreso {hoy}.xlsx", costos.excel_vigentes(costos.registro().vigentes())
+                    elif resto.isdigit():
+                        r = costos.registro().uno(int(resto))
+                        nombre = f"Costo carpeta {r.get('carpeta_corto') or r.get('referencia') or resto} {hoy}.xlsx"
+                        contenido = costos.excel_calculo(r)
+                    else:
+                        raise PedidoInvalido("Planilla inválida.")
+                    nombre = "".join(ch for ch in nombre if ch not in '\\/:*?"<>|')
                     self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
                                     {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path == "/mezclas/planilla.xlsx":
@@ -768,6 +805,8 @@ def crear_manejador(contexto):
                                                                bool(datos.get("saltear_observaciones")))
                 elif ruta.startswith("/api/recuentos/"):
                     r = self._post_recuento(ruta, datos, texto, entero, quien)
+                elif ruta.startswith("/api/costos/"):
+                    r = self._post_costos(ruta, datos, texto, entero, quien)
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
@@ -823,6 +862,37 @@ def crear_manejador(contexto):
             tmp.replace(destino)
             log.info(f"Recuentos: {quien} cargó la plantilla de Ajustes de stock (hoja {info['hoja']})")
             return {"hoja": info["hoja"], "columnas": info["columnas"]}
+
+        def _post_costos(self, ruta, datos, texto, entero, quien):
+            from .. import base_tango, costos
+            reg = costos.registro()
+            if ruta == "/api/costos/vista-previa":
+                return costos.calcular(costos.limpiar(datos.get("calculo") or {}))
+            if ruta == "/api/costos/guardar":
+                r = reg.guardar(datos.get("calculo") or {}, quien)
+                log.info(f"Costos: {quien} guardó el cálculo {r['id']} (carpeta {r.get('carpeta_corto') or r.get('referencia')})")
+            elif ruta == "/api/costos/borrar":
+                r = reg.borrar(entero("id"))
+                log.info(f"Costos: {quien} borró el cálculo «{r['borrado']}»")
+            else:
+                from .. import xls, xlsx
+                try:
+                    contenido = base64.b64decode(texto("archivo"), validate=True)
+                except (binascii.Error, ValueError):
+                    raise DatoInvalido("No se pudo leer el archivo.") from None
+                try:
+                    hojas = xls.leer(contenido) if xls.es_xls(contenido) else xlsx.leer(contenido)
+                except Exception:
+                    raise DatoInvalido("No se pudo leer el Excel. ¿Es la planilla de Movimiento de inventarios?") from None
+                try:
+                    imp = base_tango.importaciones_datos()
+                except base_tango.BaseNoDisponible as e:
+                    raise DatoInvalido(f"Hace falta leer las carpetas de Tango para atar cada ingreso: {e}") from None
+                borradores = costos.desde_planilla(hojas, imp.get("carpetas") or [], list(imp.get("articulos") or {}))
+                r = reg.importar(borradores, quien)
+                log.info(f"Costos: {quien} importó la planilla de Francisco ({r['importados']} cálculos nuevos)")
+            base_tango._cache.pop(("valorizacion",), None)
+            return r
 
         def _exportar(self) -> None:
             """Arma un .xlsx con lo que manda la pagina (lo que se ve en pantalla). No toca Tango."""

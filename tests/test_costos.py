@@ -1,0 +1,191 @@
+"""Costo de ingreso por carpeta: precio + flete + derechos + gastos del despacho."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from herramienta_tango import costos, valorizacion, xlsx
+from herramienta_tango.precios import PedidoInvalido
+
+
+def _carpeta_949(**extra):
+    """Carpeta 949 (folio 770 de la planilla de Francisco), dos productos."""
+    d = {"carpeta": "0000100000949", "carpeta_corto": "949", "referencia": "Folio 770", "fecha": "2025-02-06",
+         "cotizacion": 1054.5, "flete_seguro": 301.2, "tasa_estadistica": 3,
+         "gastos": [{"concepto": "Danzas", "importe": 515.8, "moneda": "USD"},
+                    {"concepto": "ANA", "importe": 10, "moneda": "USD"},
+                    {"concepto": "Despacho y gastos", "importe": 649_687.2, "moneda": "$"}],
+         "renglones": [{"codigo": "1000092", "descripcion": "HOSE BLOCK", "cantidad": 1, "precio": 124.79, "derechos": 12.6},
+                       {"codigo": "1069187", "descripcion": "16E-P GUN", "cantidad": 2, "precio": 5258.31, "derechos": 12.6}]}
+    d.update(extra)
+    return d
+
+
+class TestCalculo(unittest.TestCase):
+    def test_formula(self):
+        c = costos.calcular(costos.limpiar(_carpeta_949()))
+        fob = 124.79 + 2 * 5258.31
+        self.assertAlmostEqual(c["fob"], fob, places=2)
+        gastos = 515.8 + 10 + 649_687.2 / 1054.5
+        self.assertAlmostEqual(c["gastos"], gastos, places=2)
+        r = c["renglones"][0]
+        parte = 124.79 / fob
+        cif = 124.79 + 301.2 * parte
+        esperado = cif * (1 + 0.156) + gastos * parte          # derechos 12,6 % + tasa 3 % sobre el CIF
+        self.assertAlmostEqual(r["costo_unitario"], esperado, places=3)
+        self.assertAlmostEqual(c["total"], sum(x["costo_total"] for x in c["renglones"]), places=1)
+        # La formula de la planilla de Francisco: precio x CIF/FOB x (1 + derechos + tasa) x (CIF + gastos)/FOB.
+        # Contaba el flete dos veces y ponia derechos sobre los gastos: da mas.
+        francisco = 124.79 * (fob + 301.2) / fob * 1.156 * (fob + 301.2 + gastos) / fob
+        self.assertLess(r["costo_unitario"], francisco)
+        self.assertEqual(c["avisos"], [])
+
+    def test_libras_a_kilos(self):
+        d = _carpeta_949(renglones=[{"codigo": "1000125", "cantidad": 50, "unidad": "lb", "precio": 23.79,
+                                     "equivalencia": costos.LIBRA_KG, "derechos": 12.6}])
+        r = costos.calcular(costos.limpiar(d))["renglones"][0]
+        self.assertEqual((r["unidad_compra"], r["unidad_stock"]), ("lb", "kg"))
+        self.assertAlmostEqual(r["costo_stock"], r["costo_unitario"] / costos.LIBRA_KG, places=3)
+
+    def test_avisos(self):
+        d = _carpeta_949(cotizacion=None)
+        d["renglones"][0]["derechos"] = None
+        c = costos.calcular(costos.limpiar(d))
+        self.assertTrue(any("cotización" in a for a in c["avisos"]))
+        self.assertEqual(c["renglones"][0]["revisar"], "Falta el % de derechos")
+        # un producto con un coeficiente muy distinto al resto (como Metco 12C: 3,10 contra 1,4)
+        d = _carpeta_949()
+        d["renglones"] += [{"codigo": "A", "cantidad": 1, "precio": 100, "derechos": 0},
+                           {"codigo": "B", "cantidad": 1, "precio": 100, "derechos": 0, "equivalencia": 1}]
+        c = costos.calcular(costos.limpiar(d))
+        self.assertEqual(c["revisar"], 0)
+        d["renglones"][3]["precio"] = 100 / 2.2025              # precio por lb pero cantidad en kg
+        d["renglones"][3]["cantidad"] = 2.2025
+        self.assertEqual(costos.calcular(costos.limpiar(d))["revisar"], 0)   # mismo FOB, mismo coeficiente
+
+    def test_validacion(self):
+        with self.assertRaises(PedidoInvalido):
+            costos.limpiar(_carpeta_949(renglones=[]))
+        with self.assertRaises(PedidoInvalido):
+            costos.limpiar(_carpeta_949(cotizacion="mil"))
+        self.assertEqual(costos.limpiar(_carpeta_949(cotizacion="1.054,50"))["cotizacion"], 1054.5)
+        with self.assertRaises(PedidoInvalido):
+            costos.limpiar(_carpeta_949(fecha="06/02/2025"))
+
+
+class TestRegistro(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.reg = costos.Costos(Path(self.dir.name) / "costos.json")
+
+    def test_guardar_y_vigentes(self):
+        a = self.reg.guardar(_carpeta_949(), "Fran (10.0.0.1)")
+        b = self.reg.guardar(_carpeta_949(carpeta="0000100000980", carpeta_corto="980", referencia="Folio 900",
+                                          fecha="2026-11-01"), "Fran")
+        self.assertEqual([x["id"] for x in self.reg.todos()], [b["id"], a["id"]])   # el mas nuevo primero
+        v = {x["codigo"]: x for x in self.reg.vigentes()}
+        self.assertEqual(v["1000092"]["carpeta_corto"], "980")
+        self.assertEqual(v["1000092"]["ingresos"], 2)
+        # editar
+        d = self.reg.uno(a["id"]); d["cotizacion"] = 2000
+        self.assertEqual(self.reg.guardar(d, "Gus")["modificado_por"], "Gus")
+        self.assertEqual(self.reg.uno(a["id"])["cotizacion"], 2000)
+        self.reg.borrar(b["id"])
+        self.assertEqual(len(self.reg.todos()), 1)
+        with self.assertRaises(PedidoInvalido):
+            self.reg.uno(b["id"])
+        # Excel para Gustavo y del calculo
+        self.assertTrue(costos.excel_vigentes(self.reg.vigentes()).startswith(b"PK"))
+        self.assertTrue(costos.excel_calculo(self.reg.uno(a["id"])).startswith(b"PK"))
+
+    def test_valorizacion_usa_el_costo_cargado(self):
+        # carpeta 949 llego en dos despachos: se promedia ponderando por cantidad
+        self.reg.guardar(_carpeta_949(), "x")
+        self.reg.guardar(_carpeta_949(referencia="Folio 770/1", cotizacion=1061.5,
+                                      renglones=[{"codigo": "1000092", "cantidad": 3, "precio": 124.79, "derechos": 12.6}]), "x")
+        por_carpeta, ultimo = costos.para_valorizar(self.reg.costos_por_articulo())
+        ingresos = self.reg.costos_por_articulo()["1000092"]
+        esperado = sum(x["costo_stock"] * x["cantidad_stock"] for x in ingresos) / 4
+        self.assertAlmostEqual(por_carpeta[("0000100000949", "1000092")], esperado, places=4)
+
+        datos = {"partidas": [{"ID_STA08": 1, "N_PARTIDA": "P1", "N_DESPACHO": "D1", "ID_CARPETA": "0000100000949", "FECHA": "2025-02-06"},
+                              {"ID_STA08": 2, "N_PARTIDA": "P2", "N_DESPACHO": "", "ID_CARPETA": "", "FECHA": "2020-01-01"}],
+                 "saldos": [{"COD_ARTICU": "01000092", "N_PARTIDA": "P1", "COD_DEPOSI": "1", "CANTIDAD": 2, "CANT_DESPA": 4, "COSTO_EX": 0, "ID_STA08": 1},
+                            {"COD_ARTICU": "01000092", "N_PARTIDA": "P2", "COD_DEPOSI": "1", "CANTIDAD": 1, "CANT_DESPA": 0, "COSTO_EX": 0, "ID_STA08": 2}],
+                 "renglones": [], "gastos": [], "articulos": [], "sin_partidas": []}
+        r = valorizacion.calcular(datos, (por_carpeta, ultimo))
+        f = {x["partida"]: x for x in r["filas"]}
+        self.assertEqual(f["P1"]["origen"], "cargado")
+        self.assertAlmostEqual(f["P1"]["costo"], esperado, places=3)
+        self.assertEqual(f["P2"]["origen"], "ultima")          # sin carpeta: el ultimo costo cargado
+        self.assertAlmostEqual(r["resumen"]["total_ultimo_costo"], 3 * ultimo["1000092"], places=1)
+        sin = valorizacion.calcular(datos)                     # sin costos cargados, como antes
+        self.assertEqual(sin["filas"][0]["origen"], "sin")
+
+
+class TestPlanillaFrancisco(unittest.TestCase):
+    def _hojas(self):
+        cab = ["Folio", "Orden", "Fecha Factura", "Fecha Imputacion", "nro Invoce", "Posicion SIM", "Compañía", "Tipo de flete", None,
+               "ITEM", "QTY", "Stock N", "DESCRIPTION", "Unit Price", "Total Price", "P", "Q", "R", "S", "Derech", None,
+               "FOB", "CIF", "Danzas", "ANA", "Despacho y gastos", "Total", None, "Cot USD"]
+        item = [None] * 9 + ["Item", "Cant.", "SAP", "Descripción", "Unit Price", "Total Price"]
+        f = lambda folio, orden, cant, sap, desc, precio, der, tot=None: (
+            [folio, orden, 45678.0, 45688.0, 1.0, "3824.99", None, None, None, 1.0, cant, sap, desc, precio, None, 0, 0, 0, 0, der, None]
+            + (tot or []))
+        filas = [cab, item,
+                 # 50 con formato «50 lb»: en el archivo es solo el numero
+                 f(771.0, 950.0, 50.0, 1000125.0, "METCO 130 POWDER 5 lb", 23.79, 12.6),
+                 f(771.0, 950.0, "10 kg", 1002519.0, "Metco 12C", 98.40, 5.4,
+                   [3000.0, 3100.0, 50.0, 10.0, 400.0, None, None, 1048.5]),
+                 [], item,
+                 f("xxx", None, 1, 1.0, "copia", 1.0, 0, [1.0, 1.0, 0, 0, 0, None, None, 1000.0]),
+                 [], item,
+                 f(769.0, "0001-92024867", 4000.0, "lb", "Zinc 1,6 mm", 4.86, 10.8,
+                   [19440.0, 19900.0, 0.0, 736.9, 2933.0, None, None, 1041.0])]
+        return {"Altas 2026": filas, "resumen 2026": []}
+
+    def test_lee_los_bloques_y_los_ata_a_tango(self):
+        # en Tango la carpeta 950 tiene los polvos en kg (22,7 kg) con equivalencia 1; en la planilla, 50 lb
+        carpetas = [{"id": "0000100000950", "corto": "950", "proveedor": "OERLIKON",
+                     "renglones": [{"codigo": "1000125", "equivalencia": 1, "facturado": 22.68},
+                                   {"codigo": "1002519", "equivalencia": 1, "facturado": 10}]}]
+        b = costos.desde_planilla(self._hojas(), carpetas, ["1000125", "1002519"])
+        self.assertEqual([x["referencia"] for x in b], ["Folio 771 · 950", "Folio 769 · 0001-92024867"])
+        x = b[0]
+        self.assertEqual((x["carpeta"], x["carpeta_corto"], x["proveedor"], x["cotizacion"]), ("0000100000950", "950", "OERLIKON", 1048.5))
+        self.assertEqual(x["flete_seguro"], 100.0)
+        self.assertEqual([g["importe"] for g in x["gastos"]], [50.0, 10.0, 400.0])
+        r = {y["codigo"]: y for y in x["renglones"]}
+        self.assertEqual((r["1000125"]["cantidad"], r["1000125"]["unidad"]), (50, "lb"))
+        self.assertAlmostEqual(r["1000125"]["equivalencia"], costos.LIBRA_KG)
+        self.assertEqual((r["1002519"]["cantidad"], r["1002519"]["equivalencia"]), (10, 1))   # en kg: sin pasar de lb
+        self.assertIn("FOB decía 3,000.00", x["nota"])
+        # sin codigo SAP (la unidad esta en esa columna) y sin carpeta en Tango
+        z = b[1]
+        self.assertEqual((z["carpeta"], z["renglones"][0]["codigo"], z["renglones"][0]["unidad"]), ("", "", "lb"))
+        self.assertEqual(z["fecha"], "2025-01-31")
+        c = costos.calcular(costos.limpiar(x))
+        self.assertEqual(c["revisar"], 0)
+
+    def test_numero_que_coincide_con_otra_carpeta(self):
+        carpetas = [{"id": "0000100000950", "corto": "950", "renglones": [{"codigo": "9999999", "equivalencia": 1}]}]
+        b = costos.desde_planilla(self._hojas(), carpetas, [])[0]
+        self.assertEqual(b["carpeta"], "")
+        # sin la carpeta de Tango, la libra sale de la descripcion («POWDER 5 lb»)
+        self.assertEqual(b["renglones"][0]["unidad"], "lb")
+
+    def test_importar_no_repite(self):
+        with tempfile.TemporaryDirectory() as d:
+            reg = costos.Costos(Path(d) / "costos.json")
+            b = costos.desde_planilla(self._hojas(), [], [])
+            self.assertEqual(reg.importar(b, "x")["importados"], 2)
+            self.assertEqual(reg.importar(b, "x"), {"importados": 0, "repetidos": 2, "errores": []})
+
+    def test_planilla_sin_hoja(self):
+        with self.assertRaises(PedidoInvalido):
+            costos.desde_planilla({"Hoja1": []}, [], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

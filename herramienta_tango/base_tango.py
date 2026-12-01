@@ -745,11 +745,17 @@ VIGENCIA_VALORIZACION = 600
 
 
 def _valorizacion_local() -> dict:
-    from . import valorizacion
+    from . import costos, valorizacion
     clave = ("valorizacion",)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_VALORIZACION:
         return _cache[clave][1]
-    res = valorizacion.calcular(_correr(_VALORIZACION, tiempo=180))
+    try:
+        cargados = costos.para_valorizar(costos.registro().costos_por_articulo())
+    except Exception:
+        import logging
+        logging.getLogger("herramienta_tango").exception("Valorización: no se pudieron leer los costos de ingreso")
+        cargados = None
+    res = valorizacion.calcular(_correr(_VALORIZACION, tiempo=180), cargados)
     res["calculado"] = time.strftime("%Y-%m-%d %H:%M")
     _cache[clave] = (time.time(), res)
     return res

@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Costo de carpeta | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .acciones-cab { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+  .barra-cs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .barra-cs .buscador { flex: 1 1 260px; }
+  .explica { margin: 4px 2px 12px; font-size: .88rem; color: var(--plomo); max-width: 85ch; }
+  .lista-cs { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; }
+  .lista-cs a { color: inherit; font-weight: 600; }
+  .nota { font-size: .8rem; color: var(--plomo); }
+  .chip-rev { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--ambar); border: 1px solid var(--ambar-borde);
+    background: var(--ambar-suave); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .sube { color: var(--oxido); } .baja { color: var(--patina); }
+
+  /* editor */
+  .editor { display: grid; gap: 14px; }
+  .bloque { padding: 14px 18px 16px; }
+  .bloque h2 { font-size: 1rem; margin: 0 0 2px; }
+  .bloque > .nota { margin: 0 0 6px; }
+  .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 14px; }
+  .grilla .campo { width: 100%; box-sizing: border-box; }
+  .gastos { display: grid; gap: 8px; margin-top: 10px; }
+  .gasto { display: grid; grid-template-columns: minmax(120px, 1fr) 150px 90px 32px; gap: 8px; align-items: center; }
+  .gasto .campo { width: 100%; box-sizing: border-box; padding: 7px 10px; }
+  @media (max-width: 520px) { .gasto { grid-template-columns: 1fr 110px 70px 28px; } }
+  .quitar { border: 0; background: none; color: var(--oxido); font-size: 1.2rem; cursor: pointer; padding: 0; }
+  .envoltura { overflow-x: auto; margin: 8px -18px 0; padding: 0 18px; }
+  table.prod { border-collapse: collapse; width: 100%; font-size: .86rem; min-width: 980px; }
+  table.prod th { text-align: left; font-size: .74rem; font-weight: 600; color: var(--plomo); padding: 6px 6px; border-bottom: 1px solid var(--linea); white-space: nowrap; }
+  table.prod td { padding: 5px 6px; border-bottom: 1px solid var(--linea-suave); vertical-align: middle; }
+  table.prod .der { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.prod input { font: inherit; width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1.5px solid var(--linea); border-radius: 6px; background: var(--papel); color: inherit; }
+  table.prod input:focus { outline: none; border-color: var(--patina); }
+  table.prod input.num { text-align: right; }
+  table.prod tr.revisar td:first-child { box-shadow: inset 3px 0 0 var(--ambar-fuerte); }
+  table.prod td.costo { font-weight: 700; }
+  table.prod .rev { color: var(--ambar); font-size: .76rem; }
+  .totales { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tot { border: 1px solid var(--linea); border-radius: 10px; padding: 8px 12px; }
+  .tot span { display: block; font-size: .76rem; color: var(--plomo); font-weight: 600; }
+  .tot b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .tot.grande { border-color: var(--patina); }
+  .tot.grande b { color: var(--patina); }
+  .avisos { margin: 10px 0 0; padding-left: 18px; color: var(--ambar); font-size: .88rem; }
+  .botonera { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; position: sticky; bottom: 0; padding: 12px 0;
+    background: linear-gradient(transparent, var(--fondo, var(--papel)) 30%); }
+  .guardado { font-size: .85rem; color: var(--plomo); }
+  .elegir-carpeta { max-height: 60vh; overflow-y: auto; margin-top: 8px; border: 1px solid var(--linea); border-radius: 8px; }
+  .elegir-carpeta button { display: block; width: 100%; text-align: left; font: inherit; background: var(--papel); border: 0; border-bottom: 1px solid var(--linea-suave);
+    padding: 9px 12px; cursor: pointer; color: inherit; }
+  .elegir-carpeta button:hover { background: var(--patina-suave); }
+  .elegir-carpeta small { color: var(--plomo); }
+  .formula { font-size: .86rem; color: var(--plomo); }
+  .formula li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1 id="titulo">Costo de carpeta</h1>
+          <div class="datos"><span id="estado">Cargando…</span></div>
+        </div>
+      </header>
+      <div id="vista"></div>
+      <p class="pie">Los costos se guardan en la Herramienta del servidor de Tango: todos ven los mismos. Tango no se modifica.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("costos");
+  const { $, el, norm, tokens, sinCeros, fmt, fmtPrecio, num, fecha, pedir, cajaError, textoError } = HT;
+  const usd = n => n == null ? "—" : "USD " + fmtPrecio.format(n);
+  const usd4 = n => n == null ? "—" : new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+  const coefTxt = n => n == null ? "—" : new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  const hoyIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+
+  let lista = null;            // {calculos, vigentes, gastos_iniciales, tasa_estadistica}
+  let importaciones = null;    // carpetas de Tango
+  let descripciones = null;    // codigo -> descripcion
+  let pestana = new URLSearchParams(location.search).get("v") === "vigentes" ? "vigentes" : "calculos";
+
+  // ------------------------------------------------------------------ datos
+  async function cargarLista(forzar) {
+    const d = await pedir("/api/costos", forzar);
+    lista = d.datos;
+    return lista;
+  }
+  async function cargarImportaciones() {
+    if (!importaciones) importaciones = (await pedir("/api/importaciones", false)).datos;
+    return importaciones;
+  }
+  async function cargarDescripciones() {
+    if (descripciones) return descripciones;
+    descripciones = new Map();
+    try {
+      for (const a of (await pedir("/api/articulos", false)).datos) descripciones.set(sinCeros(a.codigo), { descripcion: a.descripcion, unidad: HT.unidad(a.unidad) });
+    } catch (e) { console.error(e); }
+    return descripciones;
+  }
+  const derechosDe = codigo => {
+    const v = (lista && lista.vigentes || []).find(x => sinCeros(x.codigo) === sinCeros(codigo));
+    return v && v.derechos != null ? v.derechos : null;
+  };
+
+  // ------------------------------------------------------------------ navegacion
+  function ir(params) {
+    const q = new URLSearchParams(params).toString();
+    history.pushState(null, "", "/costos" + (q ? "?" + q : ""));
+    mostrar();
+  }
+  window.addEventListener("popstate", mostrar);
+
+  async function mostrar() {
+    const p = new URLSearchParams(location.search);
+    try {
+      if (p.get("ver")) return await abrir(Number(p.get("ver")));
+      if (p.get("carpeta")) return await nuevo(p.get("carpeta"));
+      if (p.has("nuevo")) return await nuevo("");
+      pestana = p.get("v") === "vigentes" ? "vigentes" : "calculos";
+      $("titulo").textContent = "Costo de carpeta";
+      $("vista").replaceChildren(HT.esqueleto(5));
+      await cargarLista(true);
+      $("estado").textContent = `${fmt.format(lista.calculos.length)} cálculos guardados`;
+      renderLista();
+    } catch (e) {
+      $("estado").textContent = "Sin datos";
+      $("vista").replaceChildren(cajaError(e, mostrar));
+    }
+  }
+
+  // ------------------------------------------------------------------ lista
+  function renderLista() {
+    const frag = document.createDocumentFragment();
+    frag.append(el("p", "explica", "El costo de ingreso de cada carpeta: precio del proveedor + flete y seguro + derechos y tasa de estadística + gastos del despacho. " +
+      "Los productos y precios vienen de Tango; por carpeta solo se cargan los totales de los papeles del despacho. " +
+      "El último costo de cada artículo es el que usa la planilla de inventario, y la Valorización usa el de la carpeta de cada partida."));
+    const acc = el("div", "acciones-cab");
+    const bNuevo = el("button", "boton primario", "Nuevo cálculo"); bNuevo.type = "button";
+    bNuevo.addEventListener("click", elegirCarpeta);
+    const bXls = el("a", "boton", "Excel de costos para el inventario"); bXls.href = "/costos/vigentes.xlsx"; bXls.setAttribute("download", "");
+    const bImp = el("button", "boton", "Importar planilla de Francisco"); bImp.type = "button";
+    bImp.addEventListener("click", importarPlanilla);
+    acc.append(bNuevo, bXls, bImp);
+    frag.append(acc);
+
+    const tabs = el("div", "filtros");
+    for (const [id, t, n] of [["calculos", "Cálculos por carpeta", lista.calculos.length], ["vigentes", "Último costo por artículo", lista.vigentes.length]]) {
+      const b = el("button", "filtro", t); b.type = "button"; b.append(el("b", "", fmt.format(n)));
+      b.setAttribute("aria-pressed", String(pestana === id));
+      b.addEventListener("click", () => { pestana = id; history.replaceState(null, "", id === "vigentes" ? "/costos?v=vigentes" : "/costos"); renderLista(); });
+      tabs.append(b);
+    }
+    const barra = el("div", "barra-cs");
+    const busc = el("div", "buscador");
+    busc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
+    const q = el("input"); q.type = "search"; q.placeholder = pestana === "vigentes" ? "Código o artículo" : "Carpeta, proveedor o referencia";
+    q.id = "q"; q.value = renderLista.q || "";
+    busc.append(q);
+    barra.append(tabs, busc);
+    frag.append(barra);
+    const cont = el("div"); frag.append(cont);
+    $("vista").replaceChildren(frag);
+    const pintar = () => { renderLista.q = q.value; cont.replaceChildren(pestana === "vigentes" ? tablaVigentes(q.value) : tablaCalculos(q.value)); };
+    let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(pintar, 120); });
+    pintar();
+  }
+
+  function tablaCalculos(texto) {
+    const ts = tokens(texto);
+    const filas = lista.calculos.filter(c => !ts.length || ts.every(t => norm([c.carpeta_corto, c.referencia, c.proveedor, c.fecha].join(" ")).includes(t)));
+    if (!filas.length) return el("p", "aviso", lista.calculos.length ? "Nada coincide con la búsqueda." : "Todavía no hay cálculos. Empezá con «Nuevo cálculo» o importá la planilla de Francisco.");
+    const t = el("table", "tabla lista-cs"); const h = el("tr");
+    for (const [x, c] of [["Carpeta", ""], ["Proveedor", ""], ["Fecha ingreso", ""], ["FOB", "der"], ["Costo total", "der"], ["Coef.", "der"]]) h.append(el("th", c, x));
+    const th = el("thead"); th.append(h); const tb = el("tbody");
+    for (const c of filas) {
+      const tr = el("tr");
+      const td = el("td"); const a = el("a", "", c.carpeta_corto ? "Carpeta " + c.carpeta_corto : (c.referencia || "Sin carpeta"));
+      a.href = "/costos?ver=" + c.id; a.addEventListener("click", e => { e.preventDefault(); ir({ ver: c.id }); });
+      td.append(a);
+      if (c.revisar) td.append(el("span", "chip-rev", c.revisar === 1 ? "1 para revisar" : `${c.revisar} para revisar`));
+      td.append(el("div", "nota", [c.referencia, `${c.productos} productos`, c.origen === "excel" ? "de la planilla" : ""].filter(Boolean).join(" · ")));
+      tr.append(td, el("td", "", c.proveedor || ""), el("td", "", fecha(c.fecha)), el("td", "der", usd(c.fob)), el("td", "der", usd(c.total)), el("td", "der", coefTxt(c.coeficiente)));
+      tb.append(tr);
+    }
+    t.append(th, tb);
+    return t;
+  }
+
+  function tablaVigentes(texto) {
+    const ts = tokens(texto);
+    const filas = lista.vigentes.filter(v => !ts.length || ts.every(t => norm([v.codigo, v.descripcion, v.carpeta_corto].join(" ")).includes(t)));
+    if (!filas.length) return el("p", "aviso", "Nada para mostrar.");
+    const t = el("table", "tabla lista-cs"); const h = el("tr");
+    for (const [x, c] of [["Artículo", ""], ["Último ingreso", ""], ["Costo USD", "der"], ["Anterior", "der"]]) h.append(el("th", c, x));
+    const th = el("thead"); th.append(h); const tb = el("tbody");
+    for (const v of filas) {
+      const tr = el("tr");
+      const td = el("td"); const a = el("a", "", v.descripcion || v.codigo); a.href = "/buscar?art=" + encodeURIComponent(v.codigo);
+      td.append(a, el("div", "nota", v.codigo));
+      const ing = el("td"); const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
+      ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
+      ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
+      const costo = el("td", "der", usd4(v.costo_stock) + (v.unidad_stock ? " / " + v.unidad_stock : ""));
+      if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock * 0.45359237) + " / lb"));
+      const ant = el("td", "der", v.anterior == null ? "—" : usd4(v.anterior));
+      if (v.anterior) { const p = (v.costo_stock / v.anterior - 1) * 100; ant.append(el("div", "nota " + (p > 0 ? "sube" : "baja"), (p > 0 ? "+" : "") + fmt.format(Math.round(p * 10) / 10) + " %")); }
+      tr.append(td, ing, costo, ant);
+      tb.append(tr);
+    }
+    t.append(th, tb);
+    return t;
+  }
+
+  // ------------------------------------------------------------------ elegir carpeta para un calculo nuevo
+  async function elegirCarpeta() {
+    let carpetas;
+    try { carpetas = (await cargarImportaciones()).carpetas; } catch (e) { HT.avisar(textoError(e)); return; }
+    const hechas = new Set(lista.calculos.map(c => c.carpeta_corto));
+    HT.ventana("¿De qué carpeta?", (d, cerrar) => {
+      d.append(el("p", "nota", "Las carpetas de Tango, de la más nueva a la más vieja. Se traen sus productos, cantidades y precios."));
+      const q = el("input", "campo"); q.type = "search"; q.placeholder = "Número o proveedor"; q.style.width = "100%";
+      const cont = el("div", "elegir-carpeta");
+      const pintar = () => {
+        const ts = tokens(q.value);
+        cont.replaceChildren();
+        for (const c of carpetas.filter(c => c.renglones.length && (!ts.length || ts.every(t => norm([c.corto, c.proveedor, c.referencia].join(" ")).includes(t)))).slice(0, 80)) {
+          const b = el("button"); b.type = "button";
+          b.append(el("b", "", "Carpeta " + c.corto + " "), el("small", "", [c.proveedor, fecha(c.fecha), c.estado_texto, `${c.renglones.length} productos`, hechas.has(c.corto) ? "ya tiene cálculo" : ""].filter(Boolean).join(" · ")));
+          b.addEventListener("click", () => { cerrar(); ir({ carpeta: c.corto }); });
+          cont.append(b);
+        }
+      };
+      q.addEventListener("input", pintar);
+      const sin = el("button", "boton-texto", "Sin carpeta de Tango (cargar los productos a mano)"); sin.type = "button";
+      sin.addEventListener("click", () => { cerrar(); ir({ nuevo: "" }); });
+      const c = el("button", "boton", "Cancelar"); c.type = "button"; c.addEventListener("click", cerrar);
+      const acc = el("div", "acciones"); acc.append(sin, c);
+      d.append(q, cont, acc);
+      pintar();
+      setTimeout(() => q.focus(), 50);
+    });
+  }
+
+  // ------------------------------------------------------------------ importar la planilla de Francisco
+  function importarPlanilla() {
+    const inp = el("input"); inp.type = "file"; inp.accept = ".xls,.xlsx";
+    inp.addEventListener("change", async () => {
+      const f = inp.files[0]; if (!f) return;
+      HT.avisar("Leyendo la planilla…", null, 30);
+      try {
+        const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = mal; r.readAsDataURL(f); });
+        const r = (await HT.escribir("/api/costos/importar", { archivo: b64, nombre: f.name })).datos;
+        let txt = `Se importaron ${r.importados} cálculos.`;
+        if (r.repetidos) txt += ` ${r.repetidos} ya estaban.`;
+        if (r.errores.length) txt += ` ${r.errores.length} con error.`;
+        HT.avisar(txt, null, 8);
+        if (r.errores.length) console.warn(r.errores);
+        await cargarLista(true); renderLista();
+      } catch (e) { HT.avisar(textoError(e), null, 10); }
+    });
+    inp.click();
+  }
+
+  // ------------------------------------------------------------------ editor
+  let calc = null;      // el calculo que se edita
+  let previa = null;    // el resultado del servidor
+
+  async function nuevo(corto) {
+    $("vista").replaceChildren(HT.esqueleto(6));
+    await Promise.all([lista ? null : cargarLista(false), cargarDescripciones()]);
+    const base = { id: null, carpeta: "", carpeta_corto: "", referencia: "", proveedor: "", fecha: hoyIso(), cotizacion: null,
+      flete_seguro: null, tasa_estadistica: lista.tasa_estadistica, gastos: lista.gastos_iniciales.map(g => ({ ...g })), renglones: [], nota: "" };
+    if (corto) {
+      const imp = await cargarImportaciones();
+      const c = imp.carpetas.find(x => x.corto === corto);
+      if (!c) { $("vista").replaceChildren(cajaError("No encontré esa carpeta en Tango.")); return; }
+      // la cotizacion de la carpeta en Tango sirve de punto de partida; la que vale es la del despacho
+      Object.assign(base, { carpeta: c.id, carpeta_corto: c.corto, proveedor: c.proveedor, referencia: c.referencia || "",
+        cotizacion: c.cotizacion || null });
+      base.renglones = c.renglones.map(r => { const a = descripciones.get(sinCeros(r.codigo)) || {};
+        return { codigo: r.codigo, descripcion: a.descripcion || "", cantidad: r.facturado || r.pedido,
+          unidad: (r.equivalencia || 1) === 1 ? (a.unidad || "") : "", equivalencia: r.equivalencia || 1, precio: r.precio,
+          derechos: derechosDe(r.codigo), posicion: "" }; });
+      // de la misma carpeta, los gastos y la cotizacion de un calculo anterior no se copian: cada despacho trae los suyos
+    } else {
+      base.renglones = [{ codigo: "", descripcion: "", cantidad: null, unidad: "", equivalencia: 1, precio: null, derechos: null, posicion: "" }];
+    }
+    calc = base; previa = null;
+    renderEditor();
+  }
+
+  async function abrir(id) {
+    $("vista").replaceChildren(HT.esqueleto(6));
+    const [d] = await Promise.all([pedir("/api/costos/" + id, true), lista ? null : cargarLista(false)]);
+    calc = d.datos; previa = calc.calculo; delete calc.calculo;
+    renderEditor();
+  }
+
+  const campoNum = (valor, alCambiar, attrs) => {
+    const i = el("input", "campo"); i.inputMode = "decimal"; i.autocomplete = "off";
+    i.value = valor == null ? "" : String(valor).replace(".", ",");
+    Object.assign(i, attrs || {});
+    i.addEventListener("input", () => { alCambiar(i.value.trim() === "" ? null : i.value.trim()); recalcular(); });
+    return i;
+  };
+  const campoTxt = (valor, alCambiar, attrs) => {
+    const i = el("input", "campo"); i.value = valor || ""; Object.assign(i, attrs || {});
+    i.addEventListener("input", () => { alCambiar(i.value); recalcular(); });
+    return i;
+  };
+  const conEtiqueta = (texto, input) => { const w = el("div"); const l = el("label", "etiqueta", texto); input.id = input.id || "c" + Math.random().toString(36).slice(2, 8); l.htmlFor = input.id; w.append(l, input); return w; };
+
+  function renderEditor() {
+    $("titulo").textContent = calc.carpeta_corto ? "Costo de la carpeta " + calc.carpeta_corto : "Costo de ingreso";
+    $("estado").textContent = calc.id ? `Guardado${calc.modificado ? " · modificado " + fecha(calc.modificado) + " por " + (calc.modificado_por || "") : calc.creado ? " · " + fecha(calc.creado) + " por " + (calc.creado_por || "") : ""}` : "Sin guardar";
+    const ed = el("div", "editor");
+
+    // cabecera
+    const b1 = el("section", "tarjeta bloque"); b1.append(el("h2", "", "Ingreso"));
+    if (calc.carpeta) b1.append(el("p", "nota", `Carpeta ${calc.carpeta_corto} de Tango · ${calc.proveedor || ""}`));
+    const g1 = el("div", "grilla");
+    g1.append(conEtiqueta("Referencia (despacho, PO…)", campoTxt(calc.referencia, v => calc.referencia = v, { maxLength: 60 })),
+      conEtiqueta("Fecha de ingreso", campoTxt(calc.fecha, v => calc.fecha = v, { type: "date" })),
+      conEtiqueta("Proveedor", campoTxt(calc.proveedor, v => calc.proveedor = v)),
+      conEtiqueta("Cotización del dólar ($)", campoNum(calc.cotizacion, v => calc.cotizacion = v, { placeholder: "ej. 1450" })));
+    b1.append(g1);
+    ed.append(b1);
+
+    // gastos
+    const b2 = el("section", "tarjeta bloque"); b2.append(el("h2", "", "Gastos del despacho"),
+      el("p", "nota", "Los totales de la carpeta, de los papeles del despacho y las facturas. Sin IVA ni percepciones (se recuperan). Los de pesos se pasan con la cotización."));
+    const g2 = el("div", "grilla");
+    g2.append(conEtiqueta("Flete y seguro (USD)", campoNum(calc.flete_seguro, v => calc.flete_seguro = v, { placeholder: "CIF − FOB" })),
+      conEtiqueta("Tasa de estadística (%)", campoNum(calc.tasa_estadistica, v => calc.tasa_estadistica = v)));
+    b2.append(g2, el("p", "nota", "El flete y el seguro forman el CIF: sobre el CIF se calculan los derechos y la tasa. Los demás gastos se reparten según el valor FOB de cada producto."));
+    const gastos = el("div", "gastos");
+    const pintarGastos = () => {
+      gastos.replaceChildren();
+      calc.gastos.forEach((g, i) => {
+        const f = el("div", "gasto");
+        const mon = el("select", "campo"); for (const m of ["USD", "$"]) { const o = el("option", "", m); o.value = m; mon.append(o); }
+        mon.value = g.moneda; mon.addEventListener("change", () => { g.moneda = mon.value; recalcular(); });
+        const q = el("button", "quitar", "×"); q.type = "button"; q.title = "Quitar"; q.addEventListener("click", () => { calc.gastos.splice(i, 1); pintarGastos(); recalcular(); });
+        f.append(campoTxt(g.concepto, v => g.concepto = v, { placeholder: "Concepto", maxLength: 60 }), campoNum(g.importe, v => g.importe = v, { placeholder: "Importe" }), mon, q);
+        gastos.append(f);
+      });
+      const mas = el("button", "boton-texto", "+ Agregar gasto"); mas.type = "button";
+      mas.addEventListener("click", () => { calc.gastos.push({ concepto: "", importe: null, moneda: "$" }); pintarGastos(); });
+      gastos.append(mas);
+    };
+    pintarGastos();
+    b2.append(gastos);
+    ed.append(b2);
+
+    // productos
+    const b3 = el("section", "tarjeta bloque"); b3.append(el("h2", "", "Productos"),
+      el("p", "nota", "Cantidad y precio en la unidad de compra (la de la factura). El costo por unidad de stock es el de Tango (por ejemplo, comprado en lb y stock en kg). El % de derechos se recuerda por artículo."));
+    const env = el("div", "envoltura"); const t = el("table", "prod");
+    const h = el("tr");
+    for (const [x, c] of [["Código", ""], ["Descripción", ""], ["Cantidad", "der"], ["Precio USD", "der"], ["Derechos %", "der"], ["FOB", "der"], ["Costo unit.", "der"], ["Por u. stock", "der"], ["Coef.", "der"], ["", ""]]) h.append(el("th", c, x));
+    const thead = el("thead"); thead.append(h); const tb = el("tbody"); tb.id = "prod";
+    t.append(thead, tb); env.append(t); b3.append(env);
+    const mas = el("button", "boton-texto", "+ Agregar producto"); mas.type = "button";
+    mas.addEventListener("click", () => { calc.renglones.push({ codigo: "", descripcion: "", cantidad: null, unidad: "", equivalencia: 1, precio: null, derechos: null }); pintarProductos(); });
+    b3.append(mas);
+    ed.append(b3);
+
+    // resultado
+    const b4 = el("section", "tarjeta bloque"); b4.append(el("h2", "", "Resultado"));
+    const tot = el("div", "totales"); tot.id = "totales"; const av = el("ul", "avisos"); av.id = "avisos";
+    b4.append(tot, av);
+    const det = el("details"); det.append(el("summary", "", "Cómo se calcula"));
+    const ul = el("ul", "formula");
+    for (const x of ["FOB de cada producto = cantidad × precio del proveedor.",
+      "CIF = FOB + flete y seguro, repartido según el FOB de cada producto.",
+      "Derechos y tasa = CIF × (derechos % de su posición + tasa de estadística %).",
+      "Demás gastos (Danzas, ANA, despacho…) repartidos según el FOB de cada producto; los de pesos, divididos por la cotización.",
+      "Costo unitario = (CIF + derechos y tasa + gastos) ÷ cantidad. Coeficiente = costo unitario ÷ precio del proveedor.",
+      "La planilla anterior daba un 3 a 5 % más: contaba el flete dos veces y aplicaba los derechos también sobre los gastos."]) ul.append(el("li", "", x));
+    det.append(ul); b4.append(det);
+    ed.append(b4);
+
+    // botones
+    const bot = el("div", "botonera");
+    const gu = el("button", "boton primario", calc.id ? "Guardar cambios" : "Guardar"); gu.type = "button"; gu.id = "guardar";
+    gu.addEventListener("click", guardar);
+    const vol = el("button", "boton", "Volver"); vol.type = "button"; vol.addEventListener("click", () => ir({}));
+    bot.append(gu, vol);
+    if (calc.id) {
+      const x = el("a", "boton", "Excel"); x.href = `/costos/${calc.id}.xlsx`; x.setAttribute("download", "");
+      const br = el("button", "boton peligro", "Borrar"); br.type = "button"; br.addEventListener("click", borrar);
+      bot.append(x, br);
+    }
+    const msg = el("span", "guardado"); msg.id = "msg"; bot.append(msg);
+    ed.append(bot);
+    if (calc.nota) ed.prepend(el("p", "explica", calc.nota));
+    $("vista").replaceChildren(ed);
+    pintarProductos();
+    if (previa) pintarResultado(); else recalcular();
+  }
+
+  function pintarProductos() {
+    const tb = $("prod"); tb.replaceChildren();
+    calc.renglones.forEach((r, i) => {
+      const tr = el("tr"); tr.dataset.i = i;
+      const cod = el("input"); cod.value = r.codigo || ""; cod.style.width = "90px";
+      cod.addEventListener("change", () => { r.codigo = cod.value.trim(); const a = descripciones && descripciones.get(sinCeros(r.codigo));
+        if (a && !r.descripcion) { r.descripcion = a.descripcion || ""; desc.value = r.descripcion; }
+        if (a && !r.unidad) r.unidad = a.unidad || "";
+        if (r.derechos == null) { r.derechos = derechosDe(r.codigo); der.value = r.derechos == null ? "" : String(r.derechos).replace(".", ","); } recalcular(); });
+      const desc = el("input"); desc.value = r.descripcion || ""; desc.addEventListener("input", () => { r.descripcion = desc.value; recalcular(); });
+      const n = (v, set, w) => { const x = el("input", "num"); x.inputMode = "decimal"; x.style.width = w; x.value = v == null ? "" : String(v).replace(".", ",");
+        x.addEventListener("input", () => { set(x.value.trim() === "" ? null : x.value.trim()); recalcular(); }); return x; };
+      const cant = n(r.cantidad, v => r.cantidad = v, "90px");
+      const pre = n(r.precio, v => r.precio = v, "95px");
+      const der = n(r.derechos, v => r.derechos = v, "70px");
+      const td = x => { const c = el("td"); c.append(x); return c; };
+      const cdesc = td(desc);
+      const unidad = el("div", "nota"); unidad.dataset.u = "1"; cdesc.append(unidad);
+      const q = el("button", "quitar", "×"); q.type = "button"; q.title = "Quitar"; q.addEventListener("click", () => { calc.renglones.splice(i, 1); pintarProductos(); recalcular(); });
+      tr.append(td(cod), cdesc, td(cant), td(pre), td(der), el("td", "der"), el("td", "der costo"), el("td", "der"), el("td", "der"), td(q));
+      tb.append(tr);
+    });
+    if (previa) pintarResultado();
+  }
+
+  function pintarResultado() {
+    const c = previa;
+    const tot = $("totales"); if (!tot) return;
+    tot.replaceChildren();
+    const caja = (t, v, grande) => { const d = el("div", "tot" + (grande ? " grande" : "")); d.append(el("span", "", t), el("b", "", v)); tot.append(d); };
+    if (!c) return;
+    caja("FOB", usd(c.fob)); caja("Flete y seguro", usd(c.flete_seguro)); caja("CIF", usd(c.cif));
+    caja("Derechos y tasa", usd(c.derechos)); caja("Otros gastos", usd(c.gastos)); caja("Costo total", usd(c.total), true);
+    caja("Coeficiente", coefTxt(c.coeficiente), true);
+    const av = $("avisos"); av.replaceChildren();
+    for (const a of c.avisos) av.append(el("li", "", a));
+    const filas = [...$("prod").children];
+    // los renglones vacios no vienen en el calculo: se emparejan por orden entre los que tienen datos
+    let k = 0;
+    calc.renglones.forEach((r, i) => {
+      const tr = filas[i]; if (!tr) return;
+      const cero = v => v == null || v === "" || Number(String(v).replace(/\./g, "").replace(",", ".")) === 0;
+      const vacio = !String(r.codigo || "").trim() && !String(r.descripcion || "").trim() && cero(r.cantidad) && cero(r.precio);
+      const x = vacio ? null : c.renglones[k++];
+      const celdas = tr.children;
+      celdas[5].textContent = x ? fmtPrecio.format(x.fob) : "";
+      celdas[6].textContent = x && x.costo_unitario != null ? usd4(x.costo_unitario) + (x.unidad_compra ? " / " + x.unidad_compra : "") : "";
+      celdas[7].textContent = x && x.costo_stock != null && x.equivalencia !== 1 ? usd4(x.costo_stock) + (x.unidad_stock ? " / " + x.unidad_stock : "") : (x && x.costo_stock != null ? "igual" : "");
+      celdas[8].textContent = x ? coefTxt(x.coeficiente) : "";
+      tr.classList.toggle("revisar", !!(x && x.revisar));
+      const u = tr.querySelector("[data-u]");
+      u.textContent = x && x.revisar ? x.revisar : x && x.unidad_compra ? "cantidad en " + x.unidad_compra : "";
+      u.className = x && x.revisar ? "rev" : "nota";
+    });
+  }
+
+  let espera = null, pedido = 0;
+  function recalcular() {
+    clearTimeout(espera);
+    $("msg") && ($("msg").textContent = calc.id ? "Cambios sin guardar" : "");
+    espera = setTimeout(async () => {
+      const n = ++pedido;
+      try {
+        const r = await fetch("/api/costos/vista-previa", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ calculo: calc }) });
+        const d = await r.json();
+        if (n !== pedido) return;
+        if (!d.ok) { $("avisos").replaceChildren(el("li", "", d.error || "No se pudo calcular.")); return; }
+        previa = d.datos; pintarResultado();
+      } catch (e) { if (n === pedido) $("avisos").replaceChildren(el("li", "", textoError(e))); }
+    }, 350);
+  }
+
+  async function guardar() {
+    const b = $("guardar"); b.disabled = true;
+    try {
+      const r = (await HT.escribir("/api/costos/guardar", { calculo: calc })).datos;
+      HT.avisar("Guardado");
+      lista = null;
+      history.replaceState(null, "", "/costos?ver=" + r.id);
+      calc = r; previa = r.calculo; delete calc.calculo;
+      await cargarLista(true);
+      renderEditor();
+    } catch (e) { $("msg").textContent = textoError(e); }
+    finally { b.disabled = false; }
+  }
+
+  function borrar() {
+    HT.ventana("¿Borrar este cálculo?", (d, cerrar) => {
+      d.append(el("p", "", "Se borra para todos. Los artículos vuelven a tomar el costo del ingreso anterior."));
+      const f = el("form"); const bt = HT.botones(f, "Borrar", cerrar, true); d.append(f);
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); bt.ok.disabled = true;
+        try { await HT.escribir("/api/costos/borrar", { id: calc.id }); cerrar(); HT.avisar("Borrado"); ir({}); }
+        catch (er) { bt.error(textoError(er)); bt.ok.disabled = false; }
+      });
+    });
+  }
+
+  mostrar();
+})();
+</script>
+</body>
+</html>
