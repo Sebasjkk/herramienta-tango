@@ -1,5 +1,6 @@
 """Costo de ingreso por carpeta: precio + flete + derechos + gastos del despacho."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from herramienta_tango.precios import PedidoInvalido
 
 
 def _carpeta_949(**extra):
-    """Carpeta 949 (folio 770 de la planilla de Francisco), dos productos."""
+    """Carpeta 949 (folio 770 de la planilla), dos productos."""
     d = {"carpeta": "0000100000949", "carpeta_corto": "949", "referencia": "Folio 770", "fecha": "2025-02-06",
          "cotizacion": 1054.5, "flete_seguro": 301.2, "tasa_estadistica": 3,
          "gastos": [{"concepto": "Danzas", "importe": 515.8, "moneda": "USD"},
@@ -34,10 +35,10 @@ class TestCalculo(unittest.TestCase):
         esperado = cif * (1 + 0.156) + gastos * parte          # derechos 12,6 % + tasa 3 % sobre el CIF
         self.assertAlmostEqual(r["costo_unitario"], esperado, places=3)
         self.assertAlmostEqual(c["total"], sum(x["costo_total"] for x in c["renglones"]), places=1)
-        # La formula de la planilla de Francisco: precio x CIF/FOB x (1 + derechos + tasa) x (CIF + gastos)/FOB.
+        # La formula de la planilla anterior: precio x CIF/FOB x (1 + derechos + tasa) x (CIF + gastos)/FOB.
         # Contaba el flete dos veces y ponia derechos sobre los gastos: da mas.
-        francisco = 124.79 * (fob + 301.2) / fob * 1.156 * (fob + 301.2 + gastos) / fob
-        self.assertLess(r["costo_unitario"], francisco)
+        planilla = 124.79 * (fob + 301.2) / fob * 1.156 * (fob + 301.2 + gastos) / fob
+        self.assertLess(r["costo_unitario"], planilla)
         self.assertEqual(c["avisos"], [])
 
     def test_libras_a_kilos(self):
@@ -80,9 +81,9 @@ class TestRegistro(unittest.TestCase):
         self.reg = costos.Costos(Path(self.dir.name) / "costos.json")
 
     def test_guardar_y_vigentes(self):
-        a = self.reg.guardar(_carpeta_949(), "Fran (10.0.0.1)")
+        a = self.reg.guardar(_carpeta_949(), "Ana (10.0.0.1)")
         b = self.reg.guardar(_carpeta_949(carpeta="0000100000980", carpeta_corto="980", referencia="Folio 900",
-                                          fecha="2026-11-01"), "Fran")
+                                          fecha="2026-11-01"), "Ana")
         self.assertEqual([x["id"] for x in self.reg.todos()], [b["id"], a["id"]])   # el mas nuevo primero
         v = {x["codigo"]: x for x in self.reg.vigentes()}
         self.assertEqual(v["1000092"]["carpeta_corto"], "980")
@@ -124,7 +125,7 @@ class TestRegistro(unittest.TestCase):
         self.assertEqual(sin["filas"][0]["origen"], "sin")
 
 
-class TestPlanillaFrancisco(unittest.TestCase):
+class TestPlanillaInventarios(unittest.TestCase):
     def _hojas(self):
         cab = ["Folio", "Orden", "Fecha Factura", "Fecha Imputacion", "nro Invoce", "Posicion SIM", "Compañía", "Tipo de flete", None,
                "ITEM", "QTY", "Stock N", "DESCRIPTION", "Unit Price", "Total Price", "P", "Q", "R", "S", "Derech", None,
@@ -181,6 +182,18 @@ class TestPlanillaFrancisco(unittest.TestCase):
             b = costos.desde_planilla(self._hojas(), [], [])
             self.assertEqual(reg.importar(b, "x")["importados"], 2)
             self.assertEqual(reg.importar(b, "x"), {"importados": 0, "repetidos": 2, "errores": []})
+
+    def test_lo_guardado_antes_se_limpia(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "costos.json"
+            reg = costos.Costos(ruta)
+            reg.importar(costos.desde_planilla(self._hojas(), [], []), "x")
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+            datos[0].update(creado_por="Alguien (10.0.0.9)", nota="Importado de la planilla de Alguien. Ahí el FOB decía 1.")
+            ruta.write_text(json.dumps(datos), encoding="utf-8")
+            r = reg.uno(datos[0]["id"])
+            self.assertEqual((r["creado_por"], r["nota"]), (costos.PLANILLA, costos.NOTA_IMPORTADO + " Ahí el FOB decía 1."))
+            self.assertNotIn("Alguien", ruta.read_text(encoding="utf-8"))
 
     def test_planilla_sin_hoja(self):
         with self.assertRaises(PedidoInvalido):

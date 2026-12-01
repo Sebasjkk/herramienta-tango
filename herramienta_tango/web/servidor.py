@@ -890,7 +890,7 @@ def crear_manejador(contexto):
                     raise DatoInvalido(f"Hace falta leer las carpetas de Tango para atar cada ingreso: {e}") from None
                 borradores = costos.desde_planilla(hojas, imp.get("carpetas") or [], list(imp.get("articulos") or {}))
                 r = reg.importar(borradores, quien)
-                log.info(f"Costos: {quien} importó la planilla de Francisco ({r['importados']} cálculos nuevos)")
+                log.info(f"Costos: {quien} importó la planilla de movimiento de inventarios ({r['importados']} cálculos nuevos)")
             base_tango._cache.pop(("valorizacion",), None)
             return r
 

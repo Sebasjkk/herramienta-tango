@@ -1,7 +1,7 @@
 """
 Costo de ingreso de cada carpeta de importacion: precio del proveedor + flete + derechos + gastos.
 
-Reemplaza la planilla "Movimiento de inventarios" de Francisco. Por carpeta se cargan solo los
+Reemplaza la planilla "Movimiento de inventarios". Por carpeta se cargan solo los
 totales de los papeles del despacho; los productos, cantidades y precios vienen de Tango.
 
 Calculo (todo en dolares):
@@ -14,7 +14,7 @@ Calculo (todo en dolares):
   Costo unitario       = costo del renglon / cantidad          (unidad de compra, ej. lb)
   Costo por u. stock   = costo unitario / equivalencia         (unidad de stock de Tango, ej. kg)
 
-Diferencias con la planilla de Francisco (que daba un 3-5 % mas): ahi el flete entraba dos veces
+Diferencias con esa planilla (que daba un 3-5 % mas): ahi el flete entraba dos veces
 (CIF/FOB multiplicaba a un total que ya tenia el CIF) y los derechos se aplicaban tambien sobre
 los gastos de despacho. Los derechos se cobran sobre el CIF.
 
@@ -43,6 +43,8 @@ EPS = 1e-9
 COEF_MINIMO = 1.0
 COEF_MAXIMO = 2.5
 MONEDAS = ("USD", "$")
+PLANILLA = "Planilla de movimiento de inventarios"
+NOTA_IMPORTADO = "Importado de la planilla de movimiento de inventarios."
 GASTOS_INICIALES = [{"concepto": "Danzas", "importe": None, "moneda": "USD"},
                     {"concepto": "ANA", "importe": None, "moneda": "USD"},
                     {"concepto": "Despacho y gastos", "importe": None, "moneda": "$"}]
@@ -237,9 +239,17 @@ class Costos:
             datos = json.loads(self.ruta.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
+        # Los importados no llevan el nombre de nadie: ni quien los subio ni de quien era la planilla.
+        # Lo guardado por versiones anteriores se corrige una vez en el archivo.
+        cambio = False
         for r in datos:
-            if r.get("origen") == "excel":
-                r["creado_por"] = "Planilla de Francisco"     # no quien la subio
+            if r.get("origen") != "excel":
+                continue
+            nota = re.sub(r"^Importado de la planilla de [^.]*\.", NOTA_IMPORTADO, r.get("nota") or "")
+            if r.get("creado_por") != PLANILLA or nota != (r.get("nota") or ""):
+                r["creado_por"], r["nota"], cambio = PLANILLA, nota, True
+        if cambio:
+            self._guardar(datos)
         return datos
 
     def _guardar(self, datos: list[dict]) -> None:
@@ -297,7 +307,7 @@ class Costos:
         return {"borrado": r.get("referencia") or r.get("carpeta_corto") or str(id_calculo)}
 
     def importar(self, borradores: list[dict], quien: str) -> dict:
-        """Guarda los calculos leidos de la planilla de Francisco que todavia no esten (misma referencia)."""
+        """Guarda los calculos leidos de la planilla que todavia no esten (misma referencia)."""
         with self._lock:
             ya = {(x.get("origen"), x.get("referencia")) for x in self._leer()}
         nuevos, repetidos, errores = [], 0, []
@@ -306,7 +316,7 @@ class Costos:
                 repetidos += 1
                 continue
             try:
-                nuevos.append(self.guardar(b, "Planilla de Francisco", origen="excel")["id"])
+                nuevos.append(self.guardar(b, PLANILLA, origen="excel")["id"])
             except PedidoInvalido as e:
                 errores.append(f"{b['referencia']}: {e}")
         return {"importados": len(nuevos), "repetidos": repetidos, "errores": errores}
@@ -373,11 +383,11 @@ def para_valorizar(por_articulo: dict[str, list[dict]]) -> tuple[dict, dict]:
     return {k: v[0] / v[1] for k, v in por_carpeta.items() if v[1] > EPS}, ultimo
 
 
-# ------------------------------------------------------------------ planilla de Francisco
+# ------------------------------------------------------------------ planilla de movimiento de inventarios
 def _en_libras(f: list, tango: dict | None, cantidad: float) -> bool:
     """En la planilla la cantidad es un numero con formato «50 lb»: la unidad no queda escrita.
     Se deduce, en este orden: de la cantidad en Tango (los polvos se cargan en kg: 22,7 kg = 50 lb),
-    de la formula de Francisco (a lo comprado en lb le divide el coeficiente por 2,2025) y de la
+    de la formula de la planilla (a lo comprado en lb le divide el coeficiente por 2,2025) y de la
     descripcion («POWDER 5 lb»)."""
     if tango and cantidad > EPS:
         en_tango = tango.get("facturado") or tango.get("pedido") or 0
@@ -398,7 +408,7 @@ def _en_libras(f: list, tango: dict | None, cantidad: float) -> bool:
 
 
 def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_tango: list[str]) -> list[dict]:
-    """Lee la hoja de altas de la planilla «Movimiento de inventarios» de Francisco: un bloque por
+    """Lee la hoja de altas de la planilla «Movimiento de inventarios»: un bloque por
     ingreso (encabezado «Item | Cant. | SAP», renglones y, en el ultimo, FOB, CIF, Danzas, ANA,
     Despacho y gastos y cotizacion). carpetas: las de Tango (importaciones), para atar cada bloque
     a su carpeta por el numero de la columna «Orden» y tomar de ahi las equivalencias."""
@@ -445,7 +455,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
                 unidad, sap_txt = unidad or sap_txt.lower(), ""
             k = codigo_sin_ceros(sap_txt) if sap_txt else ""
             codigo = codigos.get(k, sap_txt)
-            # La unidad que escribio Francisco manda: en Tango los polvos se cargan en kg (22,7 kg en vez
+            # La unidad de la planilla manda: en Tango los polvos se cargan en kg (22,7 kg en vez
             # de 50 lb) y el stock es en kg, asi que lo comprado en lb se pasa a kg.
             t = eq_tango.get(k)
             if not unidad and _en_libras(f, t, cantidad):
@@ -469,7 +479,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
         fecha = renglones[0][3] if isinstance(renglones[0][3], (int, float)) else renglones[0][2]
         fecha_iso = (datetime(1899, 12, 30) + timedelta(days=float(fecha))).date().isoformat() if isinstance(fecha, (int, float)) else ""
         suma = sum(i["cantidad"] * i["precio"] for i in items)
-        nota = "Importado de la planilla de Francisco."
+        nota = NOTA_IMPORTADO
         if abs(suma - fob) > 0.5:
             nota += f" Ahí el FOB decía {fob:,.2f} y los productos suman {suma:,.2f}."
         salida.append({
@@ -477,7 +487,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
             "referencia": f"Folio {folio}" + (f" · {orden}" if orden else ""),
             "proveedor": (c or {}).get("proveedor") or _txt(renglones[0][6]),
             "fecha": fecha_iso, "cotizacion": cot,
-            # el flete y seguro sale del CIF que cargo Francisco, sobre el FOB real de los productos
+            # el flete y seguro sale del CIF de la planilla, sobre el FOB real de los productos
             "flete_seguro": round(max(0.0, cif - fob), 2), "tasa_estadistica": TASA_ESTADISTICA,
             "gastos": gastos, "renglones": items, "nota": nota,
         })

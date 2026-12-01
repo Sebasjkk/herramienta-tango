@@ -156,7 +156,7 @@
     const bNuevo = el("button", "boton primario", "Nuevo cálculo"); bNuevo.type = "button";
     bNuevo.addEventListener("click", elegirCarpeta);
     const bXls = el("a", "boton", "Excel de costos para el inventario"); bXls.href = "/costos/vigentes.xlsx"; bXls.setAttribute("download", "");
-    const bImp = el("button", "boton", "Importar planilla de Francisco"); bImp.type = "button";
+    const bImp = el("button", "boton", "Importar planilla de movimiento de inventarios"); bImp.type = "button";
     bImp.addEventListener("click", importarPlanilla);
     acc.append(bNuevo, bXls, bImp);
     frag.append(acc);
@@ -186,7 +186,7 @@
   function tablaCalculos(texto) {
     const ts = tokens(texto);
     const filas = lista.calculos.filter(c => !ts.length || ts.every(t => norm([c.carpeta_corto, c.referencia, c.proveedor, c.fecha].join(" ")).includes(t)));
-    if (!filas.length) return el("p", "aviso", lista.calculos.length ? "Nada coincide con la búsqueda." : "Todavía no hay cálculos. Empezá con «Nuevo cálculo» o importá la planilla de Francisco.");
+    if (!filas.length) return el("p", "aviso", lista.calculos.length ? "Nada coincide con la búsqueda." : "Todavía no hay cálculos. Empezá con «Nuevo cálculo» o importá la planilla de movimiento de inventarios.");
     const t = el("table", "tabla lista-cs"); const h = el("tr");
     for (const [x, c] of [["Carpeta", ""], ["Proveedor", ""], ["Fecha ingreso", ""], ["FOB", "der"], ["Costo total", "der"], ["Coef.", "der"]]) h.append(el("th", c, x));
     const th = el("thead"); th.append(h); const tb = el("tbody");
@@ -259,7 +259,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ importar la planilla de Francisco
+  // ------------------------------------------------------------------ importar la planilla de movimiento de inventarios
   function importarPlanilla() {
     const inp = el("input"); inp.type = "file"; inp.accept = ".xls,.xlsx";
     inp.addEventListener("change", async () => {
@@ -334,7 +334,7 @@
     const quien = x => x ? " por " + x : "";
     $("estado").textContent = !calc.id ? "Sin guardar"
       : calc.modificado ? `Guardado · modificado ${fecha(calc.modificado)}${quien(calc.modificado_por)}`
-      : calc.origen === "excel" ? `Importado de la planilla de Francisco · ${fecha(calc.creado)}`
+      : calc.origen === "excel" ? `Importado de la planilla de movimiento de inventarios · ${fecha(calc.creado)}`
       : `Guardado · ${fecha(calc.creado)}${quien(calc.creado_por)}`;
     const ed = el("div", "editor");
 
