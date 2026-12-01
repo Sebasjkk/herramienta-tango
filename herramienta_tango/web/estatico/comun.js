@@ -59,7 +59,7 @@ window.HT = (() => {
     if (tema === "auto") delete raiz.dataset.tema; else raiz.dataset.tema = tema;
     const oscuro = tema === "oscuro" || (tema === "auto" && oscuroDelEquipo.matches);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = oscuro ? "#12181D" : "#0B6E69";
+    if (meta) meta.content = oscuro ? "#0B0E12" : "#F5F6F8";
     for (const b of document.querySelectorAll(".tema-op")) b.setAttribute("aria-pressed", String(b.dataset.tema === tema));
   }
   function elegirTema(tema) {
@@ -631,6 +631,19 @@ window.HT = (() => {
     armarNav(activo);
     revisarEstado();
     setInterval(revisarEstado, 15000);
+    precargarPantallas();
+  }
+
+  // Pasar de una pantalla a otra sin esperar: al apoyar el mouse sobre el menu (o tocarlo)
+  // el navegador ya baja la pagina (Chrome/Edge). Solo la pagina, no los datos.
+  function precargarPantallas() {
+    try {
+      if (!HTMLScriptElement.supports || !HTMLScriptElement.supports("speculationrules")) return;
+      const s = document.createElement("script");
+      s.type = "speculationrules";
+      s.textContent = JSON.stringify({ prefetch: [{ source: "document", where: { selector_matches: ".app-nav a[href^='/'], .hoja-lista a, .filas a" }, eagerness: "moderate" }] });
+      document.head.append(s);
+    } catch {}
   }
 
   // ---------------------------------------------------------------- recientes
