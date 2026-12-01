@@ -12,12 +12,15 @@ de la empresa consulte Tango sin conocer su API:
     GET /recuentos/<id>.xlsx         Excel del recuento (diferencias y todo lo contado)
     GET /recuentos/<id>/ajuste.xlsx  planilla de Ajustes de stock para importar en Tango (solo diferencias)
     POST /api/recuentos/{crear,contar,estado,borrar,plantilla,referencia}
+    GET /api/ajustes                 ajustes de stock manuales (y si ya esta la plantilla de Ajustes)
+    GET /ajustes/<id>.xlsx           planilla de Ajustes de stock de ese ajuste, para importar en Tango
+    POST /api/ajustes/crear          {"nota", "renglones": [{codigo, partida, descripcion, unidad, tango, real, nueva}]}
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
     GET /api/costos/<id>             un calculo con el costo de cada producto
     GET /costos/<id>.xlsx            ese calculo en Excel
     GET /costos/vigentes.xlsx        costo de ingreso vigente de cada articulo (lo que usa el inventario de Gustavo)
     POST /api/costos/{vista-previa,guardar,borrar,importar}
-    (recuentos y costos se guardan en la Herramienta del servidor de Tango; las otras PCs le reenvian el pedido)
+    (recuentos, ajustes y costos se guardan en la Herramienta del servidor de Tango; las otras PCs le reenvian el pedido)
     GET /api/articulos
     GET /api/depositos
     GET /api/clientes
@@ -152,7 +155,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
-             "/api/recuentos/plantilla", "/api/recuentos/referencia",
+             "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa"}
@@ -171,9 +174,9 @@ def recuentos():
 
 
 def es_ruta_recuento(ruta: str) -> bool:
-    """Lo que se guarda en la Herramienta del servidor de Tango: recuentos y costos de ingreso."""
+    """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "costos"))
+               for x in ("recuentos", "ajustes", "costos"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -310,6 +313,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precios/cambios": lambda qs, f: (s().editor.registro.ultimos(300), time.time()),
         "/api/mezclas": lambda qs, f: (s().mezclas.registro.todas(), time.time()),
         "/api/recuentos": lambda qs, f: (_lista_recuentos(), time.time()),
+        "/api/ajustes": lambda qs, f: (_lista_ajustes(), time.time()),
         "/api/costos": lambda qs, f: (_lista_costos(), time.time()),
         "/api/listas/importar/estado": lambda qs, f: (s().importador.estado(), time.time()),
         "/api/listas/restaurar/estado": lambda qs, f: (s().editor.estado_restauracion(), time.time()),
@@ -325,16 +329,25 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
     }
 
 
-def _lista_recuentos() -> dict:
+def _info_plantilla() -> dict | None:
+    """La plantilla de Ajustes de stock de Tango (la usan los recuentos y los ajustes manuales)."""
     from ..recuentos import describir_plantilla, ruta_plantilla
-    plantilla = None
-    if ruta_plantilla().exists():
-        try:
-            info = describir_plantilla(ruta_plantilla().read_bytes())
-            plantilla = {"hoja": info["hoja"], "cargada": datetime.fromtimestamp(ruta_plantilla().stat().st_mtime).isoformat(timespec="seconds")}
-        except DatoInvalido:
-            plantilla = None
-    return {"recuentos": recuentos().todos(), "plantilla": plantilla}
+    if not ruta_plantilla().exists():
+        return None
+    try:
+        info = describir_plantilla(ruta_plantilla().read_bytes())
+    except DatoInvalido:
+        return None
+    return {"hoja": info["hoja"], "cargada": datetime.fromtimestamp(ruta_plantilla().stat().st_mtime).isoformat(timespec="seconds")}
+
+
+def _lista_recuentos() -> dict:
+    return {"recuentos": recuentos().todos(), "plantilla": _info_plantilla()}
+
+
+def _lista_ajustes() -> dict:
+    from .. import ajustes
+    return {"ajustes": ajustes.registro().todos(), "plantilla": _info_plantilla()}
 
 
 def _lista_costos() -> dict:
@@ -670,6 +683,16 @@ def crear_manejador(contexto):
                     contenido = recuentos().planilla_ajuste(int(id_texto)) if ajuste else recuentos().excel(int(id_texto))
                     self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
                                     {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
+                elif url.path.startswith("/ajustes/") and url.path.endswith(".xlsx"):
+                    from .. import ajustes
+                    id_texto = url.path[len("/ajustes/"):-5]
+                    if not id_texto.isdigit():
+                        raise PedidoInvalido("Ajuste inválido.")
+                    r = ajustes.registro().uno(int(id_texto))
+                    nombre = f"Ajuste de stock {r['id']} {r['creado'][:10]}.xlsx"
+                    contenido = ajustes.registro().planilla(int(id_texto))
+                    self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
+                                    {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/costos/") and url.path.endswith(".xlsx"):
                     from .. import costos
                     resto = url.path[len("/costos/"):-5]
@@ -807,6 +830,10 @@ def crear_manejador(contexto):
                     r = self._post_recuento(ruta, datos, texto, entero, quien)
                 elif ruta.startswith("/api/costos/"):
                     r = self._post_costos(ruta, datos, texto, entero, quien)
+                elif ruta == "/api/ajustes/crear":
+                    from .. import ajustes
+                    r = ajustes.registro().crear(datos.get("renglones"), texto("nota"), quien)
+                    log.info(f"Ajustes de stock: {quien} armó el ajuste {r['id']} ({len(r['renglones'])} renglones)")
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":

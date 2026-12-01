@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Ajuste de stock | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .bloque { padding: 4px 0 14px; margin-bottom: 16px; }
+  .bloque h2 { font-size: 1rem; margin: 12px 18px 4px; }
+  .bloque > .nota { margin: 0 18px 10px; }
+  .bloque .buscador { margin: 6px 18px 0; }
+
+  .resultados { list-style: none; margin: 8px 18px 0; padding: 0; }
+  .resultados li { border-top: 1px solid var(--linea); }
+  .resultados li:first-child { border-top: 0; }
+  .resultados button { all: unset; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; gap: 12px;
+                       padding: 9px 6px; cursor: pointer; border-radius: 8px; }
+  .resultados button:hover, .resultados button:focus-visible { background: var(--patina-suave); }
+  .resultados b { font-variant-numeric: tabular-nums; }
+  .resultados span.d { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .resultados small { color: var(--plomo); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .resultados .ya small { color: var(--patina); }
+
+  .art { padding: 12px 16px 10px; margin-bottom: 10px; }
+  .art-cab { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .art-cab h3 { font-size: .98rem; margin: 0; overflow-wrap: anywhere; }
+  .art-cab h3 small { display: block; font-weight: 400; color: var(--plomo); font-size: .8rem; margin-top: 1px; }
+  .lote { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px 10px; align-items: center;
+          padding: 9px 0; border-top: 1px dashed var(--linea); margin-top: 8px; }
+  .lote .nom b { display: block; font-size: .92rem; overflow-wrap: anywhere; }
+  .lote .nom small { color: var(--plomo); font-size: .8rem; }
+  .lote input { text-align: right; font-variant-numeric: tabular-nums; padding: 8px 10px; }
+  .lote .info-c { grid-column: 1 / -1; font-size: .78rem; min-height: 0; }
+  .dif { font-weight: 700; font-size: .76rem; padding: 1px 8px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+  .dif.ok { background: var(--patina-suave); color: var(--patina-oscura); }
+  .dif.mas { background: var(--ambar-suave); color: var(--ambar); }
+  .dif.menos { background: var(--oxido-suave); color: var(--oxido); }
+  .agregar-lote { margin-top: 8px; font-size: .82rem; }
+
+  .titulo-seccion { font-size: 1rem; margin: 18px 2px 8px; }
+  .acciones-cierre { display: flex; gap: 8px; }
+  .cierre { padding: 14px 18px; display: grid; gap: 10px; margin-bottom: 16px; }
+  .cierre .fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .cierre .resumen { font-size: .9rem; color: var(--plomo); }
+  .cierre .resumen b { color: var(--grafito); }
+
+  .hist { list-style: none; margin: 0; padding: 0; }
+  .hist > li { padding: 12px 18px; border-top: 1px solid var(--linea); }
+  .hist > li:first-child { border-top: 0; }
+  .hist .cab { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .hist small { color: var(--plomo); font-size: .8rem; }
+  .hist details { margin-top: 4px; font-size: .85rem; }
+  .hist summary { cursor: pointer; color: var(--patina); font-weight: 600; font-size: .82rem; }
+
+  table.cambios { width: 100%; border-collapse: collapse; font-size: .85rem; margin: 6px 0; }
+  table.cambios th, table.cambios td { padding: 5px 6px; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
+  table.cambios td.n, table.cambios th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.cambios th { font-size: .78rem; color: var(--plomo); font-weight: 600; }
+  .entrada { color: var(--ambar); font-weight: 700; }
+  .salida { color: var(--oxido); font-weight: 700; }
+  .tabla-scroll { overflow-x: auto; max-height: 50vh; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Ajuste de stock</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div id="contenido"></div>
+      <p class="pie">Se ajusta el depósito Central. Escribís el stock real de uno o más artículos (lote por lote si llevan partidas) y la Herramienta arma la planilla de Ajustes de stock con la diferencia: lo que sobra entra y lo que falta sale. Tango no cambia hasta que se importa esa planilla en Stock &gt; Movimientos masivos &gt; Ajustes de stock. Cada ajuste queda guardado con quién lo hizo y cuánto decía Tango.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("ajuste-stock");
+  const { $, el, norm, tokens, num, unidad, pedir, cajaError, escribir, ventana, campo, avisar } = HT;
+  const EPS = 0.0001;
+  const MAX_RESULTADOS = 15;
+  const CLAVE_BORRADOR = "ht_ajuste_borrador";
+
+  let lista = null;                  // {ajustes, plantilla}
+  let stock = new Map();             // codigo -> {codigo, descripcion, unidad, partidas, lotes: Map(partida -> saldo), _t}
+  let seleccion = [];                // [{codigo, lotes: [{partida, real (texto), nueva}]}]
+  let actualizado = null;
+
+  const leerNumero = t => { t = String(t ?? "").trim(); if (!t) return NaN; return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
+  const r4 = n => Math.round(n * 1e4) / 1e4;
+  const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
+  const esCentral = d => norm(d).replace(/^\d+\s*/, "") === "central";
+  const tangoDe = (codigo, partida) => ((stock.get(codigo) || {}).lotes || new Map()).get(partida) || 0;
+
+  try { seleccion = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || "[]"); } catch { seleccion = []; }
+  if (!Array.isArray(seleccion)) seleccion = [];
+  const guardarBorrador = () => { try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify(seleccion)); } catch {} };
+
+  // ---------------------------------------------------------------- datos
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando Tango…";
+    try {
+      const [l, sp, sa, ar] = await Promise.all([pedir("/api/ajustes", true), pedir("/api/stock/partidas", forzar),
+                                                 pedir("/api/stock/articulos", forzar), pedir("/api/articulos", forzar)]);
+      lista = l.datos;
+      armarStock(sp.datos, sa.datos, ar.datos);
+      actualizado = new Date(sp.actualizado);
+      $("estado").textContent = "Tango de las " + HT.hora(actualizado) + " h";
+      dibujar();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  function armarStock(partidas, saldosArt, articulos) {
+    stock = new Map();
+    const conPartidas = new Set(partidas.map(p => p.codigo_articulo));
+    for (const a of articulos) {
+      if (a.lleva_stock === false) continue;
+      stock.set(a.codigo, { codigo: a.codigo, descripcion: a.descripcion || "", unidad: a.unidad || "", sinonimo: a.sinonimo || "",
+                            partidas: !!a.usa_partidas || conPartidas.has(a.codigo), lotes: new Map() });
+    }
+    const item = (codigo, desc, um) => {
+      let x = stock.get(codigo);
+      if (!x) { x = { codigo, descripcion: desc || "", unidad: um || "", sinonimo: "", partidas: false, lotes: new Map() }; stock.set(codigo, x); }
+      if (!x.unidad) x.unidad = um || "";
+      return x;
+    };
+    for (const p of partidas) {
+      if (!esCentral(p.deposito)) continue;
+      const x = item(p.codigo_articulo, p.descripcion, p.unidad);
+      x.partidas = true;
+      if (Math.abs(p.saldo) > EPS) x.lotes.set(p.partida, r4((x.lotes.get(p.partida) || 0) + p.saldo));
+    }
+    for (const s of saldosArt) {
+      if (!esCentral(s.deposito) || conPartidas.has(s.codigo_articulo)) continue;
+      const x = item(s.codigo_articulo, s.descripcion, s.unidad);
+      if (x.partidas) continue;
+      if (Math.abs(s.saldo) > EPS) x.lotes.set("", r4((x.lotes.get("") || 0) + s.saldo));
+    }
+    for (const x of stock.values()) {
+      const t = norm([x.codigo, x.descripcion, x.sinonimo, ...x.lotes.keys()].join(" "));
+      x._t = t + " " + t.replace(/[^\p{L}\p{N} ]/gu, "");
+    }
+  }
+
+  const totalTango = x => [...x.lotes.values()].reduce((s, v) => s + v, 0);
+
+  // ---------------------------------------------------------------- pantalla
+  function dibujar() {
+    const frag = [];
+    if (!lista.plantilla) frag.push(cajaPlantilla());
+    frag.push(cajaBuscar(), cajaSeleccion());
+    frag.push(cajaHistorial());
+    $("contenido").replaceChildren(...frag);
+  }
+
+  function cajaBuscar() {
+    const caja = el("section", "tarjeta bloque");
+    caja.append(el("h2", "", "Agregar artículos"));
+    caja.append(el("p", "nota", "Buscá por código, descripción o partida y tocá el artículo para agregarlo. Podés agregar los que quieras."));
+    const busc = el("div", "buscador");
+    busc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
+    const q = el("input"); q.id = "q"; q.type = "search"; q.autocomplete = "off"; q.spellcheck = false; q.enterKeyHint = "search";
+    q.placeholder = "Código, descripción o partida"; q.setAttribute("aria-label", "Buscar artículo");
+    const limpiar = el("button", "limpiar", "×"); limpiar.type = "button"; limpiar.hidden = true; limpiar.setAttribute("aria-label", "Borrar búsqueda");
+    busc.append(q, limpiar);
+    const ul = el("ul", "resultados"); ul.id = "resultados";
+    caja.append(busc, ul);
+    HT.conectarBuscador(q, limpiar, () => dibujarResultados());
+    q.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const b = $("resultados").querySelector("button"); if (b) b.click();
+    });
+    return caja;
+  }
+
+  function dibujarResultados() {
+    const ul = $("resultados"); if (!ul) return;
+    const q = $("q").value;
+    const ts = tokens(q).map(t => t.replace(/^0+(?=\d)/, ""));
+    if (!ts.length) { ul.replaceChildren(); return; }
+    const exacto = [...stock.values()].find(x => norm(x.codigo) === norm(q) || HT.sinCeros(x.codigo) === HT.sinCeros(q.trim()));
+    let res = [...stock.values()].filter(x => ts.every(t => x._t.includes(t)));
+    res.sort((a, b) => (b === exacto) - (a === exacto) || (b.lotes.size > 0) - (a.lotes.size > 0) || a.codigo.localeCompare(b.codigo, "es", { numeric: true }));
+    const items = res.slice(0, MAX_RESULTADOS).map(x => {
+      const ya = seleccion.some(s => s.codigo === x.codigo);
+      const li = el("li", ya ? "ya" : "");
+      const b = el("button"); b.type = "button";
+      b.append(el("b", "", x.codigo), el("span", "d", x.descripcion),
+               el("small", "", ya ? "Agregado ✓" : `Tango: ${num(r4(totalTango(x)))} ${unidad(x.unidad)}`));
+      b.addEventListener("click", () => agregar(x.codigo));
+      li.append(b);
+      return li;
+    });
+    if (!items.length) items.push(el("li", "nota", "No encontré artículos con eso."));
+    else if (res.length > MAX_RESULTADOS) items.push(el("li", "nota", `Y ${res.length - MAX_RESULTADOS} más: escribí algo más preciso.`));
+    ul.replaceChildren(...items);
+  }
+
+  function agregar(codigo) {
+    const x = stock.get(codigo); if (!x) return;
+    let s = seleccion.find(y => y.codigo === codigo);
+    if (!s) {
+      s = { codigo, lotes: [] };
+      seleccion.push(s);
+      guardarBorrador();
+    }
+    $("q").value = ""; $("q").dispatchEvent(new Event("input"));
+    redibujarSeleccion();
+    const t = document.querySelector(`.art[data-codigo="${CSS.escape(codigo)}"] input`);
+    if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
+  }
+
+  // lotes que se muestran de un articulo: los que tienen saldo en Central + los agregados a mano
+  function lotesDe(s) {
+    const x = stock.get(s.codigo) || { lotes: new Map(), partidas: false };
+    const nombres = [...x.lotes.keys()];
+    for (const l of s.lotes) if (!nombres.includes(l.partida)) nombres.push(l.partida);
+    if (!nombres.length && !x.partidas) nombres.push("");
+    return nombres.sort((a, b) => a.localeCompare(b, "es", { numeric: true })).map(p => {
+      const g = s.lotes.find(l => l.partida === p);
+      return { partida: p, tango: tangoDe(s.codigo, p), real: g ? g.real : "", nueva: g ? !!g.nueva : false };
+    });
+  }
+
+  // renglones que van al ajuste (con stock real escrito y distinto de Tango)
+  function renglones() {
+    const salida = [];
+    for (const s of seleccion) {
+      const x = stock.get(s.codigo) || {};
+      for (const l of lotesDe(s)) {
+        if (String(l.real).trim() === "") continue;
+        const real = leerNumero(l.real);
+        if (!isFinite(real) || real < 0) continue;
+        const dif = r4(real - l.tango);
+        if (Math.abs(dif) < EPS) continue;
+        salida.push({ codigo: s.codigo, partida: l.partida, descripcion: x.descripcion || "", unidad: x.unidad || "",
+                      tango: l.tango, real, nueva: l.nueva, diferencia: dif });
+      }
+    }
+    return salida;
+  }
+
+  function cajaSeleccion() {
+    const caja = el("section"); caja.id = "seleccion";
+    llenarSeleccion(caja);
+    return caja;
+  }
+
+  function redibujarSeleccion() {
+    const c = $("seleccion"); if (c) llenarSeleccion(c);
+    dibujarResultados();
+  }
+
+  function llenarSeleccion(caja) {
+    const hijos = [];
+    if (seleccion.length) hijos.push(el("h2", "titulo-seccion", "Para ajustar"));
+    for (const s of seleccion) hijos.push(tarjeta(s));
+    if (seleccion.length) hijos.push(cajaCierre());
+    caja.replaceChildren(...hijos);
+  }
+
+  function tarjeta(s) {
+    const x = stock.get(s.codigo) || { codigo: s.codigo, descripcion: "(no está en Tango)", unidad: "", partidas: false, lotes: new Map() };
+    const u = unidad(x.unidad);
+    const t = el("article", "tarjeta art"); t.dataset.codigo = s.codigo;
+    const cab = el("div", "art-cab");
+    const h = el("h3", "", s.codigo); h.append(el("small", "", x.descripcion));
+    const quitar = el("button", "boton-texto", "Quitar"); quitar.type = "button";
+    quitar.addEventListener("click", () => { seleccion = seleccion.filter(y => y !== s); guardarBorrador(); redibujarSeleccion(); });
+    cab.append(h, quitar); t.append(cab);
+    const lotes = lotesDe(s);
+    if (!lotes.length) t.append(el("p", "nota", "Tango no tiene lotes con saldo en Central. Si hay stock, agregá el lote."));
+    for (const l of lotes) t.append(filaLote(s, x, l, u));
+    if (x.partidas) {
+      const b = el("button", "boton-texto agregar-lote", "+ Lote que no está en Tango"); b.type = "button";
+      b.addEventListener("click", () => loteNuevo(s)); t.append(b);
+    }
+    return t;
+  }
+
+  function filaLote(s, x, l, u) {
+    const f = el("div", "lote");
+    const nom = el("div", "nom");
+    nom.append(el("b", "", l.partida || (x.partidas ? "(sin partida)" : "Stock")),
+               el("small", "", `Tango: ${num(l.tango)} ${u}` + (l.nueva ? " · lote nuevo" : "")));
+    const inp = el("input", "campo"); inp.inputMode = "decimal"; inp.autocomplete = "off";
+    inp.placeholder = "Real" + (u ? ` (${u})` : "");
+    inp.setAttribute("aria-label", `Stock real de ${s.codigo} ${l.partida}`);
+    inp.value = l.real;
+    const info = el("div", "info-c");
+    const pintar = () => {
+      const v = inp.value.trim();
+      info.replaceChildren();
+      if (!v) return;
+      const n = leerNumero(v);
+      if (!isFinite(n) || n < 0) { info.append(el("span", "dif menos", "Cantidad inválida")); return; }
+      const d = r4(n - l.tango);
+      info.append(el("span", "dif " + (Math.abs(d) < EPS ? "ok" : d > 0 ? "mas" : "menos"),
+                     Math.abs(d) < EPS ? "Igual que Tango: no se ajusta" : `${d > 0 ? "Entra" : "Sale"} ${num(Math.abs(d))} ${u}`));
+    };
+    inp.addEventListener("input", () => {
+      let g = s.lotes.find(y => y.partida === l.partida);
+      if (!g) { g = { partida: l.partida, real: "", nueva: l.nueva }; s.lotes.push(g); }
+      g.real = inp.value;
+      guardarBorrador(); pintar(); actualizarResumen();
+    });
+    inp.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const todos = [...document.querySelectorAll("#seleccion .lote input")];
+      const sig = todos[todos.indexOf(inp) + 1];
+      if (sig) sig.focus(); else $("q").focus();
+    });
+    pintar();
+    f.append(nom, inp, info);
+    return f;
+  }
+
+  function loteNuevo(s) {
+    ventana("Lote que no está en Tango", (d, cerrar) => {
+      d.append(el("p", "", `Para ${s.codigo}. Va como entrada con ese número de partida.`));
+      const f = el("form");
+      const i = campo(f, "Número de partida", { maxLength: 30, autocomplete: "off" });
+      const { ok, error } = HT.botones(f, "Agregar", cerrar);
+      f.addEventListener("submit", ev => {
+        ev.preventDefault();
+        const p = i.value.trim();
+        if (!p) { error("Escribí el número de partida."); return; }
+        if (lotesDe(s).some(l => norm(l.partida) === norm(p))) { error("Ese lote ya está en la lista."); return; }
+        s.lotes.push({ partida: p, real: "", nueva: true });
+        guardarBorrador(); cerrar(); redibujarSeleccion();
+        const fila = [...document.querySelectorAll(`.art[data-codigo="${CSS.escape(s.codigo)}"] .lote`)].find(n => n.querySelector("b").textContent === p);
+        if (fila) fila.querySelector("input").focus();
+      });
+      d.append(f);
+      setTimeout(() => i.focus(), 50);
+      void ok;
+    });
+  }
+
+  function cajaCierre() {
+    const c = el("section", "tarjeta cierre");
+    const nota = el("input", "campo"); nota.id = "nota"; nota.maxLength = 200; nota.placeholder = "Motivo (opcional): ej. merma, rotura, error de carga";
+    nota.setAttribute("aria-label", "Motivo del ajuste");
+    try { nota.value = localStorage.getItem(CLAVE_BORRADOR + "_nota") || ""; } catch {}
+    nota.addEventListener("input", () => { try { localStorage.setItem(CLAVE_BORRADOR + "_nota", nota.value); } catch {} });
+    const fila = el("div", "fila");
+    const res = el("span", "resumen"); res.id = "resumen";
+    const acc = el("div", "acciones-cierre");
+    const vaciar = el("button", "boton", "Vaciar"); vaciar.type = "button";
+    vaciar.addEventListener("click", () => { seleccion = []; guardarBorrador(); try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {} redibujarSeleccion(); });
+    const b = el("button", "boton primario", "Armar planilla para Tango"); b.type = "button"; b.id = "armar";
+    b.addEventListener("click", confirmar);
+    acc.append(vaciar, " ", b);
+    fila.append(res, acc);
+    c.append(nota, fila);
+    setTimeout(actualizarResumen, 0);
+    return c;
+  }
+
+  function actualizarResumen() {
+    const res = $("resumen"); if (!res) return;
+    const rs = renglones();
+    const ent = rs.filter(r => r.diferencia > 0).length;
+    res.replaceChildren();
+    if (!rs.length) res.append("Escribí el stock real de lo que quieras ajustar.");
+    else res.append(el("b", "", `${rs.length} ${rs.length === 1 ? "renglón" : "renglones"}`), ` · ${ent} entran · ${rs.length - ent} salen`);
+    $("armar").disabled = !rs.length;
+  }
+
+  function tablaCambios(rs) {
+    const t = el("table", "cambios");
+    t.innerHTML = '<thead><tr><th>Artículo</th><th>Lote</th><th class="n">Tango</th><th class="n">Real</th><th class="n">Ajuste</th></tr></thead>';
+    const tb = el("tbody");
+    for (const r of rs) {
+      const tr = el("tr"); const u = unidad(r.unidad);
+      const a = el("td"); a.append(el("b", "", r.codigo), el("br"), el("small", "", r.descripcion));
+      const aj = el("td", "n"); aj.append(el("span", r.diferencia > 0 ? "entrada" : "salida", `${r.diferencia > 0 ? "Entra" : "Sale"} ${num(Math.abs(r.diferencia))} ${u}`));
+      tr.append(a, el("td", "", r.partida || "—"), el("td", "n", `${num(r.tango)} ${u}`), el("td", "n", `${num(r.real)} ${u}`), aj);
+      tb.append(tr);
+    }
+    t.append(tb);
+    const w = el("div", "tabla-scroll"); w.append(t);
+    return w;
+  }
+
+  async function confirmar() {
+    if (!lista.plantilla) { pedirPlantilla(); return; }
+    const b = $("armar"); b.disabled = true;
+    const antes = renglones();
+    // el saldo de Tango puede haber cambiado (un remito): se vuelve a leer antes de armar
+    try {
+      const [sp, sa, ar] = await Promise.all([pedir("/api/stock/partidas", true), pedir("/api/stock/articulos", true), pedir("/api/articulos", false)]);
+      armarStock(sp.datos, sa.datos, ar.datos);
+      actualizado = new Date(sp.actualizado);
+      $("estado").textContent = "Tango de las " + HT.hora(actualizado) + " h";
+    } catch (e) { b.disabled = false; avisar("No se pudo leer el stock de Tango: " + e.message); return; }
+    const rs = renglones();
+    const cambio = rs.length !== antes.length || rs.some((r, i) => Math.abs(r.tango - antes[i].tango) > EPS);
+    if (cambio) {
+      redibujarSeleccion();
+      avisar("El stock de Tango cambió mientras tanto: revisá las diferencias y volvé a tocar Armar planilla", null, 8);
+      return;
+    }
+    if (!rs.length) { avisar("No hay nada que ajustar"); actualizarResumen(); return; }
+    b.disabled = false;
+    ventana("¿Armar este ajuste?", (d, cerrar) => {
+      d.append(el("p", "", `Depósito Central · ${rs.length} ${rs.length === 1 ? "renglón" : "renglones"}. Se guarda en el historial y se descarga la planilla para importar en Tango.`));
+      d.append(tablaCambios(rs));
+      const f = el("form");
+      const { ok, error } = HT.botones(f, "Guardar y descargar", cerrar);
+      f.addEventListener("submit", async ev => {
+        ev.preventDefault(); ok.disabled = true; error("");
+        try {
+          const r = (await escribir("/api/ajustes/crear", { nota: ($("nota") || {}).value || "", renglones: rs })).datos;
+          seleccion = []; guardarBorrador(); try { localStorage.removeItem(CLAVE_BORRADOR + "_nota"); } catch {}
+          cerrar();
+          location.href = `/ajustes/${r.id}.xlsx`;
+          pasosTango(r);
+          lista = (await pedir("/api/ajustes", true)).datos;
+          dibujar();
+        } catch (e) { error(e.message); ok.disabled = false; }
+      });
+      d.append(f);
+    });
+  }
+
+  function pasosTango(r) {
+    ventana(`Ajuste ${r.id} listo`, (d, cerrar) => {
+      d.append(el("p", "", "Se descargó la planilla. Para que Tango cambie hay que importarla:"));
+      const pasos = el("ol", "nota");
+      for (const t of ["En Tango: Stock > Movimientos masivos > Ajustes de stock > Registrar ajuste.",
+                       "Elegí el tipo de comprobante (AJU no valorizado) y subí la planilla.",
+                       "Si Tango devuelve una planilla de errores, mirá la columna Error."]) pasos.append(el("li", "", t));
+      d.append(pasos);
+      const acc = el("div", "acciones");
+      const a = el("a", "boton", "Descargar de nuevo"); a.href = `/ajustes/${r.id}.xlsx`;
+      const c = el("button", "boton primario", "Listo"); c.type = "button"; c.addEventListener("click", cerrar);
+      acc.append(a, c); d.append(acc);
+    });
+  }
+
+  // ---------------------------------------------------------------- plantilla de Tango
+  function cajaPlantilla() {
+    const caja = el("section", "info");
+    caja.append(el("p", "", "Falta cargar una vez la plantilla de Ajustes de stock de Tango (la planilla se arma sobre ella). En Tango: Stock > Movimientos masivos > Ajustes de stock > Exportar plantilla vacía, y subí ese archivo sin modificarlo."));
+    const b = el("button", "boton primario", "Cargar plantilla"); b.type = "button";
+    b.addEventListener("click", subirPlantilla);
+    caja.append(b);
+    return caja;
+  }
+
+  function pedirPlantilla() {
+    ventana("Falta la plantilla de Tango", (d, cerrar) => {
+      d.append(el("p", "", "En Tango: Stock > Movimientos masivos > Ajustes de stock > Exportar plantilla vacía. Después tocá «Cargar plantilla» y elegí ese archivo, sin modificarlo. Se carga una sola vez."));
+      const acc = el("div", "acciones");
+      const x = el("button", "boton", "Cancelar"); x.type = "button"; x.addEventListener("click", cerrar);
+      const b = el("button", "boton primario", "Cargar plantilla"); b.type = "button";
+      b.addEventListener("click", () => { cerrar(); subirPlantilla(); });
+      acc.append(x, b); d.append(acc);
+    });
+  }
+
+  function subirPlantilla() {
+    const i = el("input"); i.type = "file"; i.accept = ".xlsx";
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await escribir("/api/recuentos/plantilla", { archivo })).datos;
+        avisar(`Plantilla cargada (hoja «${d.hoja}»)`);
+        lista = (await pedir("/api/ajustes", true)).datos;
+        dibujar();
+      } catch (e) { avisar(e.message); }
+    });
+    i.click();
+  }
+
+  // ---------------------------------------------------------------- historial
+  function cajaHistorial() {
+    const caja = el("section", "tarjeta bloque");
+    caja.append(el("h2", "", "Ajustes anteriores"));
+    if (!lista.ajustes.length) { caja.append(el("p", "nota", "Todavía no se hizo ningún ajuste.")); return caja; }
+    const ul = el("ul", "hist");
+    for (const a of lista.ajustes.slice(0, 50)) {
+      const li = el("li");
+      const cab = el("div", "cab");
+      const izq = el("div");
+      izq.append(el("b", "", `Ajuste ${a.id}`), " ",
+                 el("small", "", `${fechaHora(a.creado)} · ${quienCorto(a.creado_por)} · ${a.renglones.length} ${a.renglones.length === 1 ? "renglón" : "renglones"}`));
+      const dl = el("a", "boton-texto", "Planilla"); dl.href = `/ajustes/${a.id}.xlsx`;
+      cab.append(izq, dl);
+      li.append(cab);
+      if (a.nota) li.append(el("small", "", a.nota));
+      const det = el("details");
+      det.append(el("summary", "", "Ver detalle"));
+      det.addEventListener("toggle", () => { if (det.open && det.children.length === 1) det.append(tablaCambios(a.renglones)); });
+      li.append(det);
+      ul.append(li);
+    }
+    caja.append(ul);
+    return caja;
+  }
+
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>
