@@ -167,7 +167,9 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/categorias/inventario", "/api/actividad/anotar",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
-                 "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa"}
+                 "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
+                 # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
+                 "/api/ajustes/crear", "/api/precios/ajuste", "/api/precios/ajuste/vista-previa", "/api/mezclas/crear"}
 
 _recuentos = None
 _recuentos_lock = threading.Lock()
@@ -839,7 +841,11 @@ def crear_manejador(contexto):
             try:
                 largo = int(self.headers.get("Content-Length") or 0)
                 if largo > maximo:
-                    self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
+                    # Se lee (y se descarta) lo que mando antes de contestar: si se corta la conexion a mitad del
+                    # envio, el navegador no ve la respuesta y solo dice "Failed to fetch".
+                    if largo <= MAX_CUERPO_INVENTARIO:
+                        self.rfile.read(largo)
+                    self._json(413, {"ok": False, "error": "Son demasiados datos para enviar de una vez: partilo en partes más chicas."})
                     return None
                 cuerpo = self.rfile.read(largo) if largo else b"{}"
                 datos = json.loads(cuerpo.decode("utf-8") or "{}")
