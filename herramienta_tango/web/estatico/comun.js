@@ -4,7 +4,8 @@
 // actualiza y trae utilidades para pedir datos y dar formato.
 //
 // Cada pagina incluye este archivo y llama a HT.iniciar("<id del modulo>").
-// Para agregar un modulo nuevo se suma a MODULOS.
+// Para agregar un modulo nuevo se suma a MODULOS (con su seccion). El menu muestra las SECCIONES;
+// adentro de una seccion con varias pantallas, arriba de cada una van pestañas para pasar de una a otra.
 window.HT = (() => {
   "use strict";
 
@@ -29,27 +30,51 @@ window.HT = (() => {
     usuarios: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.6.7 2.6 2.2 3 4.6"/>',
     persona: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.9 3.7-6 7.5-6s6.7 2.1 7.5 6"/>',
   };
-  // grupo: titulo de la seccion del menu (los modulos de un grupo van seguidos)
+  // Secciones del menu. Las que tienen varias pantallas muestran pestañas arriba de cada una.
   // movil: va en la barra de abajo del celular; el resto queda en "Más"
-  const MODULOS = [
-    { id: "inicio", titulo: "Inicio", corto: "Inicio", href: "/", icono: "inicio", movil: true },
-    { id: "buscar", titulo: "Buscar artículo", corto: "Buscar", href: "/buscar", icono: "buscar", movil: true },
-    { id: "clientes", grupo: "Ventas", titulo: "Clientes", corto: "Clientes", href: "/clientes", icono: "usuarios" },
-    { id: "pedidos", grupo: "Ventas", titulo: "Pedidos", corto: "Pedidos", href: "/pedidos", icono: "pedidos" },
-    { id: "remitos", grupo: "Ventas", titulo: "Remitos", corto: "Remitos", href: "/remitos", icono: "remitos" },
-    { id: "cotizaciones", grupo: "Ventas", titulo: "Cotizaciones", corto: "Cotiz.", href: "/cotizaciones", icono: "cotizaciones" },
-    { id: "precios", grupo: "Ventas", titulo: "Listas de precios", corto: "Precios", href: "/precios", icono: "precios" },
-    { id: "precio-sugerido", grupo: "Ventas", titulo: "Precio sugerido", corto: "Sugerido", href: "/precio-sugerido", icono: "sugerido" },
-    { id: "stock", grupo: "Stock", titulo: "Stock por partida", corto: "Stock", href: "/stock", icono: "stock", movil: true },
-    { id: "recuento", grupo: "Stock", titulo: "Recuento", corto: "Recuento", href: "/recuento", icono: "recuento" },
-    { id: "ajuste-stock", grupo: "Stock", titulo: "Ajuste de stock", corto: "Ajuste", href: "/ajuste-stock", icono: "ajuste" },
-    { id: "mezclas", grupo: "Stock", titulo: "Mezclas", corto: "Mezclas", href: "/mezclas", icono: "mezclas", movil: true },
-    { id: "valorizacion", grupo: "Stock", titulo: "Valorización", corto: "Valor", href: "/valorizacion", icono: "plata" },
-    { id: "etiquetas", grupo: "Stock", titulo: "Etiquetas de envío", corto: "Etiquetas", href: "/etiquetas", icono: "etiquetas" },
-    { id: "carpetas", grupo: "Importaciones", titulo: "Carpetas", corto: "Carpetas", href: "/importaciones", icono: "barco" },
-    { id: "en-camino", grupo: "Importaciones", titulo: "En camino", corto: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
-    { id: "costos", grupo: "Importaciones", titulo: "Costos", corto: "Costos", href: "/costos", icono: "plata" },
+  const SECCIONES = [
+    { id: "inicio", titulo: "Inicio", corto: "Inicio", icono: "inicio", movil: true },
+    { id: "buscar", titulo: "Buscar artículo", corto: "Buscar", icono: "buscar", movil: true },
+    { id: "clientes", titulo: "Clientes", corto: "Clientes", icono: "usuarios" },
+    { id: "ventas", titulo: "Ventas", corto: "Ventas", icono: "cotizaciones", movil: true },
+    { id: "precios", titulo: "Precios", corto: "Precios", icono: "precios" },
+    { id: "stock", titulo: "Stock", corto: "Stock", icono: "stock", movil: true },
+    { id: "inventario", titulo: "Inventario", corto: "Inventario", icono: "recuento" },
+    { id: "importaciones", titulo: "Importaciones", corto: "Import.", icono: "barco" },
   ];
+  // Pantallas, en el orden de sus pestañas. grupo = titulo de su seccion (lo muestra el buscador Ctrl K)
+  const MODULOS = [
+    { id: "inicio", seccion: "inicio", titulo: "Inicio", href: "/", icono: "inicio" },
+    { id: "buscar", seccion: "buscar", titulo: "Buscar artículo", href: "/buscar", icono: "buscar" },
+    { id: "clientes", seccion: "clientes", titulo: "Clientes", href: "/clientes", icono: "usuarios" },
+    { id: "cotizaciones", seccion: "ventas", titulo: "Cotizaciones", href: "/cotizaciones", icono: "cotizaciones" },
+    { id: "pedidos", seccion: "ventas", titulo: "Pedidos", href: "/pedidos", icono: "pedidos" },
+    { id: "remitos", seccion: "ventas", titulo: "Remitos", href: "/remitos", icono: "remitos" },
+    { id: "etiquetas", seccion: "ventas", titulo: "Etiquetas de envío", href: "/etiquetas", icono: "etiquetas" },
+    { id: "precios", seccion: "precios", titulo: "Listas de precios", href: "/precios", icono: "precios" },
+    { id: "precio-sugerido", seccion: "precios", titulo: "Precio sugerido", href: "/precio-sugerido", icono: "sugerido" },
+    { id: "stock", seccion: "stock", titulo: "Stock por partida", href: "/stock", icono: "stock" },
+    { id: "mezclas", seccion: "stock", titulo: "Mezclas", href: "/mezclas", icono: "mezclas" },
+    { id: "ajuste-stock", seccion: "inventario", titulo: "Ajuste de stock", href: "/ajuste-stock", icono: "ajuste" },
+    { id: "recuento", seccion: "inventario", titulo: "Recuento", href: "/recuento", icono: "recuento" },
+    { id: "carpetas", seccion: "importaciones", titulo: "Carpetas", href: "/importaciones", icono: "barco" },
+    { id: "en-camino", seccion: "importaciones", titulo: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
+    { id: "costos", seccion: "importaciones", titulo: "Costos", href: "/costos", icono: "plata" },
+    { id: "valorizacion", seccion: "importaciones", titulo: "Valorización", href: "/valorizacion", icono: "plata" },
+  ];
+  for (const m of MODULOS) {
+    const s = SECCIONES.find(x => x.id === m.seccion);
+    if (s.id !== m.id || MODULOS.filter(y => y.seccion === s.id).length > 1) m.grupo = s.titulo;
+  }
+  const paginasDe = idSeccion => MODULOS.filter(m => m.seccion === idSeccion);
+  const seccionDe = idModulo => (MODULOS.find(m => m.id === idModulo) || {}).seccion;
+  // Al tocar una seccion se vuelve a la ultima pestaña que se uso ahi (cada equipo lo recuerda)
+  function hrefSeccion(s) {
+    const pags = paginasDe(s.id);
+    let ultima = null;
+    try { ultima = localStorage.getItem("ht_seccion_" + s.id); } catch {}
+    return (pags.find(m => m.id === ultima) || pags[0]).href;
+  }
 
   // ---------------------------------------------------------------- tema (claro / oscuro)
   // "auto" sigue lo que tenga elegido el equipo (Windows o el celular). Cada equipo lo recuerda.
@@ -234,23 +259,21 @@ window.HT = (() => {
       '<span>Buscar…</span><kbd>Ctrl K</kbd>';
     atajo.addEventListener("click", () => paleta());
     const ul = el("ul", "nav-lista");
-    let grupo = null;
-    for (const m of MODULOS) {
-      if (m.grupo && m.grupo !== grupo) ul.append(el("li", "nav-grupo", m.grupo));
-      grupo = m.grupo;
-      const li = el("li", "nav-item" + (m.movil ? "" : " solo-pc"));
+    const secActiva = seccionDe(activo);
+    for (const s of SECCIONES) {
+      const li = el("li", "nav-item" + (s.movil ? "" : " solo-pc"));
       const a = el("a");
-      a.href = m.href;
-      if (m.id === activo) a.setAttribute("aria-current", "page");
-      a.innerHTML = svg(m.icono);
-      a.append(el("span", "largo", m.titulo), el("span", "corto", m.corto));
+      a.href = hrefSeccion(s);
+      if (s.id === secActiva) a.setAttribute("aria-current", "page");
+      a.innerHTML = svg(s.icono);
+      a.append(el("span", "largo", s.titulo), el("span", "corto", s.corto));
       li.append(a); ul.append(li);
     }
-    // Celular: los modulos que no entran en la barra van en "Más"
+    // Celular: las secciones que no entran en la barra van en "Más"
     const liMas = el("li", "nav-item solo-movil");
     const mas = el("a");
     mas.href = "#"; mas.setAttribute("role", "button");
-    if (MODULOS.some(m => m.id === activo && !m.movil)) mas.setAttribute("aria-current", "page");
+    if (SECCIONES.some(s => s.id === secActiva && !s.movil)) mas.setAttribute("aria-current", "page");
     mas.innerHTML = svg("mas");
     mas.append(el("span", "corto", "Más"));
     mas.addEventListener("click", e => { e.preventDefault(); menuMas(activo); });
@@ -390,13 +413,10 @@ window.HT = (() => {
     d.addEventListener("cancel", () => setTimeout(() => d.remove(), 0));
     d.addEventListener("click", e => { if (e.target === d) cerrar(); });   // tocar afuera cierra
     const ul = el("ul", "hoja-lista");
-    let grupo = null;
-    for (const m of MODULOS.filter(m => !m.movil)) {
-      if (m.grupo && m.grupo !== grupo) ul.append(el("li", "hoja-grupo", m.grupo));
-      grupo = m.grupo;
-      const a = el("a"); a.href = m.href;
-      if (m.id === activo) a.setAttribute("aria-current", "page");
-      a.innerHTML = svg(m.icono); a.append(el("span", "", m.titulo));
+    for (const s of SECCIONES.filter(s => !s.movil)) {
+      const a = el("a"); a.href = hrefSeccion(s);
+      if (s.id === seccionDe(activo)) a.setAttribute("aria-current", "page");
+      a.innerHTML = svg(s.icono); a.append(el("span", "", s.titulo));
       const li = el("li"); li.append(a); ul.append(li);
     }
     const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
@@ -629,8 +649,54 @@ window.HT = (() => {
   const oyentes = [];
   function avisarNombre() { for (const f of oyentes) { try { f(leerNombre()); } catch (e) { console.error(e); } } }
 
+  // Pestañas de la seccion (Ventas: Cotizaciones · Pedidos · Remitos…), arriba de la pagina
+  function armarPestanas(activo) {
+    const sec = seccionDe(activo);
+    const pags = sec ? paginasDe(sec) : [];
+    try { if (sec) localStorage.setItem("ht_seccion_" + sec, activo); } catch {}
+    if (pags.length < 2) return;
+    const pagina = document.querySelector(".pagina");
+    if (!pagina) return;
+    const nav = el("nav", "pestanas-seccion");
+    nav.setAttribute("aria-label", SECCIONES.find(s => s.id === sec).titulo);
+    for (const m of pags) {
+      const a = el("a", "pestana-seccion");
+      a.href = m.href;
+      a.innerHTML = svg(m.icono);
+      a.append(el("span", "", m.titulo));
+      if (m.id === activo) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    }
+    pagina.prepend(nav);
+    const act = nav.querySelector('[aria-current="page"]');
+    if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - 16;
+  }
+
+  // El texto que explica la pantalla (el parrafo .pie de abajo) va en un "?" al lado del titulo.
+  // Se lee al tocarlo: algunas pantallas lo cambian mientras se usan (Etiquetas, Precios).
+  function armarAyudaPagina() {
+    const pie = document.querySelector(".pagina .pie");
+    const h1 = document.querySelector(".cabecera h1");
+    if (!pie || !h1) return;
+    document.body.classList.add("con-ayuda");
+    const caja = el("div", "titulo-ayuda");
+    h1.replaceWith(caja);
+    const b = el("button", "boton-ayuda", "?"); b.type = "button";
+    b.title = "Qué hace esta pantalla"; b.setAttribute("aria-label", "Qué hace esta pantalla");
+    b.addEventListener("click", () => ventana("Sobre esta pantalla", (d, cerrar) => {
+      const t = el("div", "texto-ayuda"); t.innerHTML = pie.innerHTML;
+      if (!pie.textContent.trim()) t.textContent = "Esta pantalla no tiene notas.";
+      const acc = el("div", "acciones"); const c = el("button", "boton primario", "Entendido"); c.type = "button";
+      c.addEventListener("click", cerrar); acc.append(c);
+      d.append(t, acc);
+    }));
+    caja.append(h1, b);
+  }
+
   function iniciar(activo) {
     armarNav(activo);
+    armarPestanas(activo);
+    armarAyudaPagina();
     revisarEstado();
     setInterval(revisarEstado, 15000);
     precargarPantallas();
@@ -643,7 +709,7 @@ window.HT = (() => {
       if (!HTMLScriptElement.supports || !HTMLScriptElement.supports("speculationrules")) return;
       const s = document.createElement("script");
       s.type = "speculationrules";
-      s.textContent = JSON.stringify({ prefetch: [{ source: "document", where: { selector_matches: ".app-nav a[href^='/'], .hoja-lista a, .filas a" }, eagerness: "moderate" }] });
+      s.textContent = JSON.stringify({ prefetch: [{ source: "document", where: { selector_matches: ".app-nav a[href^='/'], .pestanas-seccion a, .hoja-lista a, .filas a" }, eagerness: "moderate" }] });
       document.head.append(s);
     } catch {}
   }
@@ -773,7 +839,7 @@ window.HT = (() => {
     actualizar();
   }
 
-  return { MODULOS, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, unidad, pedir, textoError,
+  return { MODULOS, SECCIONES, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, unidad, pedir, textoError,
            cajaError, esCelular, instalada, iniciar, conectarBuscador, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),

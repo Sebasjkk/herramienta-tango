@@ -46,7 +46,7 @@
   .e-autorizada { background: var(--patina-suave); color: var(--patina); }
   .e-procesada { background: var(--azul-suave); color: var(--azul); }
   .e-vencida { background: var(--ambar-suave); color: var(--ambar); }
-  .e-anulada { background: var(--oxido-suave); color: var(--oxido); }
+  .e-anulada { background: var(--zinc); color: var(--plomo); }
 
   .ficha { padding: 18px; }
   .ficha h2 { font-size: 1.35rem; margin: 2px 0 2px; letter-spacing: -0.01em; }
@@ -71,7 +71,7 @@
   .rp-cab { display: flex; justify-content: space-between; gap: 12px; font-size: .92rem; }
   .rp-cab span { color: var(--plomo); font-size: .85rem; }
   .rp-renglon { font-size: .85rem; color: var(--plomo); }
-  .rp-renglon.devuelto { color: var(--oxido); }
+  .rp-renglon.devuelto { color: var(--plomo); }
 
   @media (min-width: 960px) {
     .contenido-cot { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px; align-items: start; }
@@ -197,6 +197,7 @@
     const pe = $("pestanas"); pe.replaceChildren();
     for (const g of GRUPOS) {
       const n = peds.filter(p => g.f(p) && coincide(p, ts)).length;
+      if (peds.length && !n && g !== GRUPOS[0] && g.id !== grupo) continue;   // lo que esta en cero no se muestra
       const b = el("button", "pestana", g.titulo); b.type = "button"; b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(g.id === grupo)); b.append(el("b", "", n));
       b.addEventListener("click", () => { grupo = g.id; elegido = null; render(); });

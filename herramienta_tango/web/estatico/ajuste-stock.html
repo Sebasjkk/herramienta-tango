@@ -70,11 +70,22 @@
   .dif { font-weight: 700; font-size: .76rem; padding: 1px 8px; border-radius: 99px; font-variant-numeric: tabular-nums; }
   .dif.ok { background: var(--patina-suave); color: var(--patina-oscura); }
   .dif.mas { background: var(--ambar-suave); color: var(--ambar); }
-  .dif.menos { background: var(--oxido-suave); color: var(--oxido); }
+  .dif.menos { background: var(--zinc); color: var(--grafito); }
+  .dif.error { background: var(--oxido-suave); color: var(--oxido); }
   .pie-art { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
   .pie-art .boton-texto { font-size: .82rem; }
 
   .titulo-seccion { font-size: 1rem; margin: 18px 2px 8px; }
+  .vistas { display: flex; gap: 6px; margin: 0 0 16px; }
+  .vista { font: inherit; font-size: .88rem; font-weight: 600; min-height: 36px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
+           border: 1px solid var(--linea); background: var(--papel); color: var(--grafito); }
+  .vista b { margin-left: 5px; font-variant-numeric: tabular-nums; opacity: .7; }
+  .vista[aria-selected="true"] { background: var(--grafito); border-color: var(--grafito); color: var(--papel); }
+  .titulo-paso { font-size: 1rem; margin: 6px 2px 10px; }
+  #seleccion .titulo-paso { margin-top: 22px; }
+  .opciones-paso { display: grid; gap: 14px; align-items: start; }
+  .opciones-paso > .bloque { margin-bottom: 0; }
+  @media (min-width: 900px) { .opciones-paso:not(.con-excel) { grid-template-columns: 1fr 1fr; } }
   .acciones-cierre { display: flex; gap: 8px; }
   .cierre { padding: 14px 18px; display: grid; gap: 10px; margin-bottom: 16px; }
   .cierre .fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
@@ -95,7 +106,7 @@
   table.cambios td.n, table.cambios th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.cambios th { font-size: .78rem; color: var(--plomo); font-weight: 600; }
   .entrada { color: var(--ambar); font-weight: 700; }
-  .salida { color: var(--oxido); font-weight: 700; }
+  .salida { color: var(--grafito); font-weight: 700; }
   .tabla-scroll { overflow-x: auto; max-height: 50vh; }
 </style>
 </head>
@@ -248,16 +259,33 @@
   }
 
   // ---------------------------------------------------------------- pantalla
+  // Dos pestañas: Ajustar (en pasos) e Historial. El aviso de la plantilla de Tango aparece al armar la planilla.
+  let vista = location.hash === "#historial" ? "historial" : "ajustar";
   function dibujar() {
-    const frag = [];
-    if (!lista.plantilla) frag.push(cajaPlantilla());
-    frag.push(cajaBuscar(), cajaExcel(), cajaSeleccion(), cajaHistorial());
+    const tabs = el("div", "vistas"); tabs.setAttribute("role", "tablist");
+    for (const [id, t, n] of [["ajustar", "Ajustar", 0], ["historial", "Historial", lista.ajustes.length]]) {
+      const b = el("button", "vista", t); b.type = "button"; b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(id === vista));
+      if (n) b.append(el("b", "", num(n)));
+      b.addEventListener("click", () => { vista = id; history.replaceState(null, "", id === "historial" ? "#historial" : location.pathname); dibujar(); });
+      tabs.append(b);
+    }
+    const frag = [tabs];
+    if (vista === "historial") frag.push(cajaHistorial());
+    else {
+      const paso1 = el("section", "paso");
+      paso1.append(el("h2", "titulo-paso", "1 · Qué querés ajustar"));
+      const ops = el("div", "opciones-paso" + (excel ? " con-excel" : ""));
+      ops.append(cajaBuscar(), cajaExcel());
+      paso1.append(ops);
+      frag.push(paso1, cajaSeleccion());
+    }
     $("contenido").replaceChildren(...frag);
   }
 
   function cajaBuscar() {
     const caja = el("section", "tarjeta bloque");
-    caja.append(el("h2", "", "Agregar artículos"));
+    caja.append(el("h2", "", "Uno o varios artículos"));
     caja.append(el("p", "nota", "Buscá por código, descripción o partida y tocá el artículo para agregarlo. Podés agregar los que quieras."));
     const busc = el("div", "buscador");
     busc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
@@ -319,7 +347,7 @@
   }
 
   function llenarExcel(caja) {
-    const hijos = [el("h2", "", "Cargar el stock del inventario Excel")];
+    const hijos = [el("h2", "", "Todo el inventario Excel")];
     const acc = el("div", "acciones-bloque");
     const subir = el("button", "boton" + (excel ? "" : " primario"), excel ? "Subir otro Excel" : "Subir Inventario Metco"); subir.type = "button";
     subir.addEventListener("click", subirInventario);
@@ -356,7 +384,7 @@
     const quitar = el("button", "boton", "Quitar lo del Excel"); quitar.type = "button";
     quitar.addEventListener("click", () => {
       seleccion = seleccion.filter(s => typeof s.excel !== "number"); excel = null;
-      guardarBorrador(); guardarExcel(); llenarExcel($("caja-excel")); redibujarSeleccion();
+      guardarBorrador(); guardarExcel(); dibujar();
     });
     acc.append(quitar);
     hijos.push(acc);
@@ -457,7 +485,7 @@
 
   function llenarSeleccion(caja) {
     if (!seleccion.length) { caja.replaceChildren(); return; }
-    const hijos = [el("h2", "titulo-seccion", "Para ajustar")];
+    const hijos = [el("h2", "titulo-paso", "2 · Revisá el stock real")];
     const cuenta = { todos: seleccion.length, repartir: 0, listos: 0, manual: 0 };
     for (const s of seleccion) cuenta[categoria(s)]++;
     if (cuenta.repartir + cuenta.listos) {
@@ -479,7 +507,7 @@
       b.addEventListener("click", () => { mostrar += POR_PAGINA; llenarSeleccion(caja); });
       hijos.push(b);
     }
-    hijos.push(cajaCierre());
+    hijos.push(el("h2", "titulo-paso", "3 · Armá la planilla para Tango"), cajaCierre());
     caja.replaceChildren(...hijos);
   }
 
@@ -542,7 +570,7 @@
       info.replaceChildren();
       if (!v) return;
       const n = leerNumero(v);
-      if (!isFinite(n) || n < 0) { info.append(el("span", "dif menos", "Cantidad inválida")); return; }
+      if (!isFinite(n) || n < 0) { info.append(el("span", "dif error", "Cantidad inválida")); return; }
       const d = r4(n - l.tango);
       info.append(el("span", "dif " + (Math.abs(d) < EPS ? "ok" : d > 0 ? "mas" : "menos"),
                      Math.abs(d) < EPS ? "Igual que Tango: no se ajusta" : `${d > 0 ? "Entra" : "Sale"} ${num(Math.abs(d))} ${u}`));
@@ -728,15 +756,6 @@
   }
 
   // ---------------------------------------------------------------- plantilla de Tango
-  function cajaPlantilla() {
-    const caja = el("section", "info");
-    caja.append(el("p", "", "Falta cargar una vez la plantilla de Ajustes de stock de Tango (la planilla se arma sobre ella). En Tango: Stock > Movimientos masivos > Ajustes de stock > Exportar plantilla vacía, y subí ese archivo sin modificarlo."));
-    const b = el("button", "boton primario", "Cargar plantilla"); b.type = "button";
-    b.addEventListener("click", subirPlantilla);
-    caja.append(b);
-    return caja;
-  }
-
   function pedirPlantilla() {
     ventana("Falta la plantilla de Tango", (d, cerrar) => {
       d.append(el("p", "", "En Tango: Stock > Movimientos masivos > Ajustes de stock > Exportar plantilla vacía. Después tocá «Cargar plantilla» y elegí ese archivo, sin modificarlo. Se carga una sola vez."));

@@ -45,7 +45,9 @@
   .remito .cli { font-weight: 600; overflow-wrap: anywhere; }
   .remito .fec { color: var(--plomo); font-size: .88rem; white-space: nowrap; text-align: right; }
   .remito .ped { grid-column: 2 / span 2; font-size: .85rem; color: var(--plomo); }
-  .ped .sin { color: var(--oxido); font-weight: 600; }
+  .ped .sin { color: var(--plomo); font-weight: 600; }
+  .ped .sin.pendiente { color: var(--ambar); }
+  .nota-info { color: var(--plomo); font-size: .86rem; margin: 8px 0 0; }
   .ped .con { color: var(--grafito); font-weight: 600; }
   .ped a.pdf, .num a.pdf { color: var(--patina); text-decoration: underline; text-underline-offset: 2px; }
   .remito[open] > summary { border-bottom: 1px solid var(--linea-suave); }
@@ -84,7 +86,7 @@
         <div class="pestanas" id="pestanas" role="tablist"></div>
         <p class="nota explica" id="explica"></p>
       </div>
-      <p class="mensaje-error" id="aviso" hidden></p>
+      <p class="nota-info" id="aviso" hidden></p>
       <ul class="remitos" id="lista" aria-live="polite"></ul>
       <p class="pie">Solo lectura: los remitos del último año. Se hacen y se anulan en Tango.</p>
     </div>
@@ -299,9 +301,11 @@
     const vis = remitos.filter(r => coincide(r, ts));
     const p = $("pestanas"); p.replaceChildren();
     for (const g of GRUPOS) {
+      const n = vis.filter(g.f).length;
+      if (!n && g !== GRUPOS[0] && g.id !== grupo) continue;          // lo que esta en cero no se muestra
       const b = el("button", "pestana", g.titulo); b.type = "button"; b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(g.id === grupo));
-      b.append(el("b", "", fmt.format(vis.filter(g.f).length)));
+      b.append(el("b", "", fmt.format(n)));
       b.addEventListener("click", () => { grupo = g.id; mostrar = MAX; render(); });
       p.append(b);
     }
@@ -352,7 +356,7 @@
       } else if (r.facturado_segun_tango) {
         ped.append(el("span", "con", "Facturado"), " (según Tango)");
       } else {
-        ped.append(el("span", "sin", "Sin facturar"));
+        ped.append(el("span", "sin pendiente", "Sin facturar"));
         const pos = r.posibles_facturas || [];
         if (pos.length) {
           ped.append(" · posible factura ");

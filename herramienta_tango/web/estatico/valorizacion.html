@@ -241,8 +241,10 @@
     const coincide = f => !ts.length || ts.every(t => norm([f.codigo, f.descripcion, f.partida, f.despacho, f.carpeta, f.referencia, f.anio].join(" ")).includes(t));
     const cont = $("filtros"); cont.replaceChildren();
     for (const x of FILTROS) {
+      const n = x.lista().filter(coincide).length;
+      if (!n && x !== FILTROS[0] && x.id !== filtro) continue;            // lo que esta en cero no se muestra
       const b = el("button", "filtro", x.titulo); b.type = "button";
-      b.setAttribute("aria-pressed", String(x.id === filtro)); b.append(el("b", "", fmt.format(x.lista().filter(coincide).length)));
+      b.setAttribute("aria-pressed", String(x.id === filtro)); b.append(el("b", "", fmt.format(n)));
       b.addEventListener("click", () => { filtro = x.id; mostrar = PAGINA; history.replaceState(null, "", x.id === "todo" ? "/valorizacion" : "/valorizacion?f=" + x.id); renderLista(); });
       cont.append(b);
     }

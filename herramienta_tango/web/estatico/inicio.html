@@ -37,6 +37,8 @@
   .panel-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
   .panel h2 { font-size: 1rem; margin: 0; }
   .panel-cab a { font-size: .85rem; font-weight: 600; color: var(--patina); white-space: nowrap; }
+  .panel[hidden] { display: none; }
+  .sin-novedades { color: var(--plomo); font-size: .85rem; margin: 4px 2px 0; }
   .panel .vacio { color: var(--plomo); font-size: .92rem; margin: 6px 0 10px; }
   .filas { list-style: none; margin: 0; padding: 0; }
   .filas li { border-top: 1px solid var(--linea-suave); }
@@ -78,6 +80,7 @@
 
       <section class="cifras" id="cifras" aria-label="Resumen"></section>
       <div class="paneles" id="paneles"></div>
+      <p class="sin-novedades" id="sin-novedades" hidden></p>
 
       <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta. Tocá cualquier renglón para ir al detalle.</p>
     </div>
@@ -164,12 +167,21 @@
     a.replaceChildren(el("span", "rotulo", CIFRAS.find(x => x.id === id).rotulo), el("span", "falla", e.origen === "red" ? "Sin conexión" : "No se pudo consultar"));
   }
 
-  function panel(id, ...contenido) { const p = $("panel-" + id); if (p) p.querySelector(".cuerpo").replaceChildren(...contenido); }
+  // Un panel sin nada para mostrar se esconde; abajo queda la lista de lo que no tiene novedades
+  function panel(id, ...contenido) {
+    const p = $("panel-" + id); if (!p) return;
+    p.querySelector(".cuerpo").replaceChildren(...contenido);
+    p.hidden = contenido.length === 1 && contenido[0] instanceof Element && contenido[0].dataset.vacio === "1";
+    const ocultos = PANELES.filter(x => { const q = $("panel-" + x.id); return q && q.hidden; }).map(x => x.titulo);
+    const nota = $("sin-novedades");
+    nota.hidden = !ocultos.length;
+    nota.textContent = "Sin novedades: " + ocultos.join(" · ") + ".";
+  }
   function panelError(id, e, reintentar) { panel(id, HT.cajaError(e, reintentar)); }
 
   // filas: [{ href, tit, sub, der, derClase, estado: [clase, texto] }]
   function lista(filas, vacio, total) {
-    if (!filas.length) return el("p", "vacio", vacio);
+    if (!filas.length) { const v = el("p", "vacio", vacio); v.dataset.vacio = "1"; return v; }
     const ul = el("ul", "filas");
     for (const f of filas.slice(0, MAX_FILAS)) {
       const a = el("a"); a.href = f.href;

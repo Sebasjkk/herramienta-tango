@@ -51,6 +51,19 @@
   .seccion { border-top: 1px solid var(--linea); margin: 14px -18px 0; padding: 14px 18px 6px; }
   .seccion-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
   .seccion h3 { font-size: .95rem; margin: 0; }
+  /* secciones plegables de la ficha */
+  .seccion.plegable { margin-top: 0; padding-top: 9px; }
+  .seccion.plegada { padding-bottom: 9px; }
+  .seccion:not(.plegable) + .seccion.plegable { margin-top: 14px; }
+  .seccion.plegada > :not(.seccion-cab), .seccion.plegada .seccion-cab > :not(h3) { display: none; }
+  .seccion.plegada .seccion-cab { margin-bottom: 0; }
+  .seccion-toggle { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px;
+                    font-weight: 700; color: var(--grafito); padding: 2px 0; }
+  .seccion-toggle .flecha { display: inline-block; width: 12px; color: var(--plomo); transition: transform .15s; }
+  .seccion-toggle[aria-expanded="true"] .flecha { transform: rotate(90deg); }
+  .seccion-toggle .seccion-resumen { font-weight: 400; font-size: .85rem; color: var(--plomo); }
+  .seccion-toggle:hover .flecha, .seccion-toggle:focus-visible .flecha { color: var(--patina); }
+  .seccion-toggle:focus-visible { outline: 2px solid var(--patina); outline-offset: 2px; border-radius: 4px; }
   .seccion-cab a { font-size: .85rem; color: var(--patina); font-weight: 600; }
   .total { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 10px; }
   .total b { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1; }
@@ -63,6 +76,10 @@
 
   /* Filtros y orden debajo del buscador */
   .barra-filtros { margin-top: 10px; }
+  .filtros-mas { margin-top: 2px; padding: 8px; border: 1px dashed var(--linea); border-radius: var(--radio); flex-wrap: wrap; }
+  .mas-filtros .flecha-filtros { margin-left: 6px; font-size: .7rem; color: var(--plomo); }
+  .mas-filtros[aria-expanded="true"] { border-color: var(--patina); color: var(--patina); }
+  .quitar-filtro { margin-left: 6px; font-weight: 700; opacity: .8; }
   /* Grupos como las hojas del inventario Excel: Todos · Polvos · Alambres · Repuestos · Soldadura */
   .fila-grupos { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; border-bottom: 1px solid var(--linea); }
   .grupos { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
@@ -197,6 +214,7 @@
         </div>
         <div class="barra-filtros">
           <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
+          <div class="filtros filtros-mas" id="filtros-mas" role="group" aria-label="Más filtros" hidden></div>
         </div>
         <div hidden>
           <select id="orden" aria-label="Ordenar">
@@ -517,19 +535,42 @@
   }
   $("grupos-excel").addEventListener("click", dialogoExcelGrupos);
 
+  // A la vista quedan Todos y Con stock; el resto va en "Filtros". El elegido siempre se ve (con × para sacarlo).
+  const FILTROS_VISIBLES = ["todos", "stock"];
+  let filtrosAbiertos = false;
   function dibujarFiltros(base) {
     const cont = $("filtros");
     cont.replaceChildren();
-    for (const f of FILTROS) {
-      const n = base.filter(r => f.f(r.a, r.st)).length;
-      if (f.id !== "todos" && f.id !== filtro && !n) continue;     // no mostrar filtros vacios
+    const boton = (f, n, quitable) => {
       const b = el("button", "filtro" + (f.alerta ? " alerta" : ""), f.titulo);
       b.type = "button";
       b.setAttribute("aria-pressed", String(f.id === filtro));
       b.append(el("b", "", fmt.format(n)));
-      b.addEventListener("click", () => { filtro = f.id; mostrar = PAGINA; render(); });
-      cont.append(b);
+      if (quitable) { b.append(el("span", "quitar-filtro", "×")); b.title = "Sacar este filtro"; }
+      b.addEventListener("click", () => {
+        filtro = quitable ? "todos" : f.id; mostrar = PAGINA; filtrosAbiertos = false; render();
+      });
+      return b;
+    };
+    const cuenta = f => base.filter(r => f.f(r.a, r.st)).length;
+    const otros = [];
+    for (const f of FILTROS) {
+      const n = cuenta(f);
+      if (FILTROS_VISIBLES.includes(f.id)) { if (f.id === "todos" || n || f.id === filtro) cont.append(boton(f, n, false)); }
+      else if (f.id === filtro) cont.append(boton(f, n, true));
+      else if (n) otros.push([f, n]);
     }
+    if (otros.length) {
+      const mas = el("button", "filtro mas-filtros", "Filtros");
+      mas.type = "button";
+      mas.setAttribute("aria-expanded", String(filtrosAbiertos));
+      mas.append(el("span", "flecha-filtros", filtrosAbiertos ? "▴" : "▾"));
+      mas.addEventListener("click", () => { filtrosAbiertos = !filtrosAbiertos; dibujarFiltros(base); });
+      cont.append(mas);
+    }
+    const panel = $("filtros-mas");
+    panel.replaceChildren(...otros.map(([f, n]) => boton(f, n, false)));
+    panel.hidden = !filtrosAbiertos || !otros.length;
   }
 
   function render() {
@@ -801,10 +842,57 @@
     const sug = el("a", "boton chico", "Precio sugerido"); sug.href = "/precio-sugerido?art=" + encodeURIComponent(a.cod);
     sug.title = "A cuánto se vendió, en qué listas está y cuánto cuesta";
     acc.append(link, sug);
-    t.append(acc, codigoDeBarras(a));
+    t.append(acc);
 
-    t.append(seccionStock(a), seccionImportaciones(a), seccionMovimientos(a), seccionMezclas(a), seccionPrecios(a), seccionCotizaciones(a));
+    // El stock queda abierto; lo demas plegado, con un resumen de una linea (cada equipo recuerda lo que abre)
+    const u = unidad(a.um);
+    const sImp = seccionImportaciones(a), sMov = seccionMovimientos(a), sMez = seccionMezclas(a),
+          sPre = seccionPrecios(a), sCot = seccionCotizaciones(a);
+    const ps = preciosArt.get(a.cod), im = importDe(a.cod), ms = movsArt.get(a.cod), cs = cotizArt.get(a.cod);
+    const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
+    const usosMezcla = Array.isArray(mezclas) ? mezclas.filter(m => m.renglones.some(r => r.codigo === a.cod)).length : 0;
+    t.append(seccionStock(a),
+      plegable(sPre, "precios", Array.isArray(ps) ? (ps.length ? "en " + plural(ps.length, "lista", "listas") : "en ninguna lista") : ""),
+      plegable(sImp, "importaciones", im && im.en_camino > EPS ? `vienen ${num(im.en_camino)} ${u}`
+        : im && im.ultima_compra ? `última compra ${im.ultima_compra.moneda || ""} ${fmtPrecio.format(im.ultima_compra.precio)}`.replace("  ", " ")
+        : importaciones && !(importaciones instanceof Error) ? "en ninguna carpeta" : ""),
+      plegable(sCot, "cotizaciones", Array.isArray(cs) ? (cs.length ? plural(cs.length, "cotización", "cotizaciones") : "ninguna") : ""),
+      plegable(sMez, "mezclas", usosMezcla ? "usado en " + plural(usosMezcla, "mezcla", "mezclas") : ""),
+      plegable(sMov, "movimientos", Array.isArray(ms) ? plural(ms.length, "movimiento", "movimientos") : "remitos, ajustes, ingresos"),
+      plegable(seccionBarras(a), "barras", "e imprimir etiquetas"));
     cont.replaceChildren(t);
+  }
+
+  const leerAbiertas = () => { try { return new Set(JSON.parse(localStorage.getItem("ht_ficha_abiertas") || "[]")); } catch { return new Set(); } };
+  let fichaAbiertas = leerAbiertas();
+  // Convierte una seccion de la ficha en un renglon que se abre y se cierra
+  function plegable(s, id, resumen) {
+    if (!(s instanceof Element)) return s;                 // seccion vacia (por ejemplo, sin mezclas)
+    const h3 = s.querySelector(".seccion-cab h3");
+    const abierta = fichaAbiertas.has(id);
+    s.classList.add("plegable");
+    s.classList.toggle("plegada", !abierta);
+    const b = el("button", "seccion-toggle"); b.type = "button";
+    b.setAttribute("aria-expanded", String(abierta));
+    b.append(el("span", "flecha", "›"), el("span", "", h3.textContent));
+    const r = el("span", "seccion-resumen", resumen ? "· " + resumen : "");
+    b.append(r);
+    h3.replaceChildren(b);
+    b.addEventListener("click", () => {
+      const abrir = !fichaAbiertas.has(id);
+      abrir ? fichaAbiertas.add(id) : fichaAbiertas.delete(id);
+      try { localStorage.setItem("ht_ficha_abiertas", JSON.stringify([...fichaAbiertas])); } catch {}
+      s.classList.toggle("plegada", !abrir);
+      b.setAttribute("aria-expanded", String(abrir));
+    });
+    return s;
+  }
+
+  function seccionBarras(a) {
+    const s = el("section", "seccion");
+    const cab = el("div", "seccion-cab"); cab.append(el("h3", "", "Código de barras"));
+    s.append(cab, codigoDeBarras(a));
+    return s;
   }
 
   // Articulos sin partidas: total y saldo por deposito

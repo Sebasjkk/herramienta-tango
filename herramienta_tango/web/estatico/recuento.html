@@ -76,7 +76,7 @@
   .dif { font-weight: 700; font-size: .76rem; padding: 1px 8px; border-radius: 99px; font-variant-numeric: tabular-nums; }
   .dif.ok { background: var(--patina-suave); color: var(--patina-oscura); }
   .dif.mas { background: var(--ambar-suave); color: var(--ambar); }
-  .dif.menos { background: var(--oxido-suave); color: var(--oxido); }
+  .dif.menos { background: var(--zinc); color: var(--grafito); }
   .lote.contado .nom b::after { content: " ✓"; color: var(--patina); }
   .agregar-lote { margin-top: 8px; font-size: .82rem; }
   @media (max-width: 480px) { .lote { grid-template-columns: minmax(0, 1fr) 96px; } .lote .coincide { grid-column: 1 / -1; justify-self: start; } }
@@ -421,6 +421,7 @@
     const fs = $("filtros"); fs.replaceChildren();
     const opciones = [["todos", "Todos"], ["sin", "Sin contar"], ["contados", "Contados"], ["dif", "Contado ≠ Tango"]];
     for (const [id, t] of opciones) {
+      if (!n[id] && id !== "todos" && id !== filtro) continue;            // lo que esta en cero no se muestra
       const b = el("button", "filtro" + (id === "dif" ? " alerta" : ""), t); b.type = "button";
       b.append(el("b", "", String(n[id]))); b.setAttribute("aria-pressed", String(filtro === id));
       b.addEventListener("click", () => { filtro = id; mostrar = POR_PAGINA; dibujarArticulos(); });

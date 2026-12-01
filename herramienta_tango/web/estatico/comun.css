@@ -336,7 +336,7 @@ dialog::backdrop { background: var(--velo); -webkit-backdrop-filter: blur(2px); 
 .e-cumplido, .e-procesada { background: var(--azul-suave); color: var(--azul); }
 .e-cerrado, .e-sin-entregar { background: var(--zinc); color: var(--plomo); border-color: var(--linea); }
 .e-vencida, .e-atrasado, .e-falta-subir, .e-parcial { background: var(--ambar-suave); color: var(--ambar); }
-.e-anulada { background: var(--oxido-suave); color: var(--oxido); }
+.e-anulada { background: var(--zinc); color: var(--plomo); }
 
 /* Filtros rapidos (chips que se prenden y apagan) */
 .filtros { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
@@ -462,3 +462,31 @@ th.ordenable:hover::after { opacity: .45; }
 th.ordenable[aria-sort] { color: var(--patina); }
 th.ordenable[aria-sort="descending"]::after { content: "↓"; opacity: 1; }
 th.ordenable[aria-sort="ascending"]::after { content: "↑"; opacity: 1; }
+
+/* Pestañas de la seccion (Ventas: Cotizaciones · Pedidos · Remitos · Etiquetas), arriba de cada pantalla */
+.pestanas-seccion { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 10px 0 0;
+                    border-bottom: 1px solid var(--linea); }
+.pestanas-seccion + .cabecera { padding-top: 16px; }
+@media (min-width: 960px) { .pestanas-seccion { margin-top: 18px; } .pestanas-seccion + .cabecera { padding-top: 20px; } }
+.pestanas-seccion::-webkit-scrollbar { display: none; }
+.pestana-seccion { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px 10px; margin-bottom: -1px;
+                   color: var(--plomo); text-decoration: none; font-size: .9rem; font-weight: 600;
+                   border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; }
+.pestana-seccion svg { width: 17px; height: 17px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7;
+                       stroke-linecap: round; stroke-linejoin: round; }
+.pestana-seccion:hover { color: var(--grafito); background: var(--zinc); }
+.pestana-seccion[aria-current="page"] { color: var(--patina); border-bottom-color: var(--patina); }
+.pestana-seccion[aria-current="page"]:hover { background: none; }
+.pestana-seccion:focus-visible { outline: 2px solid var(--patina); outline-offset: -2px; }
+@media print { .pestanas-seccion { display: none; } }
+
+/* "?" al lado del titulo: la explicacion de la pantalla (antes era el parrafo de abajo) */
+.con-ayuda .pagina .pie { display: none; }
+.titulo-ayuda { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.titulo-ayuda h1 { min-width: 0; }
+.boton-ayuda { flex: none; width: 26px; height: 26px; border-radius: 999px; border: 1.5px solid var(--linea); background: none;
+               color: var(--plomo); font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; padding: 0; line-height: 1; }
+.boton-ayuda:hover { border-color: var(--patina); color: var(--patina); }
+.boton-ayuda:focus-visible { outline: 2px solid var(--patina); outline-offset: 2px; }
+.texto-ayuda { color: var(--grafito); line-height: 1.55; }
+@media print { .boton-ayuda { display: none; } }

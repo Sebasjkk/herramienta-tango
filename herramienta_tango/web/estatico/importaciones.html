@@ -188,6 +188,7 @@
     const cont = $("filtros"); cont.replaceChildren();
     for (const x of FILTROS[vista]) {
       const n = base.filter(x.f).length;
+      if (!n && x !== FILTROS[vista][0] && x.id !== filtro) continue;   // lo que esta en cero no se muestra
       const b = el("button", "filtro", x.titulo); b.type = "button";
       b.setAttribute("aria-pressed", String(x.id === filtro)); b.append(el("b", "", fmt.format(n)));
       b.addEventListener("click", () => { filtro = x.id; render(); });
