@@ -58,6 +58,13 @@
     background: var(--ambar-suave); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
   .mas { display: flex; justify-content: center; margin: 12px 0; }
   .criterio { margin-top: 18px; padding: 4px 16px; }
+  .total .estimado { grid-column: 1 / -1; justify-self: start; display: block; margin-top: 6px; color: var(--ambar); font-weight: 600; text-align: left; padding: 0; }
+  .alternativas { grid-column: 1 / -1; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--linea); display: grid; gap: 6px; }
+  .alt-titulo { font-size: .76rem; font-weight: 700; color: var(--plomo); text-transform: uppercase; letter-spacing: .04em; }
+  .alt-fila { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: .9rem; }
+  .alt-fila span { color: var(--plomo); flex: 1 1 240px; }
+  .alt-fila b { font-variant-numeric: tabular-nums; }
+  .alt-fila small { color: var(--plomo); font-variant-numeric: tabular-nums; }
   .criterio summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
   .criterio li { margin: 4px 0; font-size: .9rem; }
   .m-resumen { display: none; }
@@ -108,13 +115,12 @@
         <summary>Cómo se calcula</summary>
         <ul>
           <li>Se toma el stock de cada partida en el depósito 1 (CENTRAL). No se cuenta el artículo INSUMOS.</li>
-          <li>Si la carpeta de la partida tiene su costo de ingreso calculado en <a href="/costos?v=calculos">Costos</a>, se usa ese: precio + flete + derechos + gastos del despacho. Si la carpeta llegó en dos despachos, se promedia por cantidad.</li>
-          <li>El costo de una partida que entró por despacho es el de su carpeta de importación: el precio de la factura del proveedor más los gastos de despacho que estén cargados en Tango, repartidos como los reparte Tango. Es el mismo número que da la Simulación de Generación de costos.</li>
-          <li>Si la partida no tiene carpeta pero en Tango ya tiene un costo grabado (por ejemplo, un ajuste valorizado), se usa ese.</li>
-          <li>Si no, se usa el precio de la última importación del mismo artículo, sin gastos.</li>
-          <li>Si tampoco hay eso, queda «sin costo» y no suma. Los saldos negativos y los artículos que no llevan partidas también van aparte.</li>
+          <li>Cada artículo se valoriza a su <strong>último costo de ingreso</strong> calculado en <a href="/costos?v=calculos">Costos</a>, como la planilla de inventario.</li>
+          <li>Si el artículo todavía no tiene costo de ingreso: el costo de la carpeta de la partida en Tango si tiene gastos cargados, o el costo grabado en Tango (por ejemplo, un ajuste valorizado).</li>
+          <li>Si no, se <strong>estima</strong>: el precio de la factura del proveedor (de la carpeta de la partida o de la última importación del artículo) por el coeficiente de esa carpeta en Costos o, si no lo tiene, el típico de las carpetas calculadas<span id="v-coef"></span>.</li>
+          <li>Si tampoco hay precio, queda «sin costo» y no suma. Los saldos negativos y los artículos que no llevan partidas van aparte.</li>
           <li>Todo en dólares: lo cargado en pesos se pasa con la cotización de ese gasto.</li>
-          <li>Las partidas sin costo de ingreso calculado <strong>no incluyen</strong> derechos de importación ni gastos que no estén cargados en Tango, así que su costo real puesto en el depósito es algo mayor.</li>
+          <li>«Cómo se vería»: por partida, con el costo de la carpeta de cada partida (el criterio anterior); y sin contar el flete dos veces ni cobrar derechos sobre los gastos.</li>
           <li>«Para verificar»: renglones con costo unitario de USD <span id="v-costo">2.000</span> o más, o que valen USD <span id="v-valor">10.000</span> o más. Conviene ver que existan antes de dar el número por bueno, sobre todo las partidas de 2016 a 2018.</li>
         </ul>
       </details>
@@ -143,11 +149,11 @@
   const params = new URLSearchParams(location.search);
   let datos = null, filtro = params.get("f") || "todo", mostrar = PAGINA;
 
-  const ORIGEN_CORTO = { cargado: "Costo de ingreso (con gastos)", carpeta: "Carpeta en Tango (sin gastos)", tango: "Costo grabado en Tango", ultima: "Última importación", sin: "Sin costo" };
+  const ORIGEN_CORTO = { cargado: "Último costo de ingreso", carpeta: "Carpeta en Tango, con gastos", tango: "Costo grabado en Tango", estimado: "Estimado", ultima: "Última importación, sin gastos", sin: "Sin costo" };
   const FILTROS = [
     { id: "todo", titulo: "Todo", lista: () => datos.filas, ayuda: "Todos los renglones con saldo en Central, del más caro al más barato." },
     { id: "verificar", titulo: "Para verificar", lista: () => datos.filas.filter(f => f.verificar), ayuda: "Lo que más pesa en el total: conviene ver que exista físicamente." },
-    { id: "ultima", titulo: "Con costo estimado", lista: () => datos.filas.filter(f => f.origen === "ultima"), ayuda: "No tienen costo propio: se valorizan con el precio de la última importación del artículo." },
+    { id: "estimado", titulo: "Con costo estimado", lista: () => datos.filas.filter(f => f.origen === "estimado" || f.origen === "ultima"), ayuda: "Todavía no tienen costo de ingreso en Costos: precio de la factura × el coeficiente de su carpeta o, si no lo tiene, el típico. Cargando esas carpetas en Costos, pasan a costo real." },
     { id: "sin", titulo: "Sin costo", lista: () => datos.filas.filter(f => f.origen === "sin"), ayuda: "No hay ningún precio en Tango para estos renglones: no suman al total. Hace falta que alguien diga cuánto valen (o si valen cero)." },
     { id: "negativos", titulo: "Saldos negativos", lista: () => datos.negativos, ayuda: "Partidas con saldo negativo en Central: es un error de carga. No se restan del total." },
     { id: "sin-partidas", titulo: "Sin partidas", lista: () => datos.sin_partidas, ayuda: "Artículos del catálogo viejo que no llevan partidas y tienen saldo en Central. No suman; el valor es estimado con la última importación." },
@@ -195,12 +201,33 @@
     const acc = el("div", "acciones");
     const xls = el("a", "boton", "Descargar Excel"); xls.href = "/valorizacion.xlsx"; xls.setAttribute("download", "");
     acc.append(xls);
-    const conGastos = (r.por_origen.cargado || {}).renglones || 0;
-    t.append(el("div", "rotulo", "Stock en Central, al costo de la carpeta de cada partida"), v,
+    const po = k => (r.por_origen[k] || {}).renglones || 0;
+    const est = po("estimado") + po("ultima");
+    const valEst = ((r.por_origen.estimado || {}).valor || 0) + ((r.por_origen.ultima || {}).valor || 0);
+    t.append(el("div", "rotulo", "Stock en Central, al último costo de ingreso de cada artículo"), v,
       el("div", "detalle", `${fmt.format(r.renglones)} renglones · ${fmt.format(r.articulos)} artículos · ` +
-        (conGastos ? `${fmt.format(conGastos)} con costo de ingreso completo (con derechos y gastos)` : "sin derechos de importación")), acc);
-    if (r.total_ultimo_costo != null)
-      t.append(el("div", "detalle", `Al último costo de ingreso de cada artículo (como la planilla de inventario): ${usd(r.total_ultimo_costo)}`));
+        `${fmt.format(po("cargado"))} con costo de ingreso`), acc);
+    if (est) {
+      const e = el("button", "boton-texto estimado", `${usd(valEst)} (${Math.round(100 * valEst / (r.total || 1))} %) es estimado: ${fmt.format(est)} renglones sin costo de ingreso en Costos`);
+      e.type = "button"; e.addEventListener("click", () => elegir("estimado"));
+      t.append(e);
+    }
+    // Como se veria con otro criterio
+    const alt = r.alternativas;
+    if (alt) {
+      const caja = el("div", "alternativas");
+      caja.append(el("div", "alt-titulo", "Cómo se vería"));
+      const linea = (texto, a) => {
+        const d = el("div", "alt-fila");
+        const signo = a.diferencia > 0 ? "+" : "";
+        d.append(el("span", "", texto), el("b", "", usd(a.total)),
+          el("small", "", `${signo}${usd(a.diferencia)} (${signo}${fmt.format(Math.round(1000 * a.diferencia / (r.total || 1)) / 10)} %)`));
+        caja.append(d);
+      };
+      linea("Por partida, al costo de la carpeta de cada una", alt.por_partida);
+      linea("Sin contar el flete dos veces ni cobrar derechos sobre los gastos", alt.sin_doble);
+      t.append(caja);
+    }
     arriba.append(t);
 
     const cifras = el("section", "cifras");
@@ -231,6 +258,7 @@
     const c = datos.criterio || {};
     if (c.verificar_costo) $("v-costo").textContent = fmt.format(c.verificar_costo);
     if (c.verificar_valor) $("v-valor").textContent = fmt.format(c.verificar_valor);
+    $("v-coef").textContent = r.coeficiente_tipico ? ` (hoy ${new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(r.coeficiente_tipico)})` : "";
     $("barra").hidden = false; $("criterio").hidden = false;
     renderLista();
   }
@@ -264,8 +292,9 @@
       ? HT.exportar("Valorización - sin partidas", [["Código"], ["Artículo"], ["Cantidad", "numero"], ["Costo estimado USD", "numero"], ["Valor estimado USD", "numero"]],
           lista.map(f => [f.codigo, f.descripcion, f.cantidad, f.costo, f.valor]))
       : HT.exportar("Valorización - " + def.titulo.toLowerCase(),
-          [["Código"], ["Artículo"], ["Partida"], ["Despacho"], ["Carpeta"], ["Fecha partida"], ["Cantidad", "numero"], ["Costo USD", "numero"], ["Valor USD", "numero"], ["Origen del costo"], ["Carpeta de referencia"]],
-          lista.map(f => [f.codigo, f.descripcion, f.partida, f.despacho, f.carpeta, f.fecha || "", f.cantidad, f.costo, f.valor, ORIGEN_CORTO[f.origen], f.referencia])), "Excel");
+          [["Código"], ["Artículo"], ["Partida"], ["Despacho"], ["Carpeta"], ["Fecha partida"], ["Cantidad", "numero"], ["Costo USD", "numero"], ["Valor USD", "numero"], ["Origen del costo"], ["Referencia"],
+           ["Por partida: costo USD", "numero"], ["Sin flete doble: costo USD", "numero"]],
+          lista.map(f => [f.codigo, f.descripcion, f.partida, f.despacho, f.carpeta, f.fecha || "", f.cantidad, f.costo, f.valor, ORIGEN_CORTO[f.origen], f.referencia, f.costo_partida, f.costo_real])), "Excel");
     exp.className = "boton-texto";
     cab.append(exp);
     frag.append(cab);
@@ -295,7 +324,7 @@
         if (f.carpeta) bits.push("carpeta " + f.carpeta);
         if (f.fecha) bits.push(fecha(f.fecha));
         if (bits.length) part.append(el("div", "nota", bits.join(" · ")));
-        part.append(el("div", "origen", ORIGEN_CORTO[f.origen] + (f.origen === "ultima" && f.referencia ? " (carpeta " + f.referencia + ")" : "")));
+        part.append(el("div", "origen", ORIGEN_CORTO[f.origen] + (f.referencia ? " · " + (/^\d/.test(f.referencia) ? "carpeta " : "") + f.referencia : "")));
         mr.textContent = `${num(f.cantidad)} × ${f.costo == null ? "sin costo" : "USD " + costo}`;
         art.append(mr);
         tr.append(art, part, el("td", "der m-oculto", num(f.cantidad)), el("td", "der m-oculto", costo), el("td", "der", valor));

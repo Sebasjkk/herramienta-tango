@@ -109,6 +109,30 @@ class Calculo(unittest.TestCase):
         self.assertEqual(res["negativos"]["renglones"], 1)
         self.assertEqual(self.r["filas"][0]["codigo"], "EQUIPO")      # del mas caro al mas barato
 
+    def test_estimado_con_el_coeficiente(self):
+        # la carpeta 979 tiene coeficiente en Costos (1,5; sin flete doble 1,4); la 862 no: va el tipico
+        cargados = {"coef_carpeta": {C979: (1.5, 1.4)}, "coef_tipico": (1.3, 1.25)}
+        r = valorizacion.calcular(DATOS, cargados)
+        por = {(f["codigo"], f["partida"]): f for f in r["filas"]}
+        f = por[("1000143", "97899")]                         # tiene gastos en Tango: su carpeta, tal cual
+        self.assertEqual((f["origen"], f["costo"]), ("carpeta", 9.095))
+        f = por[("1000143", "99999")]                         # sin carpeta: ultima importacion (979) x 1,5
+        self.assertEqual(f["origen"], "estimado")
+        self.assertAlmostEqual(f["costo"], 9.09 * 1.5)
+        self.assertAlmostEqual(f["costo_real"], 9.09 * 1.4)
+        self.assertIn("1,50", f["referencia"])
+        f = por[("EQUIPO", "50001")]                          # carpeta 862 sin coeficiente: el tipico
+        self.assertAlmostEqual(f["costo"], 3000 * 1.3)
+        self.assertIn("típico", f["referencia"])
+        self.assertEqual(por[("TANGOC", "AJV1")]["origen"], "tango")
+        self.assertEqual(por[("SINREF", "99999")]["origen"], "sin")
+        res = r["resumen"]
+        self.assertEqual(res["coeficiente_tipico"], 1.3)
+        # por partida: el criterio anterior, sin estimar
+        self.assertAlmostEqual(res["alternativas"]["por_partida"]["total"], 5457 + 27.27 + 6000 + 50 + 3770.8, places=1)
+        self.assertLess(res["alternativas"]["sin_doble"]["diferencia"], 0)
+        self.assertGreater(res["total"], res["alternativas"]["por_partida"]["total"])
+
     def test_una_sola_fila_llega_como_objeto(self):
         d = dict(DATOS, saldos=DATOS["saldos"][0], sin_partidas=None)
         self.assertEqual(len(valorizacion.calcular(d)["filas"]), 1)

@@ -159,22 +159,35 @@ class TestRegistro(unittest.TestCase):
         self.reg.guardar(_carpeta_949(), "x")
         self.reg.guardar(_carpeta_949(referencia="Folio 770/1", cotizacion=1061.5,
                                       renglones=[{"codigo": "1000092", "cantidad": 3, "precio": 124.79, "derechos": 12.6}]), "x")
-        por_carpeta, ultimo = costos.para_valorizar(self.reg.costos_por_articulo())
+        cargados = costos.para_valorizar(self.reg.costos_por_articulo())
+        por_carpeta, ultimo = cargados["por_carpeta"], cargados["ultimo"]
         ingresos = self.reg.costos_por_articulo()["1000092"]
         esperado = sum(x["costo_stock"] * x["cantidad_stock"] for x in ingresos) / 4
         self.assertAlmostEqual(por_carpeta[("0000100000949", "1000092")], esperado, places=4)
+        # coeficiente de la carpeta: costo / FOB de sus dos ingresos
+        c = [self.reg.uno(i["id"])["calculo"] for i in ingresos]
+        self.assertAlmostEqual(cargados["coef_carpeta"]["0000100000949"][0],
+                               sum(x["total"] for x in c) / sum(x["fob"] for x in c), places=4)
+        self.assertEqual(cargados["coef_tipico"], cargados["coef_carpeta"]["0000100000949"])
+        self.assertLess(cargados["ultimo_real"]["1000092"], ultimo["1000092"])
 
         datos = {"partidas": [{"ID_STA08": 1, "N_PARTIDA": "P1", "N_DESPACHO": "D1", "ID_CARPETA": "0000100000949", "FECHA": "2025-02-06"},
                               {"ID_STA08": 2, "N_PARTIDA": "P2", "N_DESPACHO": "", "ID_CARPETA": "", "FECHA": "2020-01-01"}],
                  "saldos": [{"COD_ARTICU": "01000092", "N_PARTIDA": "P1", "COD_DEPOSI": "1", "CANTIDAD": 2, "CANT_DESPA": 4, "COSTO_EX": 0, "ID_STA08": 1},
                             {"COD_ARTICU": "01000092", "N_PARTIDA": "P2", "COD_DEPOSI": "1", "CANTIDAD": 1, "CANT_DESPA": 0, "COSTO_EX": 0, "ID_STA08": 2}],
                  "renglones": [], "gastos": [], "articulos": [], "sin_partidas": []}
-        r = valorizacion.calcular(datos, (por_carpeta, ultimo))
+        r = valorizacion.calcular(datos, cargados)
         f = {x["partida"]: x for x in r["filas"]}
-        self.assertEqual(f["P1"]["origen"], "cargado")
-        self.assertAlmostEqual(f["P1"]["costo"], esperado, places=3)
-        self.assertEqual(f["P2"]["origen"], "ultima")          # sin carpeta: el ultimo costo cargado
-        self.assertAlmostEqual(r["resumen"]["total_ultimo_costo"], 3 * ultimo["1000092"], places=1)
+        # principal: las dos partidas al ultimo costo del articulo, como la planilla de inventario
+        self.assertEqual((f["P1"]["origen"], f["P2"]["origen"]), ("cargado", "cargado"))
+        self.assertAlmostEqual(f["P1"]["costo"], ultimo["1000092"], places=3)
+        self.assertAlmostEqual(r["resumen"]["total"], 3 * ultimo["1000092"], places=1)
+        # alternativa por partida: P1 al costo de su carpeta (promedio de los dos despachos)
+        self.assertEqual(f["P1"]["origen_partida"], "cargado")
+        self.assertAlmostEqual(f["P1"]["costo_partida"], esperado, places=3)
+        alt = r["resumen"]["alternativas"]
+        self.assertAlmostEqual(alt["por_partida"]["total"], 2 * esperado + ultimo["1000092"], places=1)
+        self.assertLess(alt["sin_doble"]["diferencia"], 0)
         sin = valorizacion.calcular(datos)                     # sin costos cargados, como antes
         self.assertEqual(sin["filas"][0]["origen"], "sin")
 

@@ -418,6 +418,8 @@ class Costos:
                     "id": r["id"], "carpeta": r.get("carpeta") or "", "carpeta_corto": r.get("carpeta_corto") or "",
                     "referencia": r.get("referencia") or "", "fecha": r.get("fecha") or "",
                     "proveedor": r.get("proveedor") or "", "costo_stock": x["costo_stock"],
+                    "costo_stock_real": x["costo_stock_real"], "fob": x["fob"],
+                    "costo_total": x["costo_total"], "costo_total_real": x["costo_total_real"],
                     "costo_unitario": x["costo_unitario"], "unidad_compra": x["unidad_compra"],
                     "unidad_stock": x["unidad_stock"], "cantidad_stock": x["cantidad"] * (x["equivalencia"] or 1.0),
                     "precio": x["precio"], "coeficiente": x["coeficiente"], "derechos": x["derechos"],
@@ -449,21 +451,47 @@ def registro() -> Costos:
         return _registro
 
 
-def para_valorizar(por_articulo: dict[str, list[dict]]) -> tuple[dict, dict]:
-    """(costo por carpeta y articulo, ultimo costo por articulo), con los codigos sin ceros adelante.
-    Si una carpeta tiene dos ingresos del mismo articulo (llego en dos despachos), se promedia
-    ponderando por la cantidad."""
+def para_valorizar(por_articulo: dict[str, list[dict]]) -> dict:
+    """Lo que usa la valorizacion, con los codigos sin ceros adelante:
+      ultimo / ultimo_real:   costo del ultimo ingreso de cada articulo (como la planilla / sin flete doble)
+      ultimo_ref:             de que ingreso sale («carpeta 979» o la referencia)
+      por_carpeta(_real):     costo por (carpeta, articulo); si llego en dos despachos, promedio por cantidad
+      coef_carpeta:           carpeta -> (coeficiente, coeficiente sin flete doble): costo / FOB
+      coef_tipico:            la mediana de los coeficientes de las carpetas (para estimar lo que no tiene costo)"""
     por_carpeta: dict[tuple[str, str], list[float]] = {}
-    ultimo: dict[str, float] = {}
+    ultimo, ultimo_real, ultimo_ref = {}, {}, {}
+    por_folder: dict[str, list[float]] = {}
     for codigo, ingresos in por_articulo.items():
         k = codigo_sin_ceros(codigo)
-        ultimo.setdefault(k, ingresos[0]["costo_stock"])
+        u = ingresos[0]
+        if k not in ultimo:
+            ultimo[k] = u["costo_stock"]
+            ultimo_real[k] = u.get("costo_stock_real") or u["costo_stock"]
+            ultimo_ref[k] = f"carpeta {u['carpeta_corto']}" if u.get("carpeta_corto") else u.get("referencia") or ""
         for x in ingresos:
             if x["carpeta"]:
-                s = por_carpeta.setdefault((x["carpeta"], k), [0.0, 0.0])
+                s = por_carpeta.setdefault((x["carpeta"], k), [0.0, 0.0, 0.0])
                 s[0] += x["costo_stock"] * x["cantidad_stock"]
-                s[1] += x["cantidad_stock"]
-    return {k: v[0] / v[1] for k, v in por_carpeta.items() if v[1] > EPS}, ultimo
+                s[1] += (x.get("costo_stock_real") or x["costo_stock"]) * x["cantidad_stock"]
+                s[2] += x["cantidad_stock"]
+                if x.get("fob"):
+                    f = por_folder.setdefault(x["carpeta"], [0.0, 0.0, 0.0])
+                    f[0] += x.get("costo_total") or 0.0
+                    f[1] += x.get("costo_total_real") or 0.0
+                    f[2] += x["fob"]
+    coef_carpeta = {c: (v[0] / v[2], v[1] / v[2]) for c, v in por_folder.items() if v[2] > EPS and v[0] > EPS}
+
+    def mediana(xs):
+        xs = sorted(xs)
+        return (xs[len(xs) // 2] + xs[(len(xs) - 1) // 2]) / 2 if xs else None
+
+    tipico = None
+    if coef_carpeta:
+        tipico = (mediana(v[0] for v in coef_carpeta.values()), mediana(v[1] for v in coef_carpeta.values()))
+    return {"por_carpeta": {k: v[0] / v[2] for k, v in por_carpeta.items() if v[2] > EPS},
+            "por_carpeta_real": {k: v[1] / v[2] for k, v in por_carpeta.items() if v[2] > EPS},
+            "ultimo": ultimo, "ultimo_real": ultimo_real, "ultimo_ref": ultimo_ref,
+            "coef_carpeta": coef_carpeta, "coef_tipico": tipico}
 
 
 # ------------------------------------------------------------------ planilla de movimiento de inventarios
