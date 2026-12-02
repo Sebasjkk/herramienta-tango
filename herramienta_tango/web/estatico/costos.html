@@ -22,6 +22,17 @@
     background: var(--ambar-suave); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
   .sube { color: var(--oxido); } .baja { color: var(--patina); }
   .costo-art b { font-size: 1rem; color: var(--patina); font-variant-numeric: tabular-nums; }
+  .costo-art .cambiar { padding: 0; font-size: .8rem; margin-left: 8px; }
+  .a-mano { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--plomo); border: 1px solid var(--linea);
+    border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .form-costo { display: grid; gap: 2px; min-width: min(420px, 80vw); }
+  .form-costo .campo { width: 100%; box-sizing: border-box; }
+  .form-costo .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .form-costo .art-info { font-size: .88rem; margin: 4px 0 6px; min-height: 1.2em; }
+  .form-costo .art-info.mal { color: var(--oxido); }
+  .form-costo .actual { font-size: .85rem; color: var(--plomo); margin: 0 0 6px; }
+  .form-costo .equiv { font-size: .8rem; color: var(--plomo); min-height: 1.1em; }
+  .form-costo .borrar-costo { justify-self: start; padding: 0; color: var(--oxido); margin-top: 6px; }
 
   /* editor */
   .editor { display: grid; gap: 14px; }
@@ -163,12 +174,14 @@
   function renderLista() {
     const frag = document.createDocumentFragment();
     const acc = el("div", "acciones-cab");
-    const bNuevo = el("button", "boton primario", "Nuevo cálculo"); bNuevo.type = "button";
+    const bCosto = el("button", "boton primario", "Cargar costo"); bCosto.type = "button";
+    bCosto.addEventListener("click", () => cargarCosto(null));
+    const bNuevo = el("button", "boton", "Calcular una carpeta"); bNuevo.type = "button";
     bNuevo.addEventListener("click", elegirCarpeta);
     const bXls = el("a", "boton", "Excel de costos para el inventario"); bXls.href = "/costos/vigentes.xlsx"; bXls.setAttribute("download", "");
     const bImp = el("button", "boton", "Importar planilla de movimiento de inventarios"); bImp.type = "button";
     bImp.addEventListener("click", importarPlanilla);
-    acc.append(bNuevo, bXls, bImp);
+    acc.append(bCosto, bNuevo, bXls, bImp);
     frag.append(acc);
 
     const tabs = el("div", "filtros");
@@ -196,7 +209,7 @@
   function tablaCalculos(texto) {
     const ts = tokens(texto);
     const filas = lista.calculos.filter(c => !ts.length || ts.every(t => norm([c.carpeta_corto, c.referencia, c.proveedor, c.fecha].join(" ")).includes(t)));
-    if (!filas.length) return el("p", "aviso", lista.calculos.length ? "Nada coincide con la búsqueda." : "Todavía no hay cálculos. Empezá con «Nuevo cálculo» o importá la planilla de movimiento de inventarios.");
+    if (!filas.length) return el("p", "aviso", lista.calculos.length ? "Nada coincide con la búsqueda." : "Todavía no hay cálculos. Empezá con «Calcular una carpeta» o importá la planilla de movimiento de inventarios.");
     const t = el("table", "tabla lista-cs"); const h = el("tr");
     for (const [x, c] of [["Carpeta", ""], ["Proveedor", ""], ["Fecha ingreso", ""], ["FOB", "der"], ["Costo total", "der"], ["Coef.", "der"]]) h.append(el("th", c, x));
     const th = el("thead"); th.append(h); const tb = el("tbody");
@@ -219,22 +232,37 @@
     const ts = tokens(texto);
     const filas = lista.vigentes.filter(v => !ts.length || ts.every(t => norm([v.codigo, v.descripcion, v.carpeta_corto].join(" ")).includes(t)));
     if (!filas.length) return el("p", "aviso", lista.vigentes.length ? "Nada coincide con la búsqueda."
-      : "Todavía no hay costos calculados. Se arman con los cálculos de cada carpeta: empezá con «Nuevo cálculo».");
+      : "Todavía no hay costos. Empezá con «Cargar costo».");
     const t = el("table", "tabla lista-cs"); const h = el("tr");
     for (const [x, c] of [["Artículo", ""], ["Costo USD", "der"], ["Anterior", "der"], ["Último ingreso", ""]]) h.append(el("th", c, x));
     const th = el("thead"); th.append(h); const tb = el("tbody");
     for (const v of filas) {
       const tr = el("tr");
       // Abre el calculo de la carpeta de donde sale el costo, con el articulo marcado, para poder editarlo
-      const td = el("td"); const a = el("a", "", v.descripcion || v.codigo);
-      a.href = "/costos?ver=" + v.id + "&art=" + encodeURIComponent(v.codigo);
-      a.title = "Abrir el cálculo de la carpeta de donde sale este costo";
-      a.addEventListener("click", e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); ir({ ver: v.id, art: v.codigo }); });
-      td.append(a, el("div", "nota", v.codigo));
-      const ing = el("td"); ing.dataset.orden = v.fecha || ""; const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
-      ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
-      ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
+      const td = el("td");
+      const ing = el("td"); ing.dataset.orden = v.fecha || "";
+      if (v.directo) {
+        // cargado a mano: se abre la ventana para cambiarlo
+        const a = el("a", "", v.descripcion || v.codigo); a.href = "#";
+        a.addEventListener("click", e => { e.preventDefault(); cargarCosto(v); });
+        td.append(a, el("div", "nota", v.codigo));
+        ing.append(el("span", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : "Sin carpeta"), el("span", "a-mano", "a mano"));
+        ing.append(el("div", "nota", [fecha(v.fecha), v.proveedor, quienCorto(v.creado_por)].filter(Boolean).join(" · ")));
+        if (v.nota) ing.append(el("div", "nota", v.nota));
+      } else {
+        const a = el("a", "", v.descripcion || v.codigo);
+        a.href = "/costos?ver=" + v.id + "&art=" + encodeURIComponent(v.codigo);
+        a.title = "Abrir el cálculo de la carpeta de donde sale este costo";
+        a.addEventListener("click", e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); ir({ ver: v.id, art: v.codigo }); });
+        td.append(a, el("div", "nota", v.codigo));
+        const ai = el("a", "", v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.referencia);
+        ai.href = "/costos?ver=" + v.id; ai.addEventListener("click", e => { e.preventDefault(); ir({ ver: v.id }); });
+        ing.append(ai, el("div", "nota", [fecha(v.fecha), v.proveedor].filter(Boolean).join(" · ")));
+      }
       const costo = el("td", "der costo-art"); costo.dataset.orden = v.costo_stock == null ? "" : String(v.costo_stock).replace(".", ","); costo.append(el("b", "", usd4(v.costo_stock)), v.unidad_stock ? " / " + v.unidad_stock : "");
+      const bc = el("button", "boton-texto cambiar", "Cambiar"); bc.type = "button";
+      bc.addEventListener("click", () => cargarCosto(v));
+      costo.append(bc);
       if (v.unidad_stock === "kg" && v.unidad_compra === "lb") costo.append(el("div", "nota", usd4(v.costo_stock / 2.205) + " / lb"));
       const ant = el("td", "der", v.anterior == null ? "—" : usd4(v.anterior));
       if (v.anterior != null) ant.dataset.orden = String(v.anterior).replace(".", ",");
@@ -244,6 +272,92 @@
     }
     t.append(th, tb);
     return t;
+  }
+
+  // ------------------------------------------------------------------ cargar un costo a mano
+  const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
+  const numero = t => { t = String(t || "").trim().replace(/\s/g, ""); if (!t) return null; if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); const n = Number(t); return isFinite(n) ? n : NaN; };
+
+  // v: la fila de la lista (para cambiar ese articulo) o null (articulo nuevo)
+  async function cargarCosto(v) {
+    const descs = await cargarDescripciones();
+    const editar = v && v.directo ? v : null;       // si ya era a mano, se cambia ese; si no, se carga uno nuevo
+    HT.ventana(editar ? "Cambiar costo" : "Cargar costo", (d, cerrar) => {
+      const f = el("form", "form-costo");
+      const cod = el("input", "campo"); cod.autocomplete = "off"; cod.spellcheck = false; cod.placeholder = "Ej. 1000125";
+      cod.value = v ? v.codigo : "";
+      if (v) cod.readOnly = true;
+      const info = el("div", "art-info");
+      const actual = el("p", "actual");
+      const costo = el("input", "campo"); costo.inputMode = "decimal"; costo.autocomplete = "off"; costo.placeholder = "0,00";
+      const uni = el("select", "campo");
+      for (const [val, t] of [["kg", "por kg"], ["lb", "por lb"], ["un", "por unidad"]]) { const o = el("option", "", t); o.value = val; uni.append(o); }
+      const equiv = el("div", "equiv");
+      const fec = el("input", "campo"); fec.type = "date"; fec.value = hoyIso();
+      const carp = el("input", "campo"); carp.autocomplete = "off"; carp.placeholder = "Ej. 979 (opcional)";
+      const prov = el("input", "campo"); prov.autocomplete = "off"; prov.placeholder = "Opcional";
+      const nota = el("input", "campo"); nota.autocomplete = "off"; nota.placeholder = "Opcional";
+      let descripcion = v ? v.descripcion : "";
+
+      const vigente = c => (lista.vigentes || []).find(x => sinCeros(x.codigo) === sinCeros(c));
+      const mirarCodigo = () => {
+        const c = cod.value.trim();
+        const a = c ? descs.get(sinCeros(c)) : null;
+        descripcion = a ? a.descripcion : (v ? v.descripcion : "");
+        info.className = "art-info" + (c && !a && !v ? " mal" : "");
+        info.textContent = !c ? "" : a ? a.descripcion : v ? v.descripcion : "No encontré ese código en Tango (se guarda igual).";
+        const vg = vigente(c);
+        actual.textContent = vg ? `Costo actual: USD ${usd4(vg.costo_stock)} / ${vg.unidad_stock}` + (vg.carpeta_corto ? ` · carpeta ${vg.carpeta_corto}` : vg.referencia ? ` · ${vg.referencia}` : "") + (vg.fecha ? ` · ${fecha(vg.fecha)}` : "") : "";
+        actual.hidden = !vg || !!editar;
+        if (!editar) uni.value = a && /^(kg|kgs|kgr|lb|lbs)$/i.test(a.unidad || "") ? "kg" : (vg && vg.unidad_stock === "kg" ? "kg" : (a || vg ? "un" : uni.value));
+        mirarEquiv();
+      };
+      const mirarEquiv = () => {
+        const n = numero(costo.value);
+        equiv.textContent = n > 0 && uni.value === "lb" ? `= USD ${usd4(n * 2.205)} por kg (Tango tiene el stock en kg)`
+          : n > 0 && uni.value === "kg" ? `= USD ${usd4(n / 2.205)} por lb` : "";
+      };
+      if (editar) {
+        costo.value = editar.unidad_compra === "lb" ? usd4(editar.costo_stock / 2.205) : usd4(editar.costo_stock);
+        uni.value = editar.unidad_compra === "lb" ? "lb" : editar.unidad_stock;
+        fec.value = editar.fecha || hoyIso(); carp.value = editar.carpeta_corto || ""; prov.value = editar.proveedor || ""; nota.value = editar.nota || "";
+      }
+      cod.addEventListener("input", mirarCodigo);
+      costo.addEventListener("input", mirarEquiv); uni.addEventListener("change", mirarEquiv);
+
+      const filaCU = el("div", "fila2"); filaCU.append(conEtiqueta("Costo USD", costo), conEtiqueta("Unidad", uni));
+      const filaFC = el("div", "fila2"); filaFC.append(conEtiqueta("Fecha", fec), conEtiqueta("Carpeta", carp));
+      f.append(conEtiqueta("Código (SAP)", cod), info, actual, filaCU, equiv, filaFC, conEtiqueta("Proveedor", prov), conEtiqueta("Nota", nota));
+      if (editar) {
+        const bb = el("button", "boton-texto borrar-costo", "Borrar este costo"); bb.type = "button";
+        bb.addEventListener("click", async () => {
+          if (!confirm(`¿Borrar el costo cargado a mano de ${editar.codigo}? Vuelve a valer el costo anterior, si tiene.`)) return;
+          try {
+            await HT.escribir("/api/costos/costo/borrar", { id: editar.directo });
+            cerrar(); HT.avisar(`Costo de ${editar.codigo} borrado`); await mostrar();
+          } catch (e) { HT.avisar(textoError(e)); }
+        });
+        f.append(bb);
+      }
+      const { ok, error } = HT.botones(f, "Guardar", cerrar);
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); error("");
+        const n = numero(costo.value);
+        if (!cod.value.trim()) { error("Falta el código."); cod.focus(); return; }
+        if (!(n > 0)) { error("Falta el costo (un número mayor que cero)."); costo.focus(); return; }
+        ok.disabled = true;
+        try {
+          const r = (await HT.escribir("/api/costos/costo", { id: editar ? editar.directo : null, codigo: cod.value.trim(), descripcion, costo: n,
+            unidad: uni.value, fecha: fec.value, carpeta: carp.value.trim(), proveedor: prov.value.trim(), nota: nota.value.trim() })).datos;
+          cerrar();
+          HT.avisar(`${r.codigo}: USD ${usd4(r.costo_stock)} / ${r.unidad_stock} guardado`);
+          await mostrar();
+        } catch (err) { error(textoError(err)); ok.disabled = false; }
+      });
+      d.append(f);
+      mirarCodigo();
+      setTimeout(() => (v ? costo : cod).focus(), 30);
+    });
   }
 
   // ------------------------------------------------------------------ elegir carpeta para un calculo nuevo

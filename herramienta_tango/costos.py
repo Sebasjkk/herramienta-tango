@@ -26,6 +26,9 @@ Diferencias con esa planilla (que daba un 3-5 % mas): ahi el flete entraba dos v
 (CIF/FOB multiplicaba a un total que ya tenia el CIF) y los derechos se aplicaban tambien sobre
 los gastos de despacho. Los derechos se cobran sobre el CIF.
 
+Tambien se puede cargar el costo de un articulo directo, sin calcular la carpeta (como una fila de
+la planilla de costos): queda en costos_directos.json y vale como un ingreso mas (el mas nuevo manda).
+
 Se guarda en costos.json, en la Herramienta del servidor de Tango (como los recuentos): todas las
 PCs ven lo mismo. Tango no se toca.
 """
@@ -58,6 +61,8 @@ DIFERENCIA_FOB = 0.10
 _NOTA_FOB = re.compile(r"\s*Ahí el FOB decía ([\d,]+\.\d+) y los productos suman ([\d,]+\.\d+)\.")
 PLANILLA = "Planilla de movimiento de inventarios"
 NOTA_IMPORTADO = "Importado de la planilla de movimiento de inventarios."
+CARGADO_A_MANO = "Cargado a mano"
+UNIDADES_DIRECTO = ("kg", "lb", "un")
 GASTOS_INICIALES = [{"concepto": "Danzas", "importe": None, "moneda": "USD"},
                     {"concepto": "ANA", "importe": None, "moneda": "USD"},
                     {"concepto": "Despacho y gastos", "importe": None, "moneda": "$"}]
@@ -294,6 +299,7 @@ def calcular(d: dict) -> dict:
 class Costos:
     def __init__(self, ruta: Path | None = None):
         self.ruta = ruta or ruta_registro()
+        self.ruta_directos = self.ruta.with_name("costos_directos.json")
         self._lock = threading.Lock()
 
     def _leer(self) -> list[dict]:
@@ -402,20 +408,88 @@ class Costos:
                 errores.append(f"{b['referencia']}: {e}")
         return {"importados": len(nuevos), "actualizados": actualizados, "repetidos": repetidos, "errores": errores}
 
+    # -------------------------------------------------------------- costos cargados a mano
+    def _leer_directos(self) -> list[dict]:
+        try:
+            return json.loads(self.ruta_directos.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+
+    def _guardar_directos(self, datos: list[dict]) -> None:
+        self.ruta_directos.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.ruta_directos.with_suffix(".tmp")
+        tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.ruta_directos)
+
+    def directos(self) -> list[dict]:
+        with self._lock:
+            return self._leer_directos()
+
+    def cargar_costo(self, d: dict, quien: str) -> dict:
+        """El costo de un articulo sin calcular la carpeta. Con id, cambia uno cargado antes.
+        Si el costo es por libra, se guarda por kilo (x 2,205, como la planilla)."""
+        codigo = _txt(d.get("codigo"), 30)
+        if not codigo:
+            raise PedidoInvalido("Falta el código del artículo.")
+        costo = _num(d.get("costo"), "Costo")
+        if not costo or costo <= EPS:
+            raise PedidoInvalido("Falta el costo (en USD, mayor que cero).")
+        unidad = _txt(d.get("unidad"), 5).lower() or "un"
+        if unidad not in UNIDADES_DIRECTO:
+            raise PedidoInvalido("Unidad inválida: por kg, por lb o por unidad.")
+        fecha = _fecha(d.get("fecha")) or datetime.now().date().isoformat()
+        x = {"codigo": codigo, "descripcion": _txt(d.get("descripcion")),
+             "costo_stock": round(costo * LIBRA_PLANILLA, 6) if unidad == "lb" else costo,
+             "unidad_stock": "kg" if unidad == "lb" else unidad, "unidad_compra": unidad,
+             "fecha": fecha, "carpeta_corto": _txt(d.get("carpeta"), 30), "proveedor": _txt(d.get("proveedor")),
+             "nota": _txt(d.get("nota"), 300)}
+        ahora = datetime.now().isoformat(timespec="seconds")
+        id_directo = d.get("id")
+        with self._lock:
+            datos = self._leer_directos()
+            if id_directo not in (None, ""):
+                r = next((y for y in datos if y["id"] == int(id_directo)), None)
+                if not r:
+                    raise PedidoInvalido("Ese costo ya no existe (¿lo borraron?).")
+                antes = r["costo_stock"]
+                r.update(x, modificado=ahora, modificado_por=quien)
+            else:
+                antes = None
+                r = {"id": max([y["id"] for y in datos] + [0]) + 1, **x, "creado": ahora, "creado_por": quien}
+                datos.append(r)
+            self._guardar_directos(datos)
+        return {**r, "antes": antes}
+
+    def borrar_costo(self, id_directo: int) -> dict:
+        with self._lock:
+            datos = self._leer_directos()
+            r = next((y for y in datos if y["id"] == id_directo), None)
+            if not r:
+                raise PedidoInvalido("Ese costo no existe.")
+            datos.remove(r)
+            self._guardar_directos(datos)
+        return r
+
     # -------------------------------------------------------------- para valorizar y para Gustavo
     def costos_por_articulo(self) -> dict[str, list[dict]]:
-        """codigo -> ingresos con costo (del mas nuevo al mas viejo)."""
+        """codigo -> ingresos con costo (del mas nuevo al mas viejo): los calculos por carpeta y los
+        costos cargados a mano. Con la misma fecha manda el que se cargo ultimo."""
         with self._lock:
             datos = self._leer()
+            directos = self._leer_directos()
         por: dict[str, list[dict]] = {}
+        # los codigos se juntan sin ceros adelante (0039812 = 39812), con el codigo del primero que aparece
+        nombre: dict[str, str] = {}
         for r in datos:
             if not completo(r):
                 continue                   # faltan gastos: sigue valiendo el costo del ingreso anterior
             for x in calcular(r)["renglones"]:
                 if not x["codigo"] or x["costo_stock"] is None or x["cantidad"] <= EPS:
                     continue
-                por.setdefault(x["codigo"], []).append({
-                    "id": r["id"], "carpeta": r.get("carpeta") or "", "carpeta_corto": r.get("carpeta_corto") or "",
+                cod = nombre.setdefault(codigo_sin_ceros(x["codigo"]), x["codigo"])
+                por.setdefault(cod, []).append({
+                    "id": r["id"], "directo": None, "creado": r.get("creado") or "", "creado_por": r.get("creado_por") or "",
+                    "carpeta": r.get("carpeta") or "", "carpeta_corto": r.get("carpeta_corto") or "",
                     "referencia": r.get("referencia") or "", "fecha": r.get("fecha") or "",
                     "proveedor": r.get("proveedor") or "", "costo_stock": x["costo_stock"],
                     "costo_stock_real": x["costo_stock_real"], "fob": x["fob"],
@@ -424,8 +498,19 @@ class Costos:
                     "unidad_stock": x["unidad_stock"], "cantidad_stock": x["cantidad"] * (x["equivalencia"] or 1.0),
                     "precio": x["precio"], "coeficiente": x["coeficiente"], "derechos": x["derechos"],
                     "descripcion": x["descripcion"]})
+        for x in directos:
+            cod = nombre.setdefault(codigo_sin_ceros(x["codigo"]), x["codigo"])
+            por.setdefault(cod, []).append({
+                "id": None, "directo": x["id"], "creado": x.get("modificado") or x.get("creado") or "",
+                "creado_por": x.get("modificado_por") or x.get("creado_por") or "",
+                "carpeta": "", "carpeta_corto": x.get("carpeta_corto") or "", "referencia": CARGADO_A_MANO,
+                "fecha": x["fecha"], "proveedor": x.get("proveedor") or "", "nota": x.get("nota") or "",
+                "costo_stock": x["costo_stock"], "costo_stock_real": x["costo_stock"], "fob": None,
+                "costo_total": None, "costo_total_real": None, "costo_unitario": x["costo_stock"],
+                "unidad_compra": x["unidad_compra"], "unidad_stock": x["unidad_stock"], "cantidad_stock": 0.0,
+                "precio": None, "coeficiente": None, "derechos": None, "descripcion": x.get("descripcion") or ""})
         for v in por.values():
-            v.sort(key=lambda y: (y["fecha"], y["id"]), reverse=True)
+            v.sort(key=lambda y: (y["fecha"], y["creado"], y["id"] or 0), reverse=True)
         return por
 
     def vigentes(self) -> list[dict]:

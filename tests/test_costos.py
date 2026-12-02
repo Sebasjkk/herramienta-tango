@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from herramienta_tango import costos, valorizacion, xlsx
@@ -131,6 +132,39 @@ class TestRegistro(unittest.TestCase):
         # Excel para Gustavo y del calculo
         self.assertTrue(costos.excel_vigentes(self.reg.vigentes()).startswith(b"PK"))
         self.assertTrue(costos.excel_calculo(self.reg.uno(a["id"])).startswith(b"PK"))
+
+    def test_costo_cargado_a_mano(self):
+        self.reg.guardar(_carpeta_949(), "x")                       # 1000092 sale de la carpeta 949 (2025-02-06)
+        antes = {x["codigo"]: x["costo_stock"] for x in self.reg.vigentes()}["1000092"]
+        # un articulo que no tiene carpeta, por libra: queda por kg (x 2,205 como la planilla)
+        a = self.reg.cargar_costo({"codigo": "1000125", "descripcion": "METCO 130", "costo": "34,28", "unidad": "lb",
+                                   "fecha": "2026-11-20", "carpeta": "979", "proveedor": "Oerlikon"}, "Fran")
+        self.assertAlmostEqual(a["costo_stock"], 34.28 * 2.205)
+        self.assertEqual((a["unidad_stock"], a["unidad_compra"], a["antes"]), ("kg", "lb", None))
+        # uno que ya tenia costo de carpeta, con el codigo con ceros adelante: el mas nuevo manda
+        b = self.reg.cargar_costo({"codigo": "01000092", "costo": 200, "unidad": "un"}, "Fran")
+        self.assertEqual(b["fecha"], date.today().isoformat())
+        v = {x["codigo"]: x for x in self.reg.vigentes()}
+        self.assertNotIn("01000092", v)
+        self.assertEqual((v["1000092"]["costo_stock"], v["1000092"]["directo"], v["1000092"]["anterior"]), (200, b["id"], antes))
+        self.assertEqual(v["1000092"]["ingresos"], 2)
+        self.assertEqual((v["1000125"]["referencia"], v["1000125"]["carpeta_corto"]), (costos.CARGADO_A_MANO, "979"))
+        # la valorizacion lo usa
+        self.assertEqual(costos.para_valorizar(self.reg.costos_por_articulo())["ultimo"]["1000092"], 200)
+        # cambiarlo
+        c = self.reg.cargar_costo({"id": b["id"], "codigo": "1000092", "costo": 210, "unidad": "un"}, "Gus")
+        self.assertEqual((c["antes"], c["costo_stock"], c["modificado_por"]), (200, 210, "Gus"))
+        self.assertEqual(len(self.reg.directos()), 2)
+        # borrarlo: vuelve el de la carpeta
+        self.reg.borrar_costo(b["id"])
+        self.assertAlmostEqual({x["codigo"]: x["costo_stock"] for x in self.reg.vigentes()}["1000092"], antes)
+        self.assertTrue(costos.excel_vigentes(self.reg.vigentes()).startswith(b"PK"))
+        for malo in ({"codigo": "", "costo": 1}, {"codigo": "X", "costo": 0}, {"codigo": "X", "costo": "abc"},
+                     {"codigo": "X", "costo": 1, "unidad": "m"}, {"codigo": "X", "costo": 1, "fecha": "20/11/2026"}):
+            with self.assertRaises(PedidoInvalido):
+                self.reg.cargar_costo(malo, "x")
+        with self.assertRaises(PedidoInvalido):
+            self.reg.borrar_costo(99)
 
     def test_parcial_hasta_que_esta_completo(self):
         """Los gastos llegan de a poco: se guarda lo que hay y no se usa como costo hasta marcarlo completo."""

@@ -27,6 +27,8 @@ de la empresa consulte Tango sin conocer su API:
     GET /costos/<id>.xlsx            ese calculo en Excel
     GET /costos/vigentes.xlsx        costo de ingreso vigente de cada articulo (lo que usa el inventario de Gustavo)
     POST /api/costos/{vista-previa,guardar,borrar,importar}
+    POST /api/costos/costo           {"codigo","costo","unidad": kg|lb|un,"fecha","carpeta","proveedor","nota","id"?} costo cargado a mano
+    POST /api/costos/costo/borrar    {"id"}
     (recuentos, ajustes y costos se guardan en la Herramienta del servidor de Tango; las otras PCs le reenvian el pedido)
     GET /api/articulos
     GET /api/depositos
@@ -170,6 +172,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/categorias/inventario", "/api/actividad/anotar",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar",
              "/api/costos/inventario-fisico", "/api/costos/inventario-fisico/quitar",
+             "/api/costos/costo", "/api/costos/costo/borrar",
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
@@ -448,6 +451,13 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "importaciones", "Costos importados de la planilla", f"{r.get('importados', 0)} cálculos nuevos", "/costos"
     if ruta == "/api/costos/inventario-fisico":
         return "importaciones", "Inventario físico cargado en la valorización", f"{r.get('nombre', '')} · {r.get('articulos', 0)} artículos", "/valorizacion"
+    if ruta == "/api/costos/costo":
+        antes = r.get("antes")
+        cambio = (f"{antes:.4f}".rstrip("0").rstrip(".") + " → " if antes is not None else "") + f"{r.get('costo_stock', 0):.4f}".rstrip("0").rstrip(".")
+        return ("importaciones", "Costo cambiado" if antes is not None else "Costo cargado",
+                f"{r.get('codigo', '')} {r.get('descripcion', '')} · USD {cambio} / {r.get('unidad_stock', '')}", "/costos")
+    if ruta == "/api/costos/costo/borrar":
+        return "importaciones", "Costo cargado a mano borrado", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/costos"
     if ruta == "/api/costos/inventario-fisico/quitar":
         return "importaciones", "La valorización deja de usar el inventario físico", "", "/valorizacion"
     if ruta == "/api/duplicados/deshabilitar":
@@ -1078,6 +1088,12 @@ def crear_manejador(contexto):
             elif ruta == "/api/costos/borrar":
                 r = reg.borrar(entero("id"))
                 log.info(f"Costos: {quien} borró el cálculo «{r['borrado']}»")
+            elif ruta == "/api/costos/costo":
+                r = reg.cargar_costo(datos, quien)
+                log.info(f"Costos: {quien} cargó a mano el costo de {r['codigo']}: USD {r['costo_stock']} / {r['unidad_stock']}")
+            elif ruta == "/api/costos/costo/borrar":
+                r = reg.borrar_costo(entero("id"))
+                log.info(f"Costos: {quien} borró el costo cargado a mano de {r['codigo']}")
             elif ruta == "/api/costos/inventario-fisico/quitar":
                 from .. import valorizacion
                 valorizacion.guardar_fisico(None)
