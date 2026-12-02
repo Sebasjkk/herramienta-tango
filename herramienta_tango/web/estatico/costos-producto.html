@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Costos por producto | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .barra .filtros { margin-top: 10px; }
+  .resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; }
+  .resumen-fila .resumen { margin: 0 2px; }
+  .lista-cp { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; }
+  .lista-cp a { color: inherit; font-weight: 600; }
+  .nota { font-size: .8rem; color: var(--plomo); }
+  .costo b { font-size: 1rem; color: var(--patina); font-variant-numeric: tabular-nums; }
+  .costo .uni { color: var(--plomo); font-size: .85rem; }
+  .sin { color: var(--plomo); }
+  .sube { color: var(--oxido); } .baja { color: var(--patina); }
+  .a-mano { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--plomo); border: 1px solid var(--linea);
+    border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .mas { display: flex; justify-content: center; margin: 12px 0; }
+  .m-resumen { display: none; }
+  @media (max-width: 599px) {
+    .tabla td.m-oculto, .tabla th.m-oculto { display: none; }
+    .m-resumen { display: block; font-size: .8rem; color: var(--plomo); margin-top: 2px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Costos por producto</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra" id="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <label for="q" style="position:absolute;left:-9999px">Buscar</label>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="SAP o descripción" enterkeyhint="search">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
+      </div>
+      <div id="lista" aria-live="polite"></div>
+      <p class="pie">El costo de ingreso de cada producto (como la columna «Costo Unitario Unid / Kg» de la planilla): el de su último ingreso calculado en <a href="/costos">Importaciones → Costos</a>, o cargado a mano ahí. Se actualiza solo cuando se guarda una carpeta completa o se carga un costo. Para cambiar un costo, entrá a Costos.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  const { $, el, norm, tokens, sinCeros, fmt, fecha, pedir, cajaError } = HT;
+  HT.iniciar("costos-producto");
+  const usd4 = n => n == null ? "—" : new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n);
+  const LIBRA = 2.205;          // como la planilla
+  const PAGINA = 200;
+  const params = new URLSearchParams(location.search);
+  let filas = null, filtro = params.get("f") || "con", mostrar = PAGINA;
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    $("lista").replaceChildren(HT.esqueleto(6));
+    try {
+      const [c, a] = await Promise.all([pedir("/api/costos", forzar), pedir("/api/articulos", forzar).catch(() => null)]);
+      armar(c.datos.vigentes || [], a ? a.datos : []);
+      const con = filas.filter(f => f.costo != null).length;
+      $("estado").textContent = `${fmt.format(con)} productos con costo`;
+      render();
+    } catch (e) {
+      $("estado").textContent = "Sin datos";
+      $("lista").replaceChildren(cajaError(e, () => cargar(true)));
+    }
+  }
+
+  // Un renglon por producto: los de Tango (con o sin costo) y los que tienen costo aunque no esten en Tango
+  function armar(vigentes, articulos) {
+    const porCodigo = new Map();
+    for (const v of vigentes) porCodigo.set(sinCeros(v.codigo), v);
+    filas = [];
+    const vistos = new Set();
+    for (const a of articulos) {
+      const k = sinCeros(a.codigo);
+      if (vistos.has(k)) continue;
+      const v = porCodigo.get(k);
+      // sin costo: solo lo que lleva stock y no esta dado de baja
+      if (!v && (a.lleva_stock === false || /^NO USAR/i.test(a.descripcion || ""))) continue;
+      vistos.add(k);
+      filas.push(fila(a.codigo, a.descripcion, HT.unidad(a.unidad), v));
+    }
+    for (const [k, v] of porCodigo) if (!vistos.has(k)) filas.push(fila(v.codigo, v.descripcion, "", v));
+    for (const f of filas) f._t = norm(f.codigo + " " + sinCeros(f.codigo) + " " + f.descripcion + " " + (f.v ? [f.v.carpeta_corto, f.v.proveedor].join(" ") : ""));
+    filas.sort((x, y) => (x.costo == null) - (y.costo == null) || x.descripcion.localeCompare(y.descripcion, "es"));
+  }
+  const fila = (codigo, descripcion, unidadTango, v) => ({
+    codigo, descripcion: (descripcion || (v && v.descripcion) || "").trim(), v,
+    costo: v ? v.costo_stock : null, unidad: v ? v.unidad_stock : unidadTango,
+  });
+
+  const origen = v => v.carpeta_corto ? "Carpeta " + v.carpeta_corto : v.directo ? "Sin carpeta" : (v.referencia || "");
+  const origenTexto = v => origen(v) + (v.directo ? " (a mano)" : "");
+  const porLb = f => f.v && f.v.unidad_stock === "kg" && f.v.unidad_compra === "lb" ? f.costo / LIBRA : null;
+  const cambio = v => v && v.anterior ? (v.costo_stock / v.anterior - 1) * 100 : null;
+
+  function elegir(id) {
+    filtro = id; mostrar = PAGINA;
+    history.replaceState(null, "", "/costos-producto" + (id === "con" ? "" : "?f=" + id));
+    render();
+  }
+
+  function render() {
+    if (!filas) return;
+    const ts = tokens($("q").value);
+    const base = filas.filter(f => ts.every(t => f._t.includes(t)));
+    const FILTROS = [
+      ["con", "Con costo", f => f.costo != null],
+      ["cambiaron", "Cambiaron", f => f.v && f.v.anterior != null && Math.abs(f.v.costo_stock - f.v.anterior) > 1e-6],
+      ["sin", "Sin costo", f => f.costo == null],
+      ["todos", "Todos", () => true],
+    ];
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, titulo, fn] of FILTROS) {
+      const b = el("button", "filtro", titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === filtro)); b.append(el("b", "", fmt.format(base.filter(fn).length)));
+      b.addEventListener("click", () => elegir(id));
+      fs.append(b);
+    }
+    const lista = base.filter((FILTROS.find(x => x[0] === filtro) || FILTROS[0])[2]);
+    const frag = document.createDocumentFragment();
+    const cab = el("div", "resumen-fila");
+    cab.append(el("p", "resumen", `${fmt.format(lista.length)} ${lista.length === 1 ? "producto" : "productos"}`));
+    const exp = HT.botonExportar(() => HT.exportar("Costos por producto",
+      [["SAP"], ["Descripción"], ["Costo USD", "numero"], ["Unidad"], ["Costo USD x Lbs", "numero"], ["Costo anterior USD", "numero"], ["Cambio %", "numero"],
+       ["De dónde sale"], ["Fecha ingreso"], ["Proveedor"]],
+      lista.map(f => [f.codigo, f.descripcion, f.costo, f.unidad || "", porLb(f), f.v ? f.v.anterior : null,
+        cambio(f.v) == null ? null : Math.round(cambio(f.v) * 10) / 10, f.v ? origenTexto(f.v) : "", f.v ? f.v.fecha || "" : "", f.v ? f.v.proveedor || "" : ""])), "Excel");
+    exp.className = "boton-texto";
+    cab.append(exp);
+    frag.append(cab);
+
+    if (!lista.length) {
+      frag.append(el("p", "aviso", filas.length ? "No hay nada con eso." : "Todavía no hay costos cargados."));
+    } else {
+      const t = el("table", "tabla lista-cp"); const h = el("tr");
+      for (const [x, c] of [["Producto", ""], ["Costo USD", "der"], ["Anterior", "der m-oculto"], ["De dónde sale", "m-oculto"]]) h.append(el("th", c, x));
+      const th = el("thead"); th.append(h); const tb = el("tbody");
+      for (const f of lista.slice(0, mostrar)) {
+        const tr = el("tr");
+        const prod = el("td");
+        if (f.v && !f.v.directo) {
+          const a = el("a", "", f.descripcion || f.codigo);
+          a.href = "/costos?ver=" + f.v.id + "&art=" + encodeURIComponent(f.v.codigo);
+          a.title = "Ver el cálculo de la carpeta";
+          prod.append(a);
+        } else prod.append(el("span", f.v ? "" : "sin", f.descripcion || f.codigo));
+        prod.append(el("div", "nota", f.codigo));
+        if (f.v) prod.append(el("div", "m-resumen", [origenTexto(f.v), fecha(f.v.fecha)].filter(Boolean).join(" · ")));
+
+        const costo = el("td", "der costo");
+        if (f.costo == null) costo.append(el("span", "sin", "sin costo"));
+        else {
+          costo.append(el("b", "", usd4(f.costo)), el("span", "uni", f.unidad ? " / " + f.unidad : ""));
+          const lb = porLb(f);
+          if (lb != null) costo.append(el("div", "nota", usd4(lb) + " / lb"));
+        }
+
+        const ant = el("td", "der m-oculto");
+        if (f.v && f.v.anterior != null) {
+          ant.append(el("div", "", usd4(f.v.anterior)));
+          const p = cambio(f.v);
+          if (Math.abs(p) >= 0.05) ant.append(el("div", "nota " + (p > 0 ? "sube" : "baja"), (p > 0 ? "+" : "") + fmt.format(Math.round(p * 10) / 10) + " %"));
+        } else ant.append(el("span", "sin", "—"));
+
+        const de = el("td", "m-oculto");
+        if (f.v) {
+          de.append(el("span", "", origen(f.v)));
+          if (f.v.directo) de.lastChild.append(el("span", "a-mano", "a mano"));
+          de.append(el("div", "nota", [fecha(f.v.fecha), f.v.proveedor].filter(Boolean).join(" · ")));
+        }
+        tr.append(prod, costo, ant, de);
+        tb.append(tr);
+      }
+      t.append(th, tb);
+      frag.append(t);
+      if (lista.length > mostrar) {
+        const m = el("div", "mas"); const b = el("button", "boton", `Mostrar ${fmt.format(Math.min(PAGINA, lista.length - mostrar))} más`); b.type = "button";
+        b.addEventListener("click", () => { mostrar += PAGINA; render(); });
+        m.append(b); frag.append(m);
+      }
+    }
+    $("lista").replaceChildren(frag);
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = PAGINA; render(); });
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>
