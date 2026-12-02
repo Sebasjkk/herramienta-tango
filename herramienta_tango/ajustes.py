@@ -124,11 +124,11 @@ class Ajustes:
             self._guardar(datos)
         return r
 
-    def planilla(self, id_ajuste: int, plantilla: Path | None = None) -> bytes:
+    def planilla(self, id_ajuste: int, plantilla: Path | None = None, partidas_despacho=frozenset()) -> bytes:
         plantilla = plantilla or ruta_plantilla()
         if not plantilla.exists():
             raise PedidoInvalido("Falta la plantilla de Ajustes de stock de Tango: cargala una vez desde esta pantalla.")
-        return armar_planilla_ajuste(self.uno(id_ajuste)["renglones"], plantilla)
+        return armar_planilla_ajuste(self.uno(id_ajuste)["renglones"], plantilla, partidas_despacho)
 
 
 # ------------------------------------------------------------------ desde el inventario Excel

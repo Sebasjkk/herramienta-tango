@@ -242,14 +242,14 @@ class Recuentos:
         dif = [f for f in filas if abs(f[6]) > EPS]
         return xlsx.escribir_libro([("Diferencias", cols, dif), ("Todo lo contado", cols, filas)])
 
-    def planilla_ajuste(self, id_recuento: int, plantilla: Path | None = None) -> bytes:
+    def planilla_ajuste(self, id_recuento: int, plantilla: Path | None = None, partidas_despacho=frozenset()) -> bytes:
         plantilla = plantilla or ruta_plantilla()
         if not plantilla.exists():
             raise PedidoInvalido("Falta la plantilla de Ajustes de stock de Tango: cargala una vez desde esta pantalla.")
         filas = self.diferencias(id_recuento)
         if not filas:
             raise PedidoInvalido("No hay diferencias: no hace falta ajustar nada.")
-        return armar_planilla_ajuste(filas, plantilla)
+        return armar_planilla_ajuste(filas, plantilla, partidas_despacho)
 
 
 def _filas_comparacion(contenido: bytes) -> list[dict] | None:
@@ -396,17 +396,49 @@ def _celda(ref: str, valor, estilo: str | None) -> str:
     return f'<c r="{ref}"{s} t="inlineStr"><is><t xml:space="preserve">{escape(str(valor))}</t></is></c>'
 
 
-def renglon_ajuste(f: dict) -> dict:
+# Tango no deja sumar mercaderia a una partida que nacio de un despacho de importacion ("No puede
+# agregar mercaderia ya que la partida corresponde a un despacho de importacion"). Lo que sobra de esas
+# partidas entra a la partida generica de repuestos viejos (la nomenclatura que definio Fran); las
+# partidas reales no se tocan. Las salidas si pueden ir a la partida del despacho.
+PARTIDA_GENERICA = "HIST-PO000"
+# La plantilla de Tango acepta hasta 2 decimales en Cantidad ("El valor de la columna Cantidad esta
+# fuera de rango" con 22,6776 o 0,053).
+DECIMALES_CANTIDAD = 2
+
+
+def renglon_ajuste(f: dict, partidas_despacho=frozenset()) -> dict:
     """Diferencia (contado - Tango) -> renglon de la plantilla: entrada o salida con cantidad positiva."""
+    entrada = f["diferencia"] > 0
+    partida = f["partida"]
+    if entrada and partida and partida in partidas_despacho:
+        partida = PARTIDA_GENERICA
     return {"codigo": f["codigo"], "descripcion": f.get("descripcion", ""),
-            "tipo": "Entrada" if f["diferencia"] > 0 else "Salida", "deposito": " 1",
-            "informa": "Si" if f["partida"] else "No", "partida": f["partida"], "unidad": f.get("unidad", ""),
-            "cantidad": round(abs(f["diferencia"]), 4)}
+            "tipo": "Entrada" if entrada else "Salida", "deposito": " 1",
+            "informa": "Si" if partida else "No", "partida": partida, "unidad": f.get("unidad", ""),
+            "cantidad": round(abs(f["diferencia"]), DECIMALES_CANTIDAD)}
 
 
-def armar_planilla_ajuste(filas: list[dict], plantilla: Path) -> bytes:
+def renglones_ajuste(filas: list[dict], partidas_despacho=frozenset()) -> list[dict]:
+    """Los renglones de la planilla: junta los que quedan en el mismo articulo + partida + tipo (dos
+    entradas a partidas de despacho que pasan a la generica) y saca los que redondeados dan cero."""
+    juntos: dict[tuple, dict] = {}
+    for f in filas:
+        r = renglon_ajuste(f, partidas_despacho)
+        k = (r["codigo"], r["partida"], r["tipo"])
+        if k in juntos:
+            juntos[k]["cantidad"] = round(juntos[k]["cantidad"] + r["cantidad"], DECIMALES_CANTIDAD)
+        else:
+            juntos[k] = r
+    return [r for r in juntos.values() if r["cantidad"] > 0]
+
+
+def armar_planilla_ajuste(filas: list[dict], plantilla: Path, partidas_despacho=frozenset()) -> bytes:
     """Copia la plantilla de Tango tal cual (hojas ocultas y _metadata incluidas) y agrega un renglon
-    por diferencia en la hoja de ajustes. Solo se reescribe el xml de esa hoja."""
+    por diferencia en la hoja de ajustes. Solo se reescribe el xml de esa hoja.
+    partidas_despacho: numeros de partida que vinieron por despacho (sus entradas van a PARTIDA_GENERICA)."""
+    filas = renglones_ajuste(filas, partidas_despacho)
+    if not filas:
+        raise PedidoInvalido("Las diferencias son menores a 0,01: no hay nada que ajustar.")
     contenido = plantilla.read_bytes()
     info = describir_plantilla(contenido)
     col = info["columnas"]
@@ -421,7 +453,7 @@ def armar_planilla_ajuste(filas: list[dict], plantilla: Path) -> bytes:
                 estilos = _estilos_columnas(xml)
                 xml_filas = []
                 for n, f in enumerate(filas, start=2):
-                    valores = renglon_ajuste(f)
+                    valores = f
                     celdas = sorted(((col[d], v) for d, v in valores.items() if d in col and v not in ("", None)),
                                     key=lambda x: _orden_columna(x[0]))
                     xml_filas.append(f'<row r="{n}">' + "".join(

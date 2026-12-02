@@ -175,6 +175,25 @@ _recuentos = None
 _recuentos_lock = threading.Lock()
 
 
+def partidas_de_despacho(contexto) -> frozenset:
+    """Numeros de partida que vinieron por un despacho de importacion. Tango no deja sumarles
+    mercaderia, asi que la planilla de ajuste manda esas entradas a la partida generica. Se leen de la
+    base (STA08, todas) y de la consulta Live de saldos por partida (las que tienen saldo). Si las dos
+    fallan, la planilla sale igual (y Tango avisa en esos renglones)."""
+    partidas: set[str] = set()
+    try:
+        from .. import base_tango
+        partidas |= base_tango.partidas_despacho()
+    except Exception as e:                  # noqa: BLE001 - la planilla no depende de esto
+        log.warning("No se pudieron leer de la base las partidas de despacho: %s", e)
+    try:
+        saldos, _ = contexto.servicio().saldos_por_partida()
+        partidas |= {x.partida for x in saldos if x.partida and x.despacho}
+    except Exception as e:                  # noqa: BLE001
+        log.warning("No se pudieron leer de la API las partidas de despacho: %s", e)
+    return frozenset(partidas)
+
+
 def recuentos():
     global _recuentos
     with _recuentos_lock:
@@ -766,7 +785,7 @@ def crear_manejador(contexto):
                     r = recuentos().uno(int(id_texto))
                     nombre = f"{'Ajuste de stock' if ajuste else 'Recuento'} {r['nombre']} {time.strftime('%d-%m-%Y')}.xlsx"
                     nombre = "".join(ch for ch in nombre if ch not in '\\/:*?"<>|')
-                    contenido = recuentos().planilla_ajuste(int(id_texto)) if ajuste else recuentos().excel(int(id_texto))
+                    contenido = recuentos().planilla_ajuste(int(id_texto), partidas_despacho=partidas_de_despacho(contexto)) if ajuste else recuentos().excel(int(id_texto))
                     self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
                                     {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/ajustes/") and url.path.endswith(".xlsx"):
@@ -776,7 +795,7 @@ def crear_manejador(contexto):
                         raise PedidoInvalido("Ajuste inválido.")
                     r = ajustes.registro().uno(int(id_texto))
                     nombre = f"Ajuste de stock {r['id']} {r['creado'][:10]}.xlsx"
-                    contenido = ajustes.registro().planilla(int(id_texto))
+                    contenido = ajustes.registro().planilla(int(id_texto), partidas_despacho=partidas_de_despacho(contexto))
                     self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
                                     {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/costos/") and url.path.endswith(".xlsx"):

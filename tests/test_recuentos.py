@@ -144,6 +144,29 @@ class TestPlantillaAjuste(unittest.TestCase):
                     if n != "xl/worksheets/sheet2.xml":
                         self.assertEqual(nuevo.read(n), original.read(n), n)
 
+    def test_entradas_a_partidas_de_despacho_y_decimales(self):
+        # Error real de Tango (02/12/2026): "No puede agregar mercaderia ya que la partida corresponde a un
+        # despacho de importacion" y "El valor de la columna Cantidad esta fuera de rango" (mas de 2 decimales)
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "p.xlsx"
+            ruta.write_bytes(plantilla_ajuste())
+            filas = [{"codigo": "1000125", "partida": "24WP11426", "unidad": "KG", "diferencia": 22.6776},
+                     {"codigo": "1000125", "partida": "969", "unidad": "KG", "diferencia": 1.004},
+                     {"codigo": "1041255", "partida": "2536011", "unidad": "KG", "diferencia": -0.053},
+                     {"codigo": "1000022", "partida": "969", "unidad": "UNI", "diferencia": -2.0},
+                     {"codigo": "1000100", "partida": "99999", "unidad": "UNI", "diferencia": 6.0},
+                     {"codigo": "1000200", "partida": "L9", "unidad": "KG", "diferencia": 0.004}]
+            hoja = xlsx.leer(armar_planilla_ajuste(filas, ruta, frozenset({"24WP11426", "969", "2536011"})))["Artículos y partidas"]
+            renglones = [r[:9] for r in hoja[1:]]
+            self.assertEqual(renglones, [
+                ["1000125", None, "Entrada", " 1", "Si", "HIST-PO000", None, "KG", 23.68],   # las dos entradas juntas
+                ["1041255", None, "Salida", " 1", "Si", "2536011", None, "KG", 0.05],        # la salida si va al despacho
+                ["1000022", None, "Salida", " 1", "Si", "969", None, "UNI", 2.0],
+                ["1000100", None, "Entrada", " 1", "Si", "99999", None, "UNI", 6.0],         # partida sin despacho: igual
+            ])                                                                               # 0,004 redondea a 0: no va
+            with self.assertRaises(PedidoInvalido):
+                armar_planilla_ajuste([filas[-1]], ruta)
+
     def test_sin_plantilla_o_sin_diferencias(self):
         with tempfile.TemporaryDirectory() as d:
             reg = Recuentos(Path(d) / "r.json")

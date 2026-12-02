@@ -725,6 +725,27 @@ def importaciones_datos(forzar: bool = False) -> dict:
     return _remoto("importaciones", {"refrescar": "1"} if forzar else {})
 
 
+# ------------------------------------------------------------------ partidas de despacho
+# Numeros de partida que nacieron de un despacho de importacion (STA08 con N_DESPACHO). Tango no deja
+# sumarles mercaderia con un ajuste; la planilla de ajuste manda esas entradas a la partida generica.
+_PARTIDAS_DESPACHO = r"""
+$out = [ordered]@{}
+$out.partidas = @((Q "SELECT DISTINCT N_PARTIDA FROM STA08 WHERE ISNULL(LTRIM(RTRIM(N_DESPACHO)), '') <> ''") | ForEach-Object { $_.N_PARTIDA })
+$out | ConvertTo-Json -Depth 3 -Compress
+"""
+
+
+def partidas_despacho() -> frozenset:
+    """Solo en el servidor de Tango (ahi se arman las planillas de ajuste); en otra PC, vacio."""
+    if not es_servidor():
+        return frozenset()
+    datos = _correr(_PARTIDAS_DESPACHO)
+    v = datos.get("partidas") or []
+    if isinstance(v, str):
+        v = [v]
+    return frozenset(str(x).strip() for x in v if str(x or "").strip())
+
+
 # ------------------------------------------------------------------ valorizacion
 # Lo necesario para valorizar el stock de Central en dolares (ver valorizacion.py):
 # saldos por partida (STA10) de Central y de las partidas que vinieron por despacho,
