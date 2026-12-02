@@ -65,6 +65,10 @@ class ClienteDemo:
                     "COD_NCM": "7903.10.00", "STOCK_MINI": 10, "STOCK_MAXI": 500,
                     "PTO_PEDIDO": r.choice([0, 20, 50, 100]),
                 })
+        # un articulo dado de alta dos veces (codigo con un 0 adelante), para la pantalla de Duplicados
+        n += 1
+        self.articulos.append({**self.articulos[0], "ID_STA11": n, "COD_STA11": "0" + self.articulos[0]["COD_STA11"],
+                               "DESCRIPCIO": "Alambre " + self.articulos[0]["DESCRIPCIO"], "COD_BARRA": f"779{n:010d}"})
         self.depositos = [{"ID_STA22": i, "COD_STA22": c, "NOMBRE_SUC": nom, "DIR_SUCURS": "", "INHABILITA": False}
                           for i, c, nom in _DEPOSITOS]
         self.listas = [{"ID_GVA10": i, "NRO_DE_LIS": nro, "NOMBRE_LIS": nom, "HABILITADA": True,
@@ -274,6 +278,10 @@ class ClienteDemo:
 
     def actualizar(self, proceso: int, registro: dict) -> None:
         with self._lock:
+            if proceso == procesos.ARTICULOS:
+                id_ = int(registro["ID_STA11"])
+                self.articulos = [_copia(registro) if x["ID_STA11"] == id_ else x for x in self.articulos]
+                return
             tabla, clave = self._tabla(proceso)
             id_ = int(registro[clave])
             if tabla is None:

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Duplicados | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .grupos { display: grid; gap: 12px; margin-top: 14px; }
+  .grupo { padding: 4px 0; }
+  .grupo-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 16px 4px; font-size: .8rem; color: var(--plomo); }
+  .motivo { font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--zinc); color: var(--plomo); margin-left: 4px; }
+  .art { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--linea); }
+  .art:first-of-type { border-top: 0; }
+  .art input[type=radio] { width: 18px; height: 18px; accent-color: var(--patina); margin: 0; }
+  .art .cod { color: var(--plomo); font-size: .82rem; font-variant-numeric: tabular-nums; }
+  .art .desc { font-weight: 600; overflow-wrap: anywhere; }
+  .art .datos-art { font-size: .82rem; color: var(--plomo); margin-top: 2px; overflow-wrap: anywhere; }
+  .art .datos-art b { color: var(--grafito); font-weight: 600; }
+  .art.queda { background: var(--seleccion); }
+  .art .der { text-align: right; white-space: nowrap; }
+  .queda-txt { font-size: .78rem; font-weight: 700; color: var(--patina-oscura); }
+  @media (max-width: 599px) {
+    .art { grid-template-columns: 28px minmax(0, 1fr); }
+    .art .der { grid-column: 2; text-align: left; margin-top: 6px; }
+  }
+  .deshab h2 { font-size: 1rem; margin: 26px 2px 8px; }
+  .deshab .art { grid-template-columns: minmax(0, 1fr) auto; }
+  .ver-mas { width: 100%; margin-top: 14px; }
+  .lista-cambios { margin: 8px 0 0; padding-left: 20px; font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Artículos duplicados</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: código o descripción…" aria-label="Buscar duplicados">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Motivo"></div></div>
+      </div>
+      <div id="contenido"></div>
+      <div id="deshabilitados" class="deshab"></div>
+      <p class="pie">Pares de artículos que parecen el mismo producto: el mismo código con o sin ceros adelante (03000200 y 3000200), o la misma descripción. Marcá cuál queda y deshabilitá el otro: en Tango queda con perfil <b>Inhabilitado</b> (no se puede usar en pedidos, remitos ni facturas, pero conserva su historial), la descripción empieza con <b>NO USAR</b> y la descripción adicional dice qué código usar. Un artículo con stock no se deshabilita: primero pasalo al que queda con un ajuste. Si te equivocaste, abajo podés volver a habilitarlo como estaba.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("duplicados");
+  const { $, el, norm, tokens, fmt, num, pedir, cajaError, escribir, ventana, botones, avisar, unidad } = HT;
+  const POR_PAGINA = 60;
+  const MOTIVOS = { codigo: "Mismo código", descripcion: "Misma descripción" };
+  let datos = null, motivo = "todos", mostrar = POR_PAGINA;
+  const elegido = new Map();         // indice del grupo (por su primer codigo) -> codigo que queda
+
+  // El que queda por defecto: el que tiene stock, despues el que esta en mas listas, despues el codigo sin ceros adelante
+  function sugerido(g) {
+    const orden = [...g.articulos].sort((a, b) =>
+      ((b.stock || 0) > 0) - ((a.stock || 0) > 0) || (Math.abs(b.stock || 0) > 0) - (Math.abs(a.stock || 0) > 0) ||
+      ((b.listas || []).length - (a.listas || []).length) ||
+      (a.codigo.length - b.codigo.length) || a.codigo.localeCompare(b.codigo));
+    return orden[0].codigo;
+  }
+  const claveGrupo = g => g.articulos.map(a => a.codigo).join("|");
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    try {
+      const d = (await pedir("/api/duplicados", forzar)).datos;
+      datos = d;
+      for (const g of d.grupos) g._t = norm(g.articulos.map(a => a.codigo + " " + a.descripcion).join(" "));
+      $("estado").textContent = `${fmt.format(d.grupos.length)} ${d.grupos.length === 1 ? "grupo" : "grupos"} · ${fmt.format(d.articulos)} artículos`;
+      render();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  function textoStock(a) {
+    if (a.stock === null || a.stock === undefined) return "stock ?";
+    return Math.abs(a.stock) > 0.0001 ? `stock ${num(a.stock)} ${unidad(a.unidad)}`.trim() : "sin stock";
+  }
+  function textoListas(a) {
+    if (!a.listas) return "";
+    return a.listas.length ? `${a.listas.length} ${a.listas.length === 1 ? "lista" : "listas"}: ${a.listas.join(", ")}` : "sin precios";
+  }
+
+  function render() {
+    if (!datos) return;
+    const ts = tokens($("q").value);
+    const base = datos.grupos.filter(g => ts.every(t => g._t.includes(t)));
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, titulo] of [["todos", "Todos"], ...Object.entries(MOTIVOS)]) {
+      const n = id === "todos" ? base.length : base.filter(g => g.motivos.includes(id)).length;
+      const b = el("button", "filtro", titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === motivo)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => { motivo = id; mostrar = POR_PAGINA; render(); });
+      fs.append(b);
+    }
+    const vis = base.filter(g => motivo === "todos" || g.motivos.includes(motivo));
+    const cont = $("contenido");
+    if (!vis.length) {
+      cont.replaceChildren(el("p", "aviso", datos.grupos.length ? "No hay nada con eso." : "No encontré artículos duplicados."));
+    } else {
+      const lista = el("div", "grupos");
+      for (const g of vis.slice(0, mostrar)) lista.append(tarjetaGrupo(g));
+      const frag = [lista];
+      if (vis.length > mostrar) {
+        const b = el("button", "boton ver-mas", `Mostrar ${fmt.format(Math.min(POR_PAGINA, vis.length - mostrar))} más`); b.type = "button";
+        b.addEventListener("click", () => { mostrar += POR_PAGINA; render(); });
+        frag.push(b);
+      }
+      cont.replaceChildren(...frag);
+    }
+    renderDeshabilitados();
+  }
+
+  function tarjetaGrupo(g) {
+    const k = claveGrupo(g);
+    if (!elegido.has(k)) elegido.set(k, sugerido(g));
+    const queda = elegido.get(k);
+    const caja = el("section", "tarjeta grupo");
+    const cab = el("div", "grupo-cab");
+    const izq = el("span", "", "Parecen el mismo:");
+    for (const m of g.motivos) izq.append(el("span", "motivo", MOTIVOS[m] || m));
+    cab.append(izq, el("span", "", "Marcá cuál queda"));
+    caja.append(cab);
+    const nombre = "g" + Math.random().toString(36).slice(2, 8);
+    for (const a of g.articulos) {
+      const fila = el("div", "art" + (a.codigo === queda ? " queda" : ""));
+      const r = el("input"); r.type = "radio"; r.name = nombre; r.checked = a.codigo === queda;
+      r.setAttribute("aria-label", `Queda ${a.codigo}`);
+      r.addEventListener("change", () => { elegido.set(k, a.codigo); render(); });
+      const info = el("div");
+      info.append(el("div", "cod", a.codigo), el("div", "desc", a.descripcion));
+      const dd = el("div", "datos-art");
+      const st = el("b", "", textoStock(a)); dd.append(st);
+      const ls = textoListas(a); if (ls) dd.append(" · " + ls);
+      info.append(dd);
+      const der = el("div", "der");
+      if (a.codigo === queda) der.append(el("span", "queda-txt", "Queda"));
+      else {
+        const b = el("button", "boton peligro", "Deshabilitar"); b.type = "button";
+        b.addEventListener("click", () => confirmar(a, g.articulos.find(x => x.codigo === queda)));
+        der.append(b);
+      }
+      fila.append(r, info, der);
+      caja.append(fila);
+    }
+    return caja;
+  }
+
+  function confirmar(a, bueno) {
+    ventana(`¿Deshabilitar ${a.codigo}?`, (d, cerrar) => {
+      d.append(el("p", "", `${a.codigo} · ${a.descripcion}`));
+      const ul = el("ul", "lista-cambios");
+      ul.append(el("li", "", "Perfil: Inhabilitado. Tango no deja usarlo en pedidos, remitos ni facturas; el historial queda."),
+                el("li", "", `Descripción: «${("NO USAR " + a.descripcion).slice(0, 30)}»`),
+                el("li", "", `Descripción adicional: «USAR ${bueno.codigo}»`));
+      d.append(ul);
+      d.append(el("p", "", `Queda ${bueno.codigo} · ${bueno.descripcion}.`));
+      if ((a.listas || []).length) d.append(el("p", "mensaje-error", `Ojo: está en ${a.listas.length === 1 ? "la lista" : "las listas"} ${a.listas.join(", ")}. Fijate que ${bueno.codigo} tenga precio ahí.`));
+      const f = el("form");
+      const { ok, error } = botones(f, "Deshabilitar", cerrar, true);
+      f.addEventListener("submit", async e => {
+        e.preventDefault();
+        ok.disabled = true; error("");
+        try {
+          const r = (await escribir("/api/duplicados/deshabilitar", { id: a.id, usar: bueno.codigo })).datos;
+          cerrar();
+          avisar(`${r.codigo} deshabilitado: ahora dice «${r.descripcion}»`);
+          cargar(true);
+        } catch (err) { error(err.message); ok.disabled = false; }
+      });
+      d.append(f);
+    });
+  }
+
+  function renderDeshabilitados() {
+    const caja = $("deshabilitados");
+    const xs = (datos && datos.deshabilitados) || [];
+    if (!xs.length) { caja.replaceChildren(); return; }
+    const t = el("div", "tarjeta");
+    for (const x of xs) {
+      const fila = el("div", "art");
+      const info = el("div");
+      info.append(el("div", "cod", `${x.codigo} → usar ${x.usar}`), el("div", "desc", x.descripcion_original));
+      info.append(el("div", "datos-art", `${HT.fecha(x.fecha)} ${(x.fecha || "").slice(11, 16)} · ${(x.quien || "").replace(/\s*\([^)]*\)\s*$/, "") || "Alguien"}`));
+      const b = el("button", "boton", "Volver a habilitar"); b.type = "button";
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const r = (await escribir("/api/duplicados/habilitar", { id: x.id })).datos;
+          avisar(`${r.codigo} habilitado de nuevo`);
+          cargar(true);
+        } catch (err) { avisar(err.message); b.disabled = false; }
+      });
+      const der = el("div", "der"); der.append(b);
+      fila.append(info, der);
+      t.append(fila);
+    }
+    caja.replaceChildren(el("h2", "", "Deshabilitados desde la Herramienta"), t);
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

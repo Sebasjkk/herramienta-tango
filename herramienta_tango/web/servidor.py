@@ -36,6 +36,9 @@ de la empresa consulte Tango sin conocer su API:
     GET /api/pedidos/avance          cuanto se entrego de cada pedido pendiente (sin entregar / parcial / entregado)
     GET /api/pedidos/<id>/remitos    remitos y devoluciones hechos contra el pedido (base, solo lectura)
     GET/POST /api/opciones           opciones para todos los equipos ({"clave", "valor"})
+    GET  /api/duplicados             articulos que parecen el mismo (codigo sin ceros adelante o misma descripcion)
+    POST /api/duplicados/deshabilitar {"id", "usar"}  inhabilita el duplicado y le pone "NO USAR" (ver duplicados.py)
+    POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
     POST /api/pedidos/cerrar         {"id": n}   pasa el pedido a Cerrado (si la licencia lo permite)
     POST /api/pedidos/eliminar       {"id": n, "confirmar": "31"}   copia en cambios_pedidos.jsonl
     GET /api/listas-precios
@@ -165,7 +168,8 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
              "/api/vinculos/factura", "/api/vinculos/pedido", "/api/vinculos/no-factura",
              "/api/categorias/inventario", "/api/actividad/anotar",
-             "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar"}
+             "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar",
+             "/api/duplicados/deshabilitar", "/api/duplicados/habilitar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
@@ -206,7 +210,7 @@ def recuentos():
 def es_ruta_recuento(ruta: str) -> bool:
     """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad"))
+               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad", "duplicados"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -326,6 +330,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
 
     return {
         "/api/stock/partidas": lambda qs, f: s().saldos_por_partida(f),
+        "/api/duplicados": lambda qs, f: _duplicados(s(), f),
         "/api/stock/articulos": lambda qs, f: s().saldos_por_articulo(f),
         "/api/articulos": lambda qs, f: s().articulos(f),
         "/api/depositos": lambda qs, f: s().depositos(f),
@@ -440,9 +445,18 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "importaciones", "Cálculo de costo borrado", str(r.get("borrado", "")), "/costos"
     if ruta == "/api/costos/importar":
         return "importaciones", "Costos importados de la planilla", f"{r.get('importados', 0)} cálculos nuevos", "/costos"
+    if ruta == "/api/duplicados/deshabilitar":
+        return "stock", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
+    if ruta == "/api/duplicados/habilitar":
+        return "stock", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
     if ruta == "/api/opciones":
         return "sistema", "Opción cambiada", f"{texto('clave')} = {datos.get('valor')}", ""
     return None
+
+
+def _duplicados(servicio, forzar: bool):
+    from .. import duplicados
+    return duplicados.buscar(servicio, forzar)
 
 
 def _vinculos():
@@ -975,6 +989,14 @@ def crear_manejador(contexto):
                     from .. import ajustes
                     r = ajustes.registro().crear(datos.get("renglones"), texto("nota"), quien)
                     log.info(f"Ajustes de stock: {quien} armó el ajuste {r['id']} ({len(r['renglones'])} renglones)")
+                elif ruta == "/api/duplicados/deshabilitar":
+                    from .. import duplicados
+                    r = duplicados.deshabilitar(contexto.servicio(), entero("id"), texto("usar"), quien)
+                    log.info(f"Duplicados: {quien} deshabilitó {r['codigo']} (usar {r['usar']})")
+                elif ruta == "/api/duplicados/habilitar":
+                    from .. import duplicados
+                    r = duplicados.habilitar(contexto.servicio(), entero("id"), quien)
+                    log.info(f"Duplicados: {quien} volvió a habilitar {r['codigo']}")
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
