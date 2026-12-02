@@ -446,9 +446,9 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
     if ruta == "/api/costos/importar":
         return "importaciones", "Costos importados de la planilla", f"{r.get('importados', 0)} cálculos nuevos", "/costos"
     if ruta == "/api/duplicados/deshabilitar":
-        return "stock", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
+        return "inventario", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
     if ruta == "/api/duplicados/habilitar":
-        return "stock", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
+        return "inventario", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
     if ruta == "/api/opciones":
         return "sistema", "Opción cambiada", f"{texto('clave')} = {datos.get('valor')}", ""
     return None
