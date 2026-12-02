@@ -176,5 +176,12 @@ def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
         a["compras"] = a["compras"][:10]
     carpetas = sorted(cabeceras.values(), key=lambda c: (c["fecha"] or "", c["id"]), reverse=True)
     columnas = filas("columnas")
+    # proveedores de Tango (CPA01) y los de las carpetas, sin repetir, por nombre
+    nombres: dict[str, str] = {}
+    for n in [_txt(p.get("NOM_PROVEE")) for p in filas("proveedores")] + [c.get("proveedor") or "" for c in carpetas]:
+        n = " ".join(n.split())
+        if n:
+            nombres.setdefault(n.upper(), n)
     return {"carpetas": carpetas, "articulos": {k: v for k, v in por_articulo.items() if k},
+            "proveedores": sorted(nombres.values(), key=str.upper),
             "columnas_carpeta": [_txt(x) for x in columnas], "dias_sin_movimiento": DIAS_SIN_MOVIMIENTO}

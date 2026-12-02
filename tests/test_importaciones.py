@@ -66,6 +66,15 @@ class TestImportaciones(unittest.TestCase):
         self.assertFalse(car["981"]["cerrada"])
         self.assertEqual(r["columnas_carpeta"][0], "ID_CARPETA")
 
+    def test_proveedores(self):
+        datos = dict(DATOS, proveedores=[{"COD_PROVEE": "KGS", "NOM_PROVEE": "KGS SWISS  DIAMOND"},
+                                         {"COD_PROVEE": "X", "NOM_PROVEE": "  "},
+                                         {"COD_PROVEE": "OERLI", "NOM_PROVEE": "oerlikon metco us"}])
+        p = importaciones.armar(datos, hoy=HOY)["proveedores"]
+        # de Tango y de las carpetas, sin repetir (sin importar mayusculas) y en orden
+        self.assertEqual(p, ["KGS SWISS DIAMOND", "oerlikon metco us"])
+        self.assertEqual(importaciones.armar(DATOS, hoy=HOY)["proveedores"], ["OERLIKON METCO US"])
+
     def test_una_sola_fila_llega_como_objeto(self):
         r = importaciones.armar({"carpetas": DATOS["carpetas"][1], "renglones": DATOS["renglones"][1], "despachos": None}, hoy=HOY)
         self.assertEqual(r["articulos"]["1020646"]["en_camino"], 500)

@@ -701,6 +701,7 @@ try { $out.carpetas = Q "SELECT c.*, p.NOM_PROVEE AS NOMBRE_PROVEEDOR FROM CPA65
 catch { $out.carpetas = Q "SELECT * FROM CPA65" }
 $out.renglones = Q "SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66"
 $out.despachos = Q "SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''"
+try { $out.proveedores = Q "SELECT COD_PROVEE, NOM_PROVEE FROM CPA01" } catch { $out.proveedores = @() }
 $out | ConvertTo-Json -Depth 4 -Compress
 """
 VIGENCIA_IMPORTACIONES = 600

@@ -131,6 +131,17 @@
     if (!importaciones) importaciones = (await pedir("/api/importaciones", false)).datos;
     return importaciones;
   }
+  // Proveedores de Tango para elegir en «Proveedor» (se puede escribir otro igual)
+  async function listaProveedores() {
+    let dl = document.getElementById("lista-proveedores");
+    if (dl) return dl.id;
+    dl = el("datalist"); dl.id = "lista-proveedores"; document.body.append(dl);
+    try {
+      for (const n of (await cargarImportaciones()).proveedores || []) { const o = el("option"); o.value = n; dl.append(o); }
+    } catch (e) { console.error(e); }
+    return dl.id;
+  }
+  const conProveedores = i => { i.setAttribute("list", "lista-proveedores"); i.placeholder = i.placeholder || "Elegí o escribí"; listaProveedores(); return i; };
   async function cargarDescripciones() {
     if (descripciones) return descripciones;
     descripciones = new Map();
@@ -295,7 +306,7 @@
       const equiv = el("div", "equiv");
       const fec = el("input", "campo"); fec.type = "date"; fec.value = hoyIso();
       const carp = el("input", "campo"); carp.autocomplete = "off"; carp.placeholder = "Ej. 979 (opcional)";
-      const prov = el("input", "campo"); prov.autocomplete = "off"; prov.placeholder = "Opcional";
+      const prov = conProveedores(el("input", "campo")); prov.autocomplete = "off"; prov.placeholder = "Opcional: elegí o escribí";
       const nota = el("input", "campo"); nota.autocomplete = "off"; nota.placeholder = "Opcional";
       let descripcion = v ? v.descripcion : "";
 
@@ -485,7 +496,7 @@
     const g1 = el("div", "grilla");
     g1.append(conEtiqueta("Referencia (despacho, PO…)", campoTxt(calc.referencia, v => calc.referencia = v, { maxLength: 60 })),
       conEtiqueta("Fecha de ingreso", campoTxt(calc.fecha, v => calc.fecha = v, { type: "date" })),
-      conEtiqueta("Proveedor", campoTxt(calc.proveedor, v => calc.proveedor = v)),
+      conEtiqueta("Proveedor", conProveedores(campoTxt(calc.proveedor, v => calc.proveedor = v))),
       conEtiqueta("Cotización del dólar ($)", campoNum(calc.cotizacion, v => calc.cotizacion = v, { placeholder: "ej. 1450" })));
     b1.append(g1);
     ed.append(b1);
