@@ -16,6 +16,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 | Listas de precios | Ver y modificar | Precios |
 | Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango | Cotizaciones |
 | Etiquetas de envío | Etiqueta 10 × 15 cm desde un remito (Zebra ZD220) | Etiquetas |
+| Faltantes de repuestos | Lo que un cliente pidió y no hay, atado a la cotización u OC del cliente y a la PO (carpeta de importación); importa la hoja «Faltantes Repuestos» del Inventario Metco y sugiere renglones de pedidos sin stock | Stock > Faltantes repuestos (`/faltantes`) |
 
 Las páginas para los usuarios comparten `comun.css` y `comun.js` (navegación: barra lateral en la PC, pestañas abajo en el celular con "Más" para los módulos que no entran; esqueletos de carga, errores que dicen si falló la red, Tango o la Herramienta, colores de estado comunes).
 
@@ -136,6 +137,17 @@ El programa se actualiza solo. Cada 15 minutos consulta los Releases de este rep
 `config.ini`, `token.dat` y el Python embebido no se tocan. En `config.ini`, sección `[actualizaciones]`: `automatica = no` hace que solo avise, y `cada_minutos` cambia la frecuencia. La PC necesita salida a internet hacia github.com.
 
 Ojo: cualquiera con permiso de escritura en este repositorio puede publicar una versión que la PC de la oficina va a instalar sola. Conviene tener activada la verificación en dos pasos en las cuentas de GitHub que tienen acceso.
+
+## Copias de seguridad
+
+Lo que se carga en la Herramienta (recuentos, ajustes, costos, mezclas, vínculos de remitos, faltantes, historial,
+registro de precios, opciones y la plantilla de Ajustes) vive en archivos de la carpeta del programa del servidor.
+La Herramienta del servidor arma una vez por día un `.zip` con esos archivos en `C:\HerramientaTango\copias` y guarda
+las últimas 30 (`copias.py`). En el panel: Ajustes > **Copias de seguridad** muestra la última y tiene **Hacer copia ahora**;
+**Copia en otra carpeta** suma una segunda copia en otro disco, en una carpeta de OneDrive o Google Drive que se sincronice
+con la nube, o en una carpeta de la red. En modo servidor el programa corre como SYSTEM: las unidades de red con letra
+(Z:) o la unidad G: de Google Drive no existen para esa cuenta, hay que poner la ruta completa. No se copia `token.dat`.
+Para volver a una copia: cerrar la Herramienta, descomprimir el `.zip` en la carpeta del programa y abrirla.
 
 ## Si algo falla
 

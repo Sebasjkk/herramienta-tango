@@ -36,6 +36,7 @@ class Contexto:
         self.modo_demo = False            # --demo: datos inventados, no se cambia nada de la PC
         self.como_servicio = False        # corre como tarea programada de Windows (modo servidor)
         self.cambio_modo: dict = {"estado": "", "mensaje": ""}   # activacion/desactivacion en curso
+        self.copias_activas = False       # copia diaria de los datos (la prende app.py en el servidor)
 
     # ------------------------------------------------------------- servicio
     def _armar_servicio(self, servidor: str, token: str) -> ServicioTango:
@@ -198,4 +199,15 @@ class Contexto:
             "inicio_automatico": sistema.inicio_automatico_activo(),
             "inicio_automatico_disponible": sistema.es_windows() and sistema.instalacion() is not None,
             "actualizacion": act,
+            "copias": self._info_copias(),
         }
+
+    def _info_copias(self) -> dict | None:
+        """Copias de seguridad de los datos (solo en la Herramienta que guarda los datos: la del servidor)."""
+        try:
+            from . import base_tango, copias
+            if not base_tango.es_servidor():
+                return {"activas": False, "motivo": "otra_pc"}
+            return {"activas": self.copias_activas, **copias.registro().estado()}
+        except Exception as e:                   # noqa: BLE001 - el panel tiene que abrir igual
+            return {"activas": False, "error": str(e)}

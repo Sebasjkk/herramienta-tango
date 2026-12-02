@@ -22,6 +22,11 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/actividad/anotar       {"entrada"}: una linea del historial que manda otra PC
     POST /api/ajustes/inventario     {"nombre", "archivo": base64 del Inventario Metco} -> lo que difiere con Tango (Central)
     POST /api/ajustes/crear          {"nota", "renglones": [{codigo, partida, descripcion, unidad, tango, real, nueva}]}
+    GET /api/faltantes               faltantes de repuestos, cruzados con stock, cotizaciones, pedidos (OC) y carpetas
+    POST /api/faltantes/guardar      {"id"?, "codigo", "descripcion", "motivo": cliente|stock_minimo, "cliente", "cantidad",
+                                      "unidad", "referencia" (cotizacion u OC), "po", "nota"}
+    POST /api/faltantes/{cerrar,borrar}  {"id", "cerrado"?, "motivo"?}
+    POST /api/faltantes/importar     {"nombre", "archivo": base64 del Inventario Metco} -> hoja "Faltantes Repuestos"
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
     GET /api/costos/<id>             un calculo con el costo de cada producto
     GET /costos/<id>.xlsx            ese calculo en Excel
@@ -110,6 +115,8 @@ Panel de la PC (solo desde la misma PC donde corre el programa):
     POST /api/sistema/buscar-actualizacion
     POST /api/sistema/accesos-directos   crea los accesos directos de nuevo
     POST /api/sistema/modo-servidor   {"activo": true|false}
+    POST /api/sistema/copia           copia de seguridad de los datos de la Herramienta, ahora
+    POST /api/sistema/copias-carpeta  {"carpeta": "..."}  otra carpeta para las copias ("" = ninguna)
 
 Para las otras PCs:
     GET /acceso-directo.url           acceso directo de Windows que abre el menu
@@ -173,7 +180,8 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar",
              "/api/costos/inventario-fisico", "/api/costos/inventario-fisico/quitar",
              "/api/costos/costo", "/api/costos/costo/borrar",
-             "/api/duplicados/deshabilitar", "/api/duplicados/habilitar"}
+             "/api/duplicados/deshabilitar", "/api/duplicados/habilitar",
+             "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
@@ -214,7 +222,7 @@ def recuentos():
 def es_ruta_recuento(ruta: str) -> bool:
     """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad", "duplicados"))
+               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad", "duplicados", "faltantes"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -335,6 +343,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
     return {
         "/api/stock/partidas": lambda qs, f: s().saldos_por_partida(f),
         "/api/duplicados": lambda qs, f: _duplicados(s(), f),
+        "/api/faltantes": lambda qs, f: _faltantes(s(), f),
         "/api/stock/articulos": lambda qs, f: s().saldos_por_articulo(f),
         "/api/articulos": lambda qs, f: s().articulos(f),
         "/api/depositos": lambda qs, f: s().depositos(f),
@@ -464,6 +473,17 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "inventario", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
     if ruta == "/api/duplicados/habilitar":
         return "inventario", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
+    if ruta == "/api/faltantes/guardar":
+        que = f"{r.get('codigo', '')} {r.get('descripcion', '')}".strip()
+        para = r.get("cliente") or ("stock mínimo" if r.get("motivo") == "stock_minimo" else "")
+        ref = f" · {r['referencia']}" if r.get("referencia") else ""
+        return "stock", "Faltante cambiado" if "antes" in r else "Faltante agregado", f"{que} · {para}{ref}".strip(" ·"), "/faltantes"
+    if ruta == "/api/faltantes/cerrar":
+        return "stock", "Faltante cerrado" if r.get("cerrado") else "Faltante reabierto", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/faltantes"
+    if ruta == "/api/faltantes/borrar":
+        return "stock", "Faltante borrado", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/faltantes"
+    if ruta == "/api/faltantes/importar":
+        return "stock", "Faltantes importados del Excel", f"«{texto('nombre')}» · {r.get('nuevos', 0)} nuevos", "/faltantes"
     if ruta == "/api/opciones":
         return "sistema", "Opción cambiada", f"{texto('clave')} = {datos.get('valor')}", ""
     return None
@@ -472,6 +492,17 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
 def _duplicados(servicio, forzar: bool):
     from .. import duplicados
     return duplicados.buscar(servicio, forzar)
+
+
+def _faltantes(servicio, forzar: bool):
+    from .. import faltantes
+    if forzar:
+        for k in ("pedidos", "avance_pedidos", "cotizaciones", "saldos_partida", "saldos_articulo"):
+            try:
+                servicio.olvidar(k)
+            except Exception:                    # noqa: BLE001
+                pass
+    return faltantes.vista(servicio, faltantes.registro().todos()), time.time()
 
 
 def _vinculos():
@@ -652,7 +683,33 @@ def crear_manejador(contexto):
         threading.Timer(0.5, contexto.al_cerrar).start()
         return 200, {"ok": True, "mensaje": "El programa se está cerrando."}
 
+    def accion_copia(datos: dict) -> tuple[int, dict]:
+        from .. import copias
+        try:
+            r = copias.registro().hacer("a mano")
+        except (copias.CopiaInvalida, OSError) as e:
+            return 400, {"ok": False, "mensaje": f"No se pudo hacer la copia: {e}", "sistema": contexto.info()}
+        if r.get("error_otra"):
+            return 200, {"ok": True, "mensaje": f"Copia hecha en {r['carpeta']}, pero no en la otra carpeta. {r['error_otra']}",
+                         "sistema": contexto.info()}
+        donde = r["carpeta"] + (f" y en {r['otra_carpeta']}" if r.get("otra_carpeta") else "")
+        return 200, {"ok": True, "mensaje": f"Listo: copia de {r['archivos']} archivos en {donde}.", "sistema": contexto.info()}
+
+    def accion_copias_carpeta(datos: dict) -> tuple[int, dict]:
+        from .. import copias
+        try:
+            carpeta = copias.registro().cambiar_otra_carpeta(str(datos.get("carpeta") or ""))
+        except copias.CopiaInvalida as e:
+            return 400, {"ok": False, "mensaje": str(e), "sistema": contexto.info()}
+        except OSError as e:
+            return 400, {"ok": False, "mensaje": f"No se pudo guardar en config.ini: {e}", "sistema": contexto.info()}
+        log.info(f"Copias: otra carpeta = {carpeta or '(ninguna)'}")
+        return 200, {"ok": True, "mensaje": f"Las copias también van a {carpeta}." if carpeta else "Las copias quedan solo en la carpeta del programa.",
+                     "sistema": contexto.info()}
+
     acciones = {
+        "/api/sistema/copia": accion_copia,
+        "/api/sistema/copias-carpeta": accion_copias_carpeta,
         "/api/sistema/configurar": accion_configurar,
         "/api/sistema/probar": accion_probar,
         "/api/sistema/inicio-automatico": accion_inicio,
@@ -912,7 +969,7 @@ def crear_manejador(contexto):
 
         def _post_app(self, ruta: str) -> None:
             datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario",
-                                                                       "/api/costos/inventario-fisico")
+                                                                       "/api/costos/inventario-fisico", "/api/faltantes/importar")
                                       else MAX_CUERPO_ARCHIVO if ruta in RUTAS_ARCHIVO else MAX_CUERPO)
             if datos is None:
                 return
@@ -1013,6 +1070,8 @@ def crear_manejador(contexto):
                     from .. import duplicados
                     r = duplicados.habilitar(contexto.servicio(), entero("id"), quien)
                     log.info(f"Duplicados: {quien} volvió a habilitar {r['codigo']}")
+                elif ruta.startswith("/api/faltantes/"):
+                    r = self._post_faltantes(ruta, datos, texto, entero, quien)
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
@@ -1076,6 +1135,32 @@ def crear_manejador(contexto):
             tmp.replace(destino)
             log.info(f"Recuentos: {quien} cargó la plantilla de Ajustes de stock (hoja {info['hoja']})")
             return {"hoja": info["hoja"], "columnas": info["columnas"]}
+
+        def _post_faltantes(self, ruta, datos, texto, entero, quien):
+            from .. import faltantes
+            reg = faltantes.registro()
+            if ruta == "/api/faltantes/guardar":
+                r = reg.guardar(datos, quien)
+                log.info(f"Faltantes: {quien} {'cambió' if 'antes' in r else 'agregó'} {r['codigo']} ({r.get('referencia', '')})")
+                return r
+            if ruta == "/api/faltantes/cerrar":
+                return reg.cerrar(entero("id"), bool(datos.get("cerrado", True)), quien, texto("motivo"))
+            if ruta == "/api/faltantes/borrar":
+                r = reg.borrar(entero("id"))
+                log.info(f"Faltantes: {quien} borró {r['codigo']} ({r.get('referencia', '')})")
+                return r
+            from .. import xls, xlsx
+            try:
+                contenido = base64.b64decode(texto("archivo"), validate=True)
+            except (binascii.Error, ValueError):
+                raise DatoInvalido("No se pudo leer el archivo.") from None
+            try:
+                hojas = xls.leer(contenido) if xls.es_xls(contenido) else xlsx.leer(contenido)
+            except Exception:
+                raise DatoInvalido("No se pudo leer el Excel.") from None
+            r = reg.importar(faltantes.desde_excel(hojas), quien)
+            log.info(f"Faltantes: {quien} importó «{texto('nombre')}» ({r['nuevos']} nuevos, {r['repetidos']} ya estaban)")
+            return r
 
         def _post_costos(self, ruta, datos, texto, entero, quien):
             from .. import base_tango, costos
