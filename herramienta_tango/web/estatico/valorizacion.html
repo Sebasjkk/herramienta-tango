@@ -59,6 +59,10 @@
   .mas { display: flex; justify-content: center; margin: 12px 0; }
   .criterio { margin-top: 18px; padding: 4px 16px; }
   .total .estimado { grid-column: 1 / -1; justify-self: start; display: block; margin-top: 6px; color: var(--ambar); font-weight: 600; text-align: left; padding: 0; }
+  .total .fisico { grid-column: 1 / -1; display: grid; justify-items: start; gap: 4px; margin-top: 8px; }
+  .total .fisico .boton-texto { padding: 0; text-align: left; font-weight: 600; }
+  .total .fisico .quitar-fisico { color: var(--plomo); font-weight: 500; font-size: .82rem; }
+  .total .aviso-fisico { grid-column: 1 / -1; color: var(--ambar); }
   .alternativas { grid-column: 1 / -1; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--linea); display: grid; gap: 6px; }
   .alt-titulo { font-size: .76rem; font-weight: 700; color: var(--plomo); text-transform: uppercase; letter-spacing: .04em; }
   .alt-fila { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: .9rem; }
@@ -155,6 +159,9 @@
     { id: "verificar", titulo: "Para verificar", lista: () => datos.filas.filter(f => f.verificar), ayuda: "Lo que más pesa en el total: conviene ver que exista físicamente." },
     { id: "estimado", titulo: "Con costo estimado", lista: () => datos.filas.filter(f => f.origen === "estimado" || f.origen === "ultima"), ayuda: "Todavía no tienen costo de ingreso en Costos: precio de la factura × el coeficiente de su carpeta o, si no lo tiene, el típico. Cargando esas carpetas en Costos, pasan a costo real." },
     { id: "sin", titulo: "Sin costo", lista: () => datos.filas.filter(f => f.origen === "sin"), ayuda: "No hay ningún precio en Tango para estos renglones: no suman al total. Hace falta que alguien diga cuánto valen (o si valen cero)." },
+    { id: "no-deposito", titulo: "No está en el depósito", lista: () => datos.no_en_deposito || [], ayuda: "Stock que Tango tiene de más: el inventario físico tiene menos (o cero). No suma. Hay que confirmarlo y corregirlo en Tango con Ajuste de stock." },
+    { id: "no-figura", titulo: "No figura en el inventario", lista: () => datos.no_figura || [], ayuda: "Artículos con stock en Tango que el inventario físico no lista (equipos completos, obsoletos…). No suman hasta confirmar si están en el depósito." },
+    { id: "contado-de-mas", titulo: "Contado de más", lista: () => datos.filas.filter(f => f.sobrante), ayuda: "El inventario físico tiene más que Tango. Suma al total (está en el depósito), al costo del artículo." },
     { id: "negativos", titulo: "Saldos negativos", lista: () => datos.negativos, ayuda: "Partidas con saldo negativo en Central: es un error de carga. No se restan del total." },
     { id: "sin-partidas", titulo: "Sin partidas", lista: () => datos.sin_partidas, ayuda: "Artículos del catálogo viejo que no llevan partidas y tienen saldo en Central. No suman; el valor es estimado con la última importación." },
   ];
@@ -170,6 +177,29 @@
       $("estado").textContent = "Sin datos";
       $("arriba").replaceChildren(cajaError(e, () => cargar(true)));
     }
+  }
+
+  function cargarFisico() {
+    const inp = el("input"); inp.type = "file"; inp.accept = ".xls,.xlsx";
+    inp.addEventListener("change", async () => {
+      const f = inp.files[0]; if (!f) return;
+      HT.avisar("Leyendo el inventario…", null, 30);
+      try {
+        const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const r = (await HT.escribir("/api/costos/inventario-fisico", { archivo: b64, nombre: f.name })).datos;
+        HT.avisar(`Inventario «${r.nombre}» cargado: ${fmt.format(r.articulos)} artículos. Recalculando…`, null, 6);
+        await cargar(true);
+      } catch (e) { HT.avisar(HT.textoError ? HT.textoError(e) : String(e.message || e), null, 10); }
+    });
+    inp.click();
+  }
+
+  async function quitarFisico() {
+    if (!confirm("¿Volver a valorizar con las cantidades de Tango (sin el inventario físico)?")) return;
+    try {
+      await HT.escribir("/api/costos/inventario-fisico/quitar", {});
+      await cargar(true);
+    } catch (e) { HT.avisar(HT.textoError ? HT.textoError(e) : String(e.message || e), null, 10); }
   }
 
   function elegir(id) {
@@ -201,16 +231,39 @@
     const acc = el("div", "acciones");
     const xls = el("a", "boton", "Descargar Excel"); xls.href = "/valorizacion.xlsx"; xls.setAttribute("download", "");
     acc.append(xls);
+    const fis = r.fisico;
+    const bFis = el("button", "boton", fis ? "Cambiar inventario físico" : "Cargar inventario físico"); bFis.type = "button";
+    bFis.addEventListener("click", cargarFisico);
+    acc.append(bFis);
     const po = k => (r.por_origen[k] || {}).renglones || 0;
     const est = po("estimado") + po("ultima");
     const valEst = ((r.por_origen.estimado || {}).valor || 0) + ((r.por_origen.ultima || {}).valor || 0);
-    t.append(el("div", "rotulo", "Stock en Central, al último costo de ingreso de cada artículo"), v,
+    t.append(el("div", "rotulo", fis ? `Stock en el depósito según el inventario físico «${fis.nombre}» (${fecha(fis.cargado)}), al último costo de ingreso`
+                                    : "Stock en Central según Tango, al último costo de ingreso de cada artículo"), v,
       el("div", "detalle", `${fmt.format(r.renglones)} renglones · ${fmt.format(r.articulos)} artículos · ` +
         `${fmt.format(po("cargado"))} con costo de ingreso`), acc);
     if (est) {
       const e = el("button", "boton-texto estimado", `${usd(valEst)} (${Math.round(100 * valEst / (r.total || 1))} %) es estimado: ${fmt.format(est)} renglones sin costo de ingreso en Costos`);
       e.type = "button"; e.addEventListener("click", () => elegir("estimado"));
       t.append(e);
+    }
+    if (fis) {
+      const nd = fis.no_en_deposito, nf = fis.no_figura;
+      const caja = el("div", "fisico");
+      const b1 = el("button", "boton-texto", `Tango tiene ${usd(nd.valor)} más que no está en el depósito (${fmt.format(nd.articulos)} artículos): no suma`);
+      b1.type = "button"; b1.addEventListener("click", () => elegir("no-deposito"));
+      caja.append(b1);
+      if (nf.renglones) {
+        const b2 = el("button", "boton-texto", `${usd(nf.valor)} de ${fmt.format(nf.articulos)} artículos que el inventario no lista (equipos, obsoletos…): si están, el total sería ${usd(r.total + nf.valor)}`);
+        b2.type = "button"; b2.addEventListener("click", () => elegir("no-figura"));
+        caja.append(b2);
+      }
+      const q = el("button", "boton-texto quitar-fisico", "Volver a las cantidades de Tango"); q.type = "button";
+      q.addEventListener("click", quitarFisico);
+      caja.append(q);
+      t.append(caja);
+    } else {
+      t.append(el("div", "detalle aviso-fisico", "Tango tiene stock de partidas viejas que en el depósito ya no está. Cargá el Excel del último inventario físico para valorizar lo que hay de verdad."));
     }
     // Como se veria con otro criterio
     const alt = r.alternativas;
@@ -239,6 +292,7 @@
     const sin = r.por_origen.sin;
     cifra("verificar", "Para verificar", usd(r.verificar.valor), `${fmt.format(r.verificar.renglones)} renglones caros`, r.verificar.renglones ? "atencion" : "");
     cifra("sin", "Sin costo", fmt.format(sin.renglones), "renglones que no suman", sin.renglones ? "atencion" : "");
+    if (fis) cifra("no-deposito", "No está en el depósito", usd(fis.no_en_deposito.valor), `${fmt.format(fis.no_en_deposito.articulos)} artículos · no suma`, fis.no_en_deposito.renglones ? "mal" : "");
     cifra("negativos", "Saldos negativos", fmt.format(r.negativos.renglones), "aparte, no restan", r.negativos.renglones ? "mal" : "");
     cifra("sin-partidas", "Sin partidas", fmt.format(r.sin_partidas.articulos), `artículos aparte · ${usd(r.sin_partidas.valor_estimado)} est.`);
     arriba.append(cifras);
@@ -319,7 +373,9 @@
         tr.append(art, el("td", "der m-oculto", num(f.cantidad)), el("td", "der m-oculto", costo), el("td", "der", valor));
       } else {
         const part = el("td");
-        part.append(el("div", "", f.partida || "—"));
+        part.append(el("div", "", f.sobrante ? "Contado de más" : (f.partida || "—")));
+        if (filtro === "no-deposito" && f.contado != null) part.append(el("div", "nota", `el inventario tiene ${num(f.contado)} en total`));
+        if (filtro === "no-figura" && f.en_inventario) part.append(el("div", "nota", "hoja " + f.en_inventario));
         const bits = [];
         if (f.carpeta) bits.push("carpeta " + f.carpeta);
         if (f.fecha) bits.push(fecha(f.fecha));

@@ -133,6 +133,51 @@ class Calculo(unittest.TestCase):
         self.assertLess(res["alternativas"]["sin_doble"]["diferencia"], 0)
         self.assertGreater(res["total"], res["alternativas"]["por_partida"]["total"])
 
+    def test_con_inventario_fisico(self):
+        fisico = {"nombre": "Inv", "cargado": "2026-12-02T10:00:00", "obsoletos": ["LIBRA"],
+                  "articulos": {"1000143": {"cantidad": 400, "hoja": "Inv. Polvo", "descripcion": "METCO"},
+                                "TANGOC": {"cantidad": 6, "hoja": "Inv. Repuesto", "descripcion": ""},
+                                "NUEVO": {"cantidad": 5, "hoja": "Inv. Repuesto", "descripcion": "Solo en el inventario"}}}
+        r = valorizacion.calcular(DATOS, None, fisico)
+        por = {(f["codigo"], f["partida"]): f for f in r["filas"]}
+        # 1000143: Tango 600 (2026) + 3 (2019); contado 400 -> va a la partida mas nueva
+        f = por[("1000143", "97899")]
+        self.assertEqual((f["cantidad"], f["cantidad_tango"]), (400, 600))
+        self.assertAlmostEqual(f["valor"], 400 * 9.095)
+        self.assertNotIn(("1000143", "99999"), por)
+        no = {(f["codigo"], f["partida"]): f["cantidad"] for f in r["no_en_deposito"]}
+        self.assertEqual(no, {("1000143", "97899"): 200, ("1000143", "99999"): 3})
+        # TANGOC: Tango 4, contado 6 -> 2 de mas, al mismo costo
+        mas = [f for f in r["filas"] if f.get("sobrante")]
+        self.assertEqual({(f["codigo"], f["cantidad"]) for f in mas}, {("TANGOC", 2), ("NUEVO", 5)})
+        self.assertAlmostEqual(next(f for f in mas if f["codigo"] == "TANGOC")["valor"], 25)
+        # lo que el inventario no lista: aparte; LIBRA esta en Obsoletos
+        nf = {f["codigo"]: f for f in r["no_figura"]}
+        self.assertEqual(set(nf), {"EQUIPO", "SINREF", "LIBRA"})
+        self.assertEqual(nf["LIBRA"]["en_inventario"], "Obsoletos")
+        res = r["resumen"]
+        self.assertAlmostEqual(res["total"], 400 * 9.095 + 6 * 12.5, places=1)
+        self.assertEqual(res["fisico"]["no_en_deposito"]["articulos"], 1)
+        self.assertAlmostEqual(res["fisico"]["no_figura"]["valor"], 6000 + 3770.8, places=1)
+        contenido = valorizacion.excel(r, "2026-12-02 10:00")
+        with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+            self.assertIn("No está en el depósito", z.read("xl/workbook.xml").decode())
+
+    def test_inventario_fisico_desde_el_excel(self):
+        from herramienta_tango import xlsx
+        n, t = "numero", "texto"
+        libro = xlsx.escribir_libro([
+            ("Inv. Polvo", [("Tipo", t), ("Cantidad", n), ("Unidad", t), ("SAP", t), ("Descripcion", t)],
+             [["Polvo", 50, "Lbs", "1000125", "METCO 130"], ["Polvo", 10, "Lbs", "01000125", "METCO 130 (otra fila)"],
+              ["Polvo", 0, "Lbs", "1000023", "METCO 16C"]]),
+            ("Inv. Repuesto", [("Tipo", t), ("Cantidad", n), ("SAP", t), ("Descripcion", t)],
+             [["Repuesto", 6, "0039812", "BELT"]])])
+        f = valorizacion.fisico_desde_excel(libro, "Inventario.xlsx", "x")
+        a = f["articulos"]
+        self.assertAlmostEqual(a["1000125"]["cantidad"], 60 * 0.45359237, places=3)     # libras a kilos, sumadas
+        self.assertEqual(a["1000023"]["cantidad"], 0)
+        self.assertEqual(a["39812"]["cantidad"], 6)
+
     def test_una_sola_fila_llega_como_objeto(self):
         d = dict(DATOS, saldos=DATOS["saldos"][0], sin_partidas=None)
         self.assertEqual(len(valorizacion.calcular(d)["filas"]), 1)

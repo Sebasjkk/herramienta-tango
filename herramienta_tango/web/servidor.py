@@ -169,6 +169,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/vinculos/factura", "/api/vinculos/pedido", "/api/vinculos/no-factura",
              "/api/categorias/inventario", "/api/actividad/anotar",
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar",
+             "/api/costos/inventario-fisico", "/api/costos/inventario-fisico/quitar",
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
@@ -445,6 +446,10 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "importaciones", "Cálculo de costo borrado", str(r.get("borrado", "")), "/costos"
     if ruta == "/api/costos/importar":
         return "importaciones", "Costos importados de la planilla", f"{r.get('importados', 0)} cálculos nuevos", "/costos"
+    if ruta == "/api/costos/inventario-fisico":
+        return "importaciones", "Inventario físico cargado en la valorización", f"{r.get('nombre', '')} · {r.get('articulos', 0)} artículos", "/valorizacion"
+    if ruta == "/api/costos/inventario-fisico/quitar":
+        return "importaciones", "La valorización deja de usar el inventario físico", "", "/valorizacion"
     if ruta == "/api/duplicados/deshabilitar":
         return "inventario", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
     if ruta == "/api/duplicados/habilitar":
@@ -896,7 +901,8 @@ def crear_manejador(contexto):
             return f"{nombre} ({self.client_address[0]})" if nombre else self.client_address[0]
 
         def _post_app(self, ruta: str) -> None:
-            datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario")
+            datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario",
+                                                                       "/api/costos/inventario-fisico")
                                       else MAX_CUERPO_ARCHIVO if ruta in RUTAS_ARCHIVO else MAX_CUERPO)
             if datos is None:
                 return
@@ -1072,6 +1078,24 @@ def crear_manejador(contexto):
             elif ruta == "/api/costos/borrar":
                 r = reg.borrar(entero("id"))
                 log.info(f"Costos: {quien} borró el cálculo «{r['borrado']}»")
+            elif ruta == "/api/costos/inventario-fisico/quitar":
+                from .. import valorizacion
+                valorizacion.guardar_fisico(None)
+                r = {"quitado": True}
+                log.info(f"Valorización: {quien} dejó de usar el inventario físico")
+            elif ruta == "/api/costos/inventario-fisico":
+                from .. import inventario, valorizacion
+                try:
+                    contenido = base64.b64decode(texto("archivo"), validate=True)
+                except (binascii.Error, ValueError):
+                    raise DatoInvalido("No se pudo leer el archivo.") from None
+                try:
+                    f = valorizacion.fisico_desde_excel(contenido, texto("nombre")[:120], quien)
+                except inventario.InventarioInvalido as e:
+                    raise DatoInvalido(str(e)) from None
+                valorizacion.guardar_fisico(f)
+                r = {"nombre": f["nombre"], "articulos": len(f["articulos"])}
+                log.info(f"Valorización: {quien} cargó el inventario físico «{f['nombre']}» ({len(f['articulos'])} artículos)")
             else:
                 from .. import xls, xlsx
                 try:

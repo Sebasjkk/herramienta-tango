@@ -776,7 +776,7 @@ def _valorizacion_local() -> dict:
         import logging
         logging.getLogger("herramienta_tango").exception("Valorización: no se pudieron leer los costos de ingreso")
         cargados = None
-    res = valorizacion.calcular(_correr(_VALORIZACION, tiempo=180), cargados)
+    res = valorizacion.calcular(_correr(_VALORIZACION, tiempo=180), cargados, valorizacion.leer_fisico())
     res["calculado"] = time.strftime("%Y-%m-%d %H:%M")
     _cache[clave] = (time.time(), res)
     return res
