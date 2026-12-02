@@ -45,6 +45,10 @@ DEFECTO = {
         "automatica": "si",
         "cada_minutos": "15",
     },
+    "copias": {
+        "otra_carpeta": "",      # ademas de la carpeta copias del programa (otro disco, OneDrive, red)
+        "guardar": "30",         # cuantas copias diarias se guardan en cada lugar
+    },
 }
 
 COMENTARIO = """\
@@ -56,6 +60,8 @@ COMENTARIO = """\
 ; vigencia_saldos_segundos: cuanto tiempo se reutiliza la consulta de saldos.
 ; actualizaciones: de que repositorio de GitHub se bajan las versiones nuevas,
 ;   si se instalan solas (si / no) y cada cuantos minutos se revisa.
+; copias: copia diaria de los datos de la Herramienta (recuentos, costos, mezclas...) en la
+;   carpeta copias del programa y, si se completa otra_carpeta, tambien ahi; guardar = cuantas.
 
 """
 
@@ -126,3 +132,18 @@ def guardar_servidor(servidor: str) -> None:
     cfg.set("tango", "servidor", servidor)
     _escribir(cfg)
 
+
+def copias() -> tuple[str, int]:
+    """(otra carpeta para las copias de seguridad, cuantas guardar)."""
+    cfg = _leer()
+    try:
+        guardar = max(1, cfg.getint("copias", "guardar"))
+    except ValueError:
+        guardar = 30
+    return cfg.get("copias", "otra_carpeta").strip(), guardar
+
+
+def guardar_otra_carpeta_copias(carpeta: str) -> None:
+    cfg = _leer()
+    cfg.set("copias", "otra_carpeta", carpeta)
+    _escribir(cfg)

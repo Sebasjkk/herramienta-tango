@@ -240,6 +240,12 @@ def main(argv: list[str] | None = None) -> int:
         contexto.precios_auto = PreciosDesdeCotizaciones(contexto.servicio)
         contexto.precios_auto.iniciar()
 
+    # Copia diaria de los datos de la Herramienta: donde se guardan (la Herramienta del servidor de Tango)
+    if configurado and os.environ.get("HERRAMIENTA_TANGO_DEMO") != "1" and base_tango.es_servidor():
+        from . import copias
+        copias.registro().iniciar()
+        contexto.copias_activas = True
+
     if cfg.repo_actualizaciones:
         actualizador.iniciar()
     else:

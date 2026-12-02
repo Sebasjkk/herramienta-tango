@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E69">
+<title>Faltantes repuestos | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<style>
+  .acciones-pagina { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 2px 4px; }
+  .grupos { display: grid; gap: 12px; margin-top: 12px; }
+  .grupo-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 16px 8px; }
+  .grupo-cab .quien { font-weight: 650; }
+  .grupo-cab .ref { font-size: .84rem; color: var(--plomo); }
+  .grupo-cab .ref a { color: var(--patina); font-weight: 600; text-decoration: none; }
+  .grupo-cab .ref a:hover { text-decoration: underline; }
+  .no-encontrada { color: var(--ambar); }
+  .fila-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 11px 16px; border-top: 1px solid var(--linea); }
+  .fila-f .cod { color: var(--plomo); font-size: .82rem; font-variant-numeric: tabular-nums; }
+  .fila-f .cod a { color: inherit; }
+  .fila-f .desc { font-weight: 600; overflow-wrap: anywhere; }
+  .fila-f .datos-f { font-size: .84rem; color: var(--plomo); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .fila-f .datos-f b { color: var(--grafito); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .fila-f .datos-f a { color: var(--patina); font-weight: 600; text-decoration: none; }
+  .fila-f .nota { font-size: .82rem; color: var(--plomo); font-style: italic; margin-top: 3px; overflow-wrap: anywhere; }
+  .fila-f .der { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .fila-f .botones-f { display: flex; gap: 4px; }
+  .fila-f.cerrada .desc { color: var(--plomo); }
+  .e-falta-pedir { background: var(--oxido-suave); color: var(--oxido); }
+  .e-en-camino { background: var(--azul-suave); color: var(--azul); }
+  .e-hay-stock { background: var(--patina-suave); color: var(--patina); }
+  @media (max-width: 599px) {
+    .fila-f { grid-template-columns: minmax(0, 1fr); }
+    .fila-f .der { flex-direction: row; align-items: center; justify-content: space-between; }
+  }
+  .avisos { margin-top: 10px; display: grid; gap: 6px; }
+  .form-f { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .form-f .ancho { grid-column: 1 / -1; }
+  .form-f .etiqueta { margin-top: 10px; }
+  .form-f select.campo { width: 100%; }
+  @media (max-width: 599px) { .form-f { grid-template-columns: 1fr; } }
+  .ayuda-campo { font-size: .78rem; color: var(--plomo); margin: 4px 0 0; }
+  .ver-mas { width: 100%; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Faltantes de repuestos</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: código, descripción, cliente, OC, cotización o PO…" aria-label="Buscar faltantes">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Estado"></div></div>
+      </div>
+      <div class="acciones-pagina">
+        <button type="button" class="boton primario chico" id="agregar">Agregar faltante</button>
+        <button type="button" class="boton chico" id="importar">Importar del Excel</button>
+        <span id="exportar"></span>
+      </div>
+      <div id="avisos" class="avisos"></div>
+      <div id="contenido"></div>
+      <p class="pie">Lo que un cliente pidió y no hay en stock (o lo que tiene que haber por stock mínimo), como la hoja «Faltantes Repuestos» del Inventario Metco. Cada renglón se cruza con Tango: el <b>stock de hoy en Central</b>, la <b>cotización</b> (número corto, por ejemplo BA3199) o la <b>orden de compra del cliente</b> que figura en un pedido (con su estado y lo que falta entregar), y la <b>PO</b>: la carpeta de importación con ese número y lo que viene en camino. El estado sale solo: <b>Hay stock</b> si el stock alcanza, <b>Pedido al proveedor</b> si tiene PO o algo en camino, y si no <b>Falta pedir</b>. «Sugeridos desde pedidos» muestra renglones de pedidos pendientes que el stock no alcanza a cubrir y todavía no están en la lista. Se guarda en la Herramienta del servidor; Tango no se toca.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("faltantes");
+  const { $, el, norm, tokens, fmt, num, pedir, cajaError, escribir, ventana, campo, botones, avisar, unidad } = HT;
+  const POR_PAGINA = 80;
+  const FILTROS = [["abiertos", "Abiertos"], ["falta_pedir", "Falta pedir"], ["en_camino", "Pedido al proveedor"],
+                   ["hay_stock", "Hay stock"], ["cerrado", "Cerrados"], ["sugeridos", "Sugeridos desde pedidos"]];
+  const CLASE = { falta_pedir: "e-falta-pedir", en_camino: "e-en-camino", hay_stock: "e-hay-stock", cerrado: "e-cerrado" };
+  const params = new URLSearchParams(location.search);
+  let datos = null, filtro = params.get("ver") || "abiertos", mostrar = POR_PAGINA;
+  if (!FILTROS.some(f => f[0] === filtro)) filtro = "abiertos";
+
+  const cant = (n, u) => n === null || n === undefined ? "" : `${num(n)}${u ? " " + unidad(u) : ""}`;
+  const desc = r => r.descripcion || r.descripcion_tango || "";
+  const linkArt = r => { const a = el("a", "", r.codigo); a.href = "/buscar?art=" + encodeURIComponent(r.codigo_tango || r.codigo); return a; };
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    try {
+      const d = (await pedir("/api/faltantes", forzar)).datos;
+      datos = d;
+      for (const r of d.renglones) r._t = norm([r.codigo, desc(r), r.cliente, r.referencia, r.po, r.nota,
+        r.referencia_tango && r.referencia_tango.cliente].join(" "));
+      for (const s of d.sugeridos) s._t = norm([s.codigo, s.descripcion, s.cliente, s.referencia].join(" "));
+      const abiertos = d.renglones.filter(r => !r.cerrado).length;
+      $("estado").textContent = `${fmt.format(abiertos)} ${abiertos === 1 ? "abierto" : "abiertos"}`;
+      const av = $("avisos"); av.replaceChildren(...(d.avisos || []).map(t => el("div", "info", t)));
+      render();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  function enFiltro(r, f) {
+    if (f === "abiertos") return !r.cerrado;
+    if (f === "cerrado") return !!r.cerrado;
+    return !r.cerrado && r.estado === f;
+  }
+
+  function render() {
+    if (!datos) return;
+    const ts = tokens($("q").value);
+    const base = datos.renglones.filter(r => ts.every(t => r._t.includes(t)));
+    const sug = datos.sugeridos.filter(s => ts.every(t => s._t.includes(t)));
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, titulo] of FILTROS) {
+      const n = id === "sugeridos" ? sug.length : base.filter(r => enFiltro(r, id)).length;
+      const b = el("button", "filtro" + (id === "falta_pedir" && n ? " alerta" : ""), titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === filtro)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => {
+        filtro = id; mostrar = POR_PAGINA;
+        history.replaceState(history.state, "", id === "abiertos" ? "/faltantes" : "/faltantes?ver=" + id);
+        render();
+      });
+      fs.append(b);
+    }
+    $("exportar").replaceChildren(HT.botonExportar(exportar));
+    if (filtro === "sugeridos") { renderSugeridos(sug); return; }
+    const vis = base.filter(r => enFiltro(r, filtro));
+    const cont = $("contenido");
+    if (!vis.length) {
+      cont.replaceChildren(el("p", "aviso", datos.renglones.length ? "No hay faltantes con eso."
+        : "Todavía no hay faltantes cargados. Agregalos a mano o importá la hoja «Faltantes Repuestos» del Inventario Metco."));
+      return;
+    }
+    // Agrupados como en el Excel: un bloque por pedido del cliente (cliente + cotización u OC)
+    const grupos = new Map();
+    for (const r of vis.slice(0, mostrar)) {
+      const k = r.motivo === "stock_minimo" ? "minimo" : `${(r.cliente || "").toUpperCase()}|${(r.referencia || "").toUpperCase()}`;
+      if (!grupos.has(k)) grupos.set(k, []);
+      grupos.get(k).push(r);
+    }
+    const lista = el("div", "grupos");
+    for (const rs of grupos.values()) lista.append(tarjetaGrupo(rs));
+    const frag = [lista];
+    if (vis.length > mostrar) {
+      const b = el("button", "boton ver-mas", `Mostrar ${fmt.format(Math.min(POR_PAGINA, vis.length - mostrar))} más`); b.type = "button";
+      b.addEventListener("click", () => { mostrar += POR_PAGINA; render(); });
+      frag.push(b);
+    }
+    cont.replaceChildren(...frag);
+  }
+
+  function textoReferencia(r, caja) {
+    const t = r.referencia_tango;
+    if (!r.referencia) return;
+    if (!t) { caja.append(el("span", "no-encontrada", `${r.referencia}: no la encontré en Tango`)); return; }
+    const a = el("a");
+    if (t.tipo === "cotizacion") {
+      a.textContent = `Cotización ${t.numero}`; a.href = "/cotizaciones?ver=" + t.id;
+      caja.append(a, ` · ${t.estado}` + (t.cliente ? ` · ${t.cliente}` : ""));
+    } else {
+      a.textContent = `OC ${r.referencia} · Pedido ${t.numero}`; a.href = "/pedidos?ver=" + t.id;
+      caja.append(a, ` · ${t.estado}` + (t.cliente ? ` · ${t.cliente}` : "") + (t.otros ? ` · y ${t.otros} ${t.otros === 1 ? "pedido más" : "pedidos más"} con esa OC` : ""));
+    }
+  }
+
+  function tarjetaGrupo(rs) {
+    const r0 = rs[0];
+    const caja = el("section", "tarjeta");
+    const cab = el("div", "grupo-cab");
+    cab.append(el("span", "quien", r0.motivo === "stock_minimo" ? "Stock mínimo" : (r0.cliente || "Sin cliente")));
+    const ref = el("span", "ref");
+    if (r0.motivo !== "stock_minimo") textoReferencia(r0, ref);
+    cab.append(ref);
+    caja.append(cab);
+    for (const r of rs) caja.append(filaFaltante(r));
+    return caja;
+  }
+
+  function filaFaltante(r) {
+    const fila = el("div", "fila-f" + (r.cerrado ? " cerrada" : ""));
+    const info = el("div");
+    const cod = el("div", "cod"); cod.append(linkArt(r)); info.append(cod, el("div", "desc", desc(r) || "(sin descripción)"));
+    const dd = el("div", "datos-f");
+    const u = r.unidad || r.unidad_tango;
+    const pide = el("span", "", r.motivo === "stock_minimo" ? "Mínimo " : "Pide "); pide.append(el("b", "", r.cantidad !== null && r.cantidad !== undefined ? cant(r.cantidad, u) : "?"));
+    const st = el("span", "", "Stock Central "); st.append(el("b", "", r.stock === null || r.stock === undefined ? "?" : cant(r.stock, r.unidad_tango)));
+    dd.append(pide, st);
+    const t = r.referencia_tango;
+    if (t && t.tipo === "pedido" && t.falta !== null && t.falta !== undefined && t.pendiente) {
+      const f = el("span", "", "Falta entregar "); f.append(el("b", "", cant(t.falta, r.unidad_tango))); dd.append(f);
+    }
+    if (r.po) {
+      const c = r.compra;
+      const s = el("span", "", "PO ");
+      if (c) {
+        const a = el("a", "", r.po); a.href = "/importaciones?ver=" + encodeURIComponent(c.id); s.append(a);
+        s.append(` · ${c.estado || "carpeta"}` + (c.proveedor ? ` · ${c.proveedor}` : ""));
+        if (c.tiene_articulo) s.append(c.falta > 0 ? ` · viene ${cant(c.falta, r.unidad_tango)}` : " · ya llegó");
+        else s.append(" · el artículo no está en esa carpeta");
+      } else s.append(el("b", "", r.po));
+      dd.append(s);
+    } else if (r.en_camino > 0) {
+      const s = el("span", "", "En camino ");
+      s.append(el("b", "", cant(r.en_camino, r.unidad_tango)));
+      const cs = (r.carpetas_en_camino || []).map(c => c.corto || c.carpeta).filter(Boolean);
+      if (cs.length) s.append(` (${cs.length === 1 ? "carpeta" : "carpetas"} ${cs.join(", ")})`);
+      dd.append(s);
+    }
+    info.append(dd);
+    if (r.nota) info.append(el("div", "nota", r.nota));
+    if (r.cerrado && r.cerrado_el) info.append(el("div", "nota", `Cerrado ${HT.fecha(r.cerrado_el)}` + (r.motivo_cierre ? ` · ${r.motivo_cierre}` : "")));
+    const der = el("div", "der");
+    der.append(el("span", "etiqueta-estado " + (CLASE[r.estado] || ""), r.estado_texto));
+    const bs = el("div", "botones-f");
+    const editar = el("button", "boton chico", "Editar"); editar.type = "button";
+    editar.addEventListener("click", () => formulario(r));
+    const cerrar = el("button", "boton chico", r.cerrado ? "Reabrir" : "Cerrar"); cerrar.type = "button";
+    cerrar.title = r.cerrado ? "Vuelve a la lista de abiertos" : "Ya se entregó o ya no hace falta";
+    cerrar.addEventListener("click", () => r.cerrado ? cambiarCierre(r, false, "") : confirmarCierre(r));
+    bs.append(editar, cerrar);
+    der.append(bs);
+    fila.append(info, der);
+    return fila;
+  }
+
+  function confirmarCierre(r) {
+    ventana(`Cerrar ${r.codigo}`, (d, cerrarV) => {
+      d.append(el("p", "", `${desc(r)}` + (r.cliente ? ` · ${r.cliente}` : "")));
+      const f = el("form");
+      const m = campo(f, "Motivo (opcional)", { maxLength: 120, placeholder: "Entregado con el remito…, ya no lo necesita…" });
+      const { ok, error } = botones(f, "Cerrar faltante", cerrarV);
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); ok.disabled = true; error("");
+        try { await cambiarCierre(r, true, m.value); cerrarV(); } catch (err) { error(err.message); ok.disabled = false; }
+      });
+      d.append(f);
+      setTimeout(() => m.focus(), 30);
+    });
+  }
+
+  async function cambiarCierre(r, cerrado, motivo) {
+    try {
+      await escribir("/api/faltantes/cerrar", { id: r.id, cerrado, motivo });
+      avisar(cerrado ? `${r.codigo} cerrado` : `${r.codigo} vuelve a los abiertos`);
+      cargar(false);
+    } catch (e) { avisar(e.message); throw e; }
+  }
+
+  // ---------------------------------------------------------------- alta y cambio
+  function formulario(r, desdeSugerido) {
+    const nuevo = !r || r.id === undefined;
+    r = r || { motivo: "cliente" };
+    ventana(nuevo ? "Agregar faltante" : `Faltante ${r.codigo}`, (d, cerrarV) => {
+      const f = el("form", "form-f");
+      const c1 = el("div"); const codigo = campo(c1, "Código (SAP)", { value: r.codigo || "", maxLength: 40, required: true, autocomplete: "off" });
+      const c2 = el("div");
+      const lm = el("label", "etiqueta", "Para"); const motivo = el("select", "campo");
+      for (const [v, t] of [["cliente", "Un cliente"], ["stock_minimo", "Stock mínimo"]]) { const o = el("option", "", t); o.value = v; motivo.append(o); }
+      motivo.value = r.motivo || "cliente"; lm.htmlFor = motivo.id = "motivo-f"; c2.append(lm, motivo);
+      const c3 = el("div", "ancho"); const descripcion = campo(c3, "Descripción", { value: r.descripcion || r.descripcion_tango || "", maxLength: 120 });
+      c3.append(el("p", "ayuda-campo", "Si la dejás vacía se usa la de Tango."));
+      const c4 = el("div"); const cliente = campo(c4, "Cliente", { value: r.cliente || "", maxLength: 80 });
+      const c5 = el("div"); const cantidad = campo(c5, "Cantidad", { value: r.cantidad ?? "", inputMode: "decimal", placeholder: "Ej: 2 o 9,08" });
+      const c6 = el("div"); const un = campo(c6, "Unidad (opcional)", { value: r.unidad || "", maxLength: 10, placeholder: "kg, lb…" });
+      const c7 = el("div"); const referencia = campo(c7, "Cotización u OC del cliente", { value: r.referencia || "", maxLength: 40, placeholder: "BA3199 o 4500035502" });
+      const c8 = el("div"); const po = campo(c8, "PO / carpeta de importación", { value: r.po || "", maxLength: 40, placeholder: "980" });
+      c8.append(el("p", "ayuda-campo", "Vacío = todavía no se pidió."));
+      const c9 = el("div", "ancho"); const nota = campo(c9, "Nota", { value: r.nota || "", maxLength: 300 });
+      const ajustar = () => { const m = motivo.value === "stock_minimo"; c4.hidden = m; c7.hidden = m; cantidad.previousSibling.textContent = m ? "Stock mínimo" : "Cantidad"; };
+      motivo.addEventListener("change", ajustar);
+      f.append(c1, c2, c3, c4, c5, c6, c7, c8, c9);
+      const pieF = el("div", "ancho");
+      const { ok, error } = botones(pieF, nuevo ? "Agregar" : "Guardar", cerrarV);
+      if (!nuevo) {
+        const borrar = el("button", "boton peligro", "Borrar"); borrar.type = "button";
+        let seguro = 0;
+        borrar.addEventListener("click", async () => {
+          if (Date.now() > seguro) { seguro = Date.now() + 4000; borrar.textContent = "¿Borrar? Tocá de nuevo"; setTimeout(() => borrar.textContent = "Borrar", 4000); return; }
+          try { await escribir("/api/faltantes/borrar", { id: r.id }); cerrarV(); avisar(`${r.codigo} borrado`); cargar(false); }
+          catch (err) { error(err.message); }
+        });
+        pieF.querySelector(".acciones").prepend(borrar);
+      }
+      f.append(pieF);
+      ajustar();
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); ok.disabled = true; error("");
+        const cuerpo = { codigo: codigo.value, motivo: motivo.value, descripcion: descripcion.value, cliente: cliente.value,
+                         cantidad: cantidad.value, unidad: un.value, referencia: referencia.value, po: po.value, nota: nota.value };
+        if (!nuevo) cuerpo.id = r.id;
+        try {
+          const x = (await escribir("/api/faltantes/guardar", cuerpo)).datos;
+          cerrarV(); avisar(nuevo ? `${x.codigo} agregado` : `${x.codigo} guardado`);
+          if (desdeSugerido) { filtro = "abiertos"; history.replaceState(history.state, "", "/faltantes"); }
+          cargar(false);
+        } catch (err) { error(err.message); ok.disabled = false; }
+      });
+      d.append(f);
+      setTimeout(() => (nuevo && !r.codigo ? codigo : cantidad).focus(), 30);
+    });
+  }
+
+  // ---------------------------------------------------------------- sugeridos
+  function renderSugeridos(sug) {
+    const cont = $("contenido");
+    if (!sug.length) {
+      cont.replaceChildren(el("p", "aviso", "No hay pedidos pendientes que el stock no alcance a cubrir (o ya están todos en la lista)."));
+      return;
+    }
+    const caja = el("section", "tarjeta");
+    caja.append(el("div", "grupo-cab", "Renglones de pedidos pendientes que el stock de Central no alcanza a cubrir"));
+    for (const s of sug) {
+      const fila = el("div", "fila-f");
+      const info = el("div");
+      const cod = el("div", "cod"); cod.append(linkArt(s)); info.append(cod, el("div", "desc", s.descripcion));
+      const dd = el("div", "datos-f");
+      const p = el("span"); const a = el("a", "", `Pedido ${s.pedido.numero}`); a.href = "/pedidos?ver=" + s.pedido.id;
+      p.append(a, ` · ${s.cliente}` + (s.referencia && !s.referencia.startsWith("Pedido") ? ` · OC ${s.referencia}` : ""));
+      const f = el("span", "", "Falta entregar "); f.append(el("b", "", cant(s.cantidad, s.unidad_tango)));
+      const st = el("span", "", "Stock Central "); st.append(el("b", "", cant(s.stock, s.unidad_tango)));
+      dd.append(p, f, st);
+      if (s.falta_total > s.cantidad + 1e-6) { const t = el("span", "", "Todos los pedidos "); t.append(el("b", "", cant(s.falta_total, s.unidad_tango))); dd.append(t); }
+      if (s.en_camino > 0) { const c = el("span", "", "En camino "); c.append(el("b", "", cant(s.en_camino, s.unidad_tango))); dd.append(c); }
+      info.append(dd);
+      const der = el("div", "der");
+      const b = el("button", "boton chico primario", "Agregar a faltantes"); b.type = "button";
+      b.addEventListener("click", () => formulario({ codigo: s.codigo, descripcion: s.descripcion, motivo: "cliente", cliente: s.cliente,
+        cantidad: s.cantidad, referencia: s.referencia.startsWith("Pedido") ? "" : s.referencia,
+        nota: s.referencia.startsWith("Pedido") ? s.referencia : "" }, true));
+      der.append(b);
+      fila.append(info, der);
+      caja.append(fila);
+    }
+    cont.replaceChildren(caja);
+  }
+
+  // ---------------------------------------------------------------- Excel
+  function importar() {
+    const i = el("input"); i.type = "file"; i.accept = ".xls,.xlsx";
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      avisar("Leyendo la hoja «Faltantes Repuestos»…", null, 10);
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await escribir("/api/faltantes/importar", { archivo, nombre: f.name })).datos;
+        avisar(`${d.nuevos} ${d.nuevos === 1 ? "faltante nuevo" : "faltantes nuevos"}` + (d.repetidos ? ` · ${d.repetidos} ya estaban` : "")
+               + (d.errores.length ? ` · ${d.errores.length} con errores: ${d.errores.join("; ")}` : ""), null, d.errores.length ? 12 : 6);
+        filtro = "abiertos"; cargar(false);
+      } catch (e) { avisar(e.message, null, 8); }
+    });
+    i.click();
+  }
+
+  function exportar() {
+    if (!datos) return;
+    const ts = tokens($("q").value);
+    if (filtro === "sugeridos") {
+      const xs = datos.sugeridos.filter(s => ts.every(t => s._t.includes(t)));
+      HT.exportar("Faltantes sugeridos desde pedidos", [["Código"], ["Descripción"], ["Cliente"], ["Pedido"], ["OC"], ["Falta entregar", "numero"], ["Stock Central", "numero"], ["En camino", "numero"]],
+        xs.map(s => [s.codigo, s.descripcion, s.cliente, s.pedido.numero, s.referencia.startsWith("Pedido") ? "" : s.referencia, s.cantidad, s.stock, s.en_camino]));
+      return;
+    }
+    const xs = datos.renglones.filter(r => ts.every(t => r._t.includes(t)) && enFiltro(r, filtro));
+    HT.exportar("Faltantes repuestos", [["SAP"], ["Descripción"], ["Stock Central", "numero"], ["Solicitud"], ["Cantidad", "numero"], ["O.C. / Cotización"],
+      ["En Tango"], ["PO"], ["Carpeta"], ["En camino", "numero"], ["Estado"], ["Nota"]],
+      xs.map(r => {
+        const t = r.referencia_tango;
+        return [r.codigo, desc(r), r.stock, r.motivo === "stock_minimo" ? "Stock mínimo" : r.cliente, r.cantidad, r.referencia,
+          t ? (t.tipo === "cotizacion" ? `Cotización ${t.numero} (${t.estado})` : `Pedido ${t.numero} (${t.estado})`) : "",
+          r.po, r.compra ? `${r.compra.carpeta} (${r.compra.estado || ""})` : "", r.en_camino, r.estado_texto, r.nota];
+      }));
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  $("actualizar").addEventListener("click", () => cargar(true));
+  $("agregar").addEventListener("click", () => formulario(null));
+  $("importar").addEventListener("click", importar);
+  cargar(false);
+})();
+</script>
+</body>
+</html>
