@@ -187,6 +187,10 @@ class Pedido:
     total: float
     leyendas: tuple[str, ...]
     numero_remito: str = ""
+    # Puesto por la Herramienta (vinculos.con_remitos_vinculados): un remito hecho sin pedido se vinculo
+    # a mano a este pedido, asi que cuenta como Cumplido aunque en Tango siga Ingresado o Aprobado.
+    remito_vinculado: dict | None = None
+    estado_tango: int | None = None
 
     @classmethod
     def desde_tango(cls, x: dict) -> "Pedido":

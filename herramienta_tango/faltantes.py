@@ -314,6 +314,8 @@ def vista(servicio, renglones: list[dict]) -> dict:
 
     try:
         pedidos, _ = servicio.pedidos()
+        from . import vinculos
+        pedidos = vinculos.con_remitos_vinculados(pedidos)
     except Exception as e:                       # noqa: BLE001
         avisos.append(f"No se pudieron leer los pedidos: {e}")
         pedidos = []

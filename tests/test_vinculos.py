@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from herramienta_tango.precios import PedidoInvalido
-from herramienta_tango.vinculos import Vinculos, aplicar, clave
+from herramienta_tango.tango.modelos import Pedido
+from herramienta_tango.vinculos import Vinculos, aplicar, clave, con_remitos_vinculados
 
 
 def remito(**extra):
@@ -62,6 +63,25 @@ class TestVinculos(unittest.TestCase):
         self.assertTrue(r["sin_facturar"])                                     # el pedido no cambia la facturacion
         with self.assertRaises(PedidoInvalido):
             self.reg.pedido("R0000800000140", {"numero": ""}, "Ana")
+
+    def test_pedido_con_remito_vinculado_deja_de_estar_pendiente(self):
+        def ped(id_, numero, estado):
+            return Pedido(id=id_, numero=numero, codigo_cliente="C1", cliente="Cli", fecha=None, fecha_entrega=None, estado=estado,
+                          orden_compra_cliente="", fecha_orden_compra=None, deposito="", lista_precios="", total=0, leyendas=())
+        pedidos = [ped(55, "X0000100002010", 2), ped(56, "X0000100002011", 1), ped(57, "X0000100002012", 5),
+                   ped(58, "X0000100002013", 1)]
+        self.reg.pedido("R0000800000140", {"id": "55", "numero": "X0000100002010"}, "Ana (10.0.0.2)")
+        self.reg.pedido("R0000800000141", {"numero": "X0000100002011"}, "Ana")    # sin id: por numero
+        self.reg.pedido("R0000800000142", {"id": "57", "numero": "X0000100002012"}, "Ana")   # anulado: no se toca
+        r = con_remitos_vinculados(pedidos, self.reg.todos())
+        self.assertEqual([x.estado for x in r], [3, 3, 5, 1])
+        self.assertEqual((r[0].estado_tango, r[0].remito_vinculado["remito"], r[0].remito_vinculado["quien"]),
+                         (2, "R0000800000140", "Ana (10.0.0.2)"))
+        self.assertIsNone(r[3].remito_vinculado)
+        # quitar el vinculo lo vuelve a dejar pendiente
+        self.reg.pedido("R0000800000140", None, "Ana")
+        self.assertEqual(con_remitos_vinculados(pedidos, self.reg.todos())[0].estado, 2)
+        self.assertIs(con_remitos_vinculados(pedidos, {}), pedidos)
 
     def test_lo_de_tango_manda(self):
         """Si Tango ya tiene el pedido o la factura, lo vinculado a mano no lo pisa."""

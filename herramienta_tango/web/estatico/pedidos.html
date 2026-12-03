@@ -3,21 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Pedidos | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .explica { margin: 8px 0 0; font-size: .86rem; max-width: 70ch; }
   .pestanas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .pestana { font: inherit; font-size: .88rem; font-weight: 600; min-height: 36px; padding: 4px 14px; border-radius: 999px;
     border: 1px solid var(--linea); background: var(--papel); color: var(--plomo); cursor: pointer; }
   .pestana b { font-variant-numeric: tabular-nums; margin-left: 4px; color: var(--grafito); }
-  .pestana[aria-selected="true"] { background: var(--patina); border-color: var(--patina); color: var(--sobre-color); }
-  .pestana[aria-selected="true"] b { color: var(--sobre-color); }
   @media (max-width: 599px) {   /* celular: una sola fila que se desliza */
     .pestanas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
     .pestanas::-webkit-scrollbar { display: none; }
@@ -139,7 +137,9 @@
 
   let peds = [];
   let opc = { pedidos_eliminar: false };
-  let grupo = "todos";
+  // La pestaña elegida queda recordada (en la direccion y en el equipo)
+  const recordada = HT.vista({ grupo: "todos" });
+  let grupo = GRUPOS.some(g => g.id === recordada.valores.grupo) ? recordada.valores.grupo : "todos";
   let elegido = null;
   const detalles = new Map();   // id -> detalle | "cargando" | Error
   const avances = new Map();    // id -> { estado_entrega, pedido, entregado, falta, porcentaje } (solo pendientes)
@@ -200,7 +200,7 @@
       if (peds.length && !n && g !== GRUPOS[0] && g.id !== grupo) continue;   // lo que esta en cero no se muestra
       const b = el("button", "pestana", g.titulo); b.type = "button"; b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(g.id === grupo)); b.append(el("b", "", n));
-      b.addEventListener("click", () => { grupo = g.id; elegido = null; render(); });
+      b.addEventListener("click", () => { grupo = g.id; recordada.guardar({ grupo }); elegido = null; render(); });
       pe.append(b);
     }
     $("explica").textContent = GRUPOS.find(g => g.id === grupo).ayuda;
@@ -214,12 +214,13 @@
       const b = el("button", "cot"); b.type = "button"; b.setAttribute("aria-pressed", String(p.id === elegido));
       const der = el("span", "der");
       const av = avances.get(p.id);
-      if (av && av.estado_entrega === "parcial") der.append(el("span", "etiqueta-estado e-parcial", `Parcial · ${av.porcentaje}%`));
+      if (av && av.estado_entrega === "parcial" && p.estado <= 2) der.append(el("span", "etiqueta-estado e-parcial", `Parcial · ${av.porcentaje}%`));
       else der.append(el("span", "etiqueta-estado e-" + clase(p), ESTADOS[p.estado] || p.estado));
       der.append(el("br"), fecha(p.fecha));
 
       b.append(el("span", "num", "Pedido " + corto(p.numero)), el("span", "cli", p.cliente || p.codigo_cliente), der,
-               el("span", "meta", [p.orden_compra_cliente && "OC " + p.orden_compra_cliente, p.lista_precios, p.numero_remito && "remito " + p.numero_remito]
+               el("span", "meta", [p.orden_compra_cliente && "OC " + p.orden_compra_cliente, p.lista_precios, p.numero_remito && "remito " + p.numero_remito,
+                                   p.remito_vinculado && "remito " + p.remito_vinculado.remito + " (vinculado a mano)"]
                  .filter(Boolean).join(" · ") || " "));
       if (av && av.estado_entrega === "parcial") {
         const m = el("span", "meta barra-ped"); m.append(barra(av), ` faltan ${fmt.format(av.falta)} de ${fmt.format(av.pedido)}`); b.append(m);
@@ -299,8 +300,19 @@
     const datos = el("div", "datos-cot");
     const dato = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); datos.append(x); };
     dato("Fecha", fecha(p.fecha)); dato("Entrega", fecha(p.fecha_entrega)); dato("OC del cliente", p.orden_compra_cliente);
-    dato("Lista de precios", (d && d.lista_precios) || p.lista_precios); dato("Remito", p.numero_remito); dato("Número en Tango", p.numero);
+    dato("Lista de precios", (d && d.lista_precios) || p.lista_precios); dato("Remito", p.numero_remito || (p.remito_vinculado && p.remito_vinculado.remito)); dato("Número en Tango", p.numero);
     t.append(datos);
+    // Cumplido por un remito que se vinculo a mano en Remitos (en Tango el pedido sigue pendiente)
+    if (p.remito_vinculado) {
+      const v = p.remito_vinculado;
+      const n = el("p", "nota vinculado");
+      n.append(`Cuenta como cumplido: el remito ${v.remito} se vinculó a mano a este pedido`,
+               v.quien ? ` (${v.quien.replace(/\s*\([^)]*\)\s*$/, "")}${v.cuando ? ", " + fecha(v.cuando.slice(0, 10)) : ""})` : "",
+               `. En Tango sigue ${ESTADOS[p.estado_tango] || "pendiente"}. Si no corresponde, quitá el vínculo en `);
+      const a = el("a", "", "Remitos"); a.href = "/remitos?q=" + encodeURIComponent(v.remito);
+      n.append(a, ".");
+      t.append(n);
+    }
 
     const s = el("section", "seccion"); s.append(el("h3", "", "Artículos"));
     if (d === "cargando" || !d) s.append(HT.esqueleto(3, "plano"));

@@ -152,7 +152,7 @@ log = logging.getLogger("herramienta_tango")
 
 CARPETA_ESTATICA = ruta_recurso("herramienta_tango/web/estatico")
 TIPOS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-         ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
+         ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 MAX_DIAS_VENTAS = 366
 MAX_CUERPO = 10_000
 MAX_CUERPO_ARCHIVO = 8_000_000      # Excel en base64 para importar listas, y datos para exportar
@@ -349,7 +349,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/articulos": lambda qs, f: s().articulos(f),
         "/api/depositos": lambda qs, f: s().depositos(f),
         "/api/clientes": lambda qs, f: s().clientes(f),
-        "/api/pedidos": lambda qs, f: s().pedidos(f),
+        "/api/pedidos": lambda qs, f: _pedidos_con_vinculos(s().pedidos(f)),
         "/api/pedidos/avance": lambda qs, f: s().avance_pedidos(f),
         "/api/listas-precios": lambda qs, f: s().listas_precios(f),
         "/api/precios": lambda qs, f: s().precios(f),
@@ -504,6 +504,13 @@ def _faltantes(servicio, forzar: bool):
             except Exception:                    # noqa: BLE001
                 pass
     return faltantes.vista(servicio, faltantes.registro().todos()), time.time()
+
+
+def _pedidos_con_vinculos(r):
+    """Pedidos de Tango con los remitos vinculados a mano aplicados (cuentan como cumplidos)."""
+    from .. import vinculos
+    pedidos, momento = r
+    return vinculos.con_remitos_vinculados(pedidos), momento
 
 
 def _vinculos():

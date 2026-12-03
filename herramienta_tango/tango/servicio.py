@@ -287,7 +287,9 @@ class ServicioTango:
     def avance_pedidos(self, forzar: bool = False) -> tuple[list[dict], float]:
         """Cuanto se entrego de cada pedido pendiente (Ingresado o Aprobado)."""
         def cargar():
+            from .. import vinculos
             pedidos, _ = self.pedidos(forzar)
+            pedidos = vinculos.con_remitos_vinculados(pedidos)       # con un remito vinculado a mano ya no estan pendientes
             pendientes = [p.id for p in pedidos if p.estado in (1, 2) and p.id is not None]
             avances = self.gestion_pedidos.avance(pendientes)
             return [{"id": i, **d} for i, d in avances.items()]

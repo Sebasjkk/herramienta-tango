@@ -137,6 +137,35 @@ def leer_todos() -> tuple[dict, str]:
         return {}, f"No se pudieron leer los vínculos hechos en la Herramienta del servidor ({e})."
 
 
+def con_remitos_vinculados(pedidos: list, hechos: dict | None = None) -> list:
+    """Los pedidos pendientes (Ingresado o Aprobado) a los que se les vinculo a mano un remito pasan a
+    Cumplido, con el remito en remito_vinculado (y el estado de Tango en estado_tango). Tango no cambia:
+    asi el pedido deja de figurar como pendiente en la Herramienta (Pedidos, Inicio, Clientes, Faltantes)."""
+    from dataclasses import replace
+    if hechos is None:
+        hechos, _ = leer_todos()
+    por_id, por_numero = {}, {}
+    for v in (hechos or {}).values():
+        p = v.get("pedido") if isinstance(v, dict) else None
+        if not p:
+            continue
+        dato = {"remito": v.get("remito", ""), "quien": p.get("quien", ""), "cuando": p.get("cuando", "")}
+        if p.get("id") is not None:
+            por_id[p["id"]] = dato
+        n = solo_digitos(p.get("numero", "")).lstrip("0")
+        if n:
+            por_numero[n] = dato
+    if not por_id and not por_numero:
+        return pedidos
+    salida = []
+    for x in pedidos:
+        dato = por_id.get(x.id) or por_numero.get(solo_digitos(x.numero).lstrip("0"))
+        if dato and x.estado in (1, 2):
+            x = replace(x, estado=3, estado_tango=x.estado, remito_vinculado=dato)
+        salida.append(x)
+    return salida
+
+
 def aplicar(remito: dict, v: dict | None) -> dict:
     """Suma a un remito de remitos.vista lo vinculado a mano."""
     if not v:
