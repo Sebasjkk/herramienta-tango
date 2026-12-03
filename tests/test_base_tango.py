@@ -180,6 +180,35 @@ class TrabajadorAbierto(unittest.TestCase):
         run.assert_called_once()
 
 
+class GrupoDeTrabajadores(unittest.TestCase):
+    def test_si_uno_esta_ocupado_usa_el_siguiente(self):
+        g = base_tango._Grupo(2)
+        with mock.patch.object(g._trabajadores[0], "correr", return_value=base_tango._OCUPADO), \
+             mock.patch.object(g._trabajadores[1], "correr", return_value={"x": 3}) as segundo:
+            self.assertEqual(g.correr("$out", 5), {"x": 3})
+        segundo.assert_called_once()
+
+    def test_si_uno_falla_no_prueba_los_demas(self):
+        g = base_tango._Grupo(2)
+        with mock.patch.object(g._trabajadores[0], "correr", return_value=None), \
+             mock.patch.object(g._trabajadores[1], "correr") as segundo:
+            self.assertIsNone(g.correr("$out", 5))
+        segundo.assert_not_called()
+
+    def test_todos_ocupados(self):
+        g = base_tango._Grupo(2)
+        for t in g._trabajadores:
+            t._lock.acquire()
+        self.assertIsNone(g.correr("$out", 5))
+
+    def test_las_consultas_no_usan_exit(self):
+        # exit cierra el PowerShell que queda abierto: la consulta se perderia y se correria dos veces
+        import re
+        for nombre, valor in vars(base_tango).items():
+            if isinstance(valor, str) and "$out" in valor:
+                self.assertIsNone(re.search(r"\bexit\b", valor), nombre)
+
+
 class TestAduana(unittest.TestCase):
     def setUp(self):
         base_tango._cache.clear()

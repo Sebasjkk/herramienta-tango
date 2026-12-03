@@ -101,6 +101,9 @@ while ($true) {
 """
 
 
+_OCUPADO = object()
+
+
 class _Trabajador:
     def __init__(self):
         self._proc: subprocess.Popen | None = None
@@ -146,9 +149,9 @@ class _Trabajador:
                 return True
 
     def correr(self, script: str, tiempo: int) -> dict | None:
-        """El resultado, o None si el trabajador no pudo o esta ocupado (se usa el camino de siempre)."""
+        """El resultado; None si el trabajador no pudo (se usa el camino de siempre); _OCUPADO si tiene otra consulta."""
         if not self._lock.acquire(blocking=False):
-            return None                 # otra consulta en curso: esta va por separado, sin esperar
+            return _OCUPADO
         try:
             try:
                 if (self._proc is None or self._proc.poll() is not None) and not self._arrancar():
@@ -171,7 +174,22 @@ class _Trabajador:
             self._lock.release()
 
 
-_trabajador = _Trabajador()
+class _Grupo:
+    """Varios PowerShell abiertos: una consulta larga (valorizacion, importaciones) no obliga a las
+    demas a abrir un PowerShell nuevo. Se arrancan a medida que hacen falta."""
+
+    def __init__(self, cantidad: int):
+        self._trabajadores = [_Trabajador() for _ in range(cantidad)]
+
+    def correr(self, script: str, tiempo: int) -> dict | None:
+        for t in self._trabajadores:
+            datos = t.correr(script, tiempo)
+            if datos is not _OCUPADO:
+                return datos            # el resultado, o None si fallo: se usa el camino de siempre
+        return None                     # todos ocupados: va por separado, sin esperar
+
+
+_trabajador = _Grupo(3)
 
 
 def _correr(script: str, tiempo: int = 60) -> dict:
@@ -323,7 +341,7 @@ foreach ($sql in $consultas) {
   try { $out.filas = Q $sql; $out.consulta = [array]::IndexOf($consultas, $sql); break }
   catch { $ultimo = $_.Exception.Message }
 }
-if (-not $out.Contains('consulta')) { [Console]::Error.WriteLine("Movimientos: $ultimo"); exit 4 }
+if (-not $out.Contains('consulta')) { throw "Movimientos: $ultimo" }
 $out | ConvertTo-Json -Depth 4 -Compress
 """
 MAX_MOVIMIENTOS = 60
@@ -382,7 +400,7 @@ try {
   $out.filas = Q "SELECT c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, d.COD_ARTICU AS COD_ARTICU, g.CANT_REM AS CANTIDAD, 'S' AS TIPO_MOV FROM GVA106 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = g.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = g.NCOMP_IN_S COLLATE DATABASE_DEFAULT LEFT JOIN GVA03 d ON d.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND d.TALON_PED = g.TALON_PED AND d.N_RENGLON = g.N_RENG_PED WHERE p.ID_GVA21 = __ID__ ORDER BY c.FECHA_MOV, c.N_COMP"
   $out.relacion = $true; $out.origen = 'GVA106'
   $out | ConvertTo-Json -Depth 4 -Compress
-  exit
+  return
 } catch { $out.gva106_error = $_.Exception.Message }
 $tiene = { param($t, $c) [bool]($cols | Where-Object { $_.t -eq $t -and $_.c -eq $c }) }
 $nro = "(SELECT NRO_PEDIDO FROM GVA21 WHERE ID_GVA21 = __ID__)"
@@ -489,7 +507,7 @@ _DIAG_FACTURA_REMITO = r"""
 $out = [ordered]@{}
 function E($v) { ([string]$v).Replace("'", "''") }
 $out.remito = Q "SELECT * FROM STA14 WHERE ID_STA14 = __REM__"
-if (-not $out.remito.Count) { $out.error = 'No encontré ese remito.'; $out | ConvertTo-Json -Depth 6 -Compress; exit }
+if (-not $out.remito.Count) { $out.error = 'No encontré ese remito.'; $out | ConvertTo-Json -Depth 6 -Compress; return }
 $r = $out.remito[0]
 $ncomp = E $r.N_COMP; $nin = E $r.NCOMP_IN_S; $tin = E $r.TCOMP_IN_S; $cli = E $r.COD_PRO_CL; $fec = [string]$r.FECHA_MOV
 $cols = Q "SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE c.DATA_TYPE IN ('varchar','char','nvarchar','nchar') AND c.CHARACTER_MAXIMUM_LENGTH BETWEEN 8 AND 40 AND (c.COLUMN_NAME LIKE '%COMP%' OR c.COLUMN_NAME LIKE '%REMI%' OR c.COLUMN_NAME LIKE '%REM%') AND c.TABLE_NAME NOT IN ('STA14','STA20')"
@@ -873,7 +891,7 @@ def ventas_articulo(codigo: str) -> dict:
 _CUENTA_CLIENTE = r"""
 $out = [ordered]@{}
 $out.cliente = Q "SELECT * FROM GVA14 WHERE COD_CLIENT = '__CLI__'"
-if (-not $out.cliente.Count) { $out.error = 'No encontré ese cliente en la base.'; $out | ConvertTo-Json -Depth 5 -Compress; exit }
+if (-not $out.cliente.Count) { $out.error = 'No encontré ese cliente en la base.'; $out | ConvertTo-Json -Depth 5 -Compress; return }
 $c12 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'") | ForEach-Object { $_.c })
 $est = ''; if ($c12 -contains 'ESTADO') { $est = ', ESTADO' }
 try { $out.comprobantes = Q "SELECT T_COMP$est, COUNT(*) AS N, SUM(IMPORTE) AS IMPORTE, MIN(FECHA_EMIS) AS DESDE, MAX(FECHA_EMIS) AS HASTA FROM GVA12 WHERE COD_CLIENT = '__CLI__' AND FECHA_EMIS >= DATEADD(month, -12, CAST(GETDATE() AS date)) GROUP BY T_COMP$est" } catch { $out.comprobantes_error = $_.Exception.Message }
@@ -999,7 +1017,7 @@ $out = [ordered]@{}
 function E($v) { ([string]$v).Replace("'", "''") }
 $out.carpetas = Q "SELECT * FROM CPA65 WHERE RIGHT(RTRIM(ID_CARPETA), 8) = '__CARPETA8__'"
 $ids = @($out.carpetas | ForEach-Object { "'" + (E $_.ID_CARPETA) + "'" })
-if (-not $ids.Count) { $out.error = 'No encontré esa carpeta.'; $out | ConvertTo-Json -Depth 5 -Compress; exit }
+if (-not $ids.Count) { $out.error = 'No encontré esa carpeta.'; $out | ConvertTo-Json -Depth 5 -Compress; return }
 $lista = $ids -join ','
 $out.despachos = Q "SELECT DISTINCT N_DESPACHO, FECHA FROM STA08 WHERE ID_CARPETA IN ($lista)"
 try { $out.cpa77 = Q "SELECT * FROM CPA77 WHERE ID_CARPETA IN ($lista)" } catch { $out.cpa77 = @(); $out.cpa77_error = $_.Exception.Message }
