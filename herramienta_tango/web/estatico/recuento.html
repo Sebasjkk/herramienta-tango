@@ -78,6 +78,11 @@
   .dif.mas { background: var(--ambar-suave); color: var(--ambar); }
   .dif.menos { background: var(--zinc); color: var(--grafito); }
   .lote.contado .nom b::after { content: " ✓"; color: var(--patina); }
+  .lote.pendiente .nom b::after { content: " ⏳"; }
+  .sin-enviar { font-weight: 600; color: var(--ambar); }
+  .pendientes { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap;
+                margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--ambar-suave); font-size: .88rem; }
+  .pendientes[hidden] { display: none; }
   .agregar-lote { margin-top: 8px; font-size: .82rem; }
   @media (max-width: 480px) { .lote { grid-template-columns: minmax(0, 1fr) 96px; } .lote .coincide { grid-column: 1 / -1; justify-self: start; } }
 
@@ -102,6 +107,10 @@
           <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
         </div>
       </header>
+      <div class="pendientes" id="pendientes" role="status" hidden>
+        <span id="pendientes-texto"></span>
+        <button type="button" class="boton chico" id="pendientes-enviar">Enviar ahora</button>
+      </div>
       <div id="contenido"></div>
       <p class="pie">Se cuenta el depósito Central, lote por lote. Cada conteo guarda cuánto decía Tango en ese momento, quién contó y cuándo; la diferencia es contado − Tango. Los recuentos quedan guardados en la Herramienta del servidor para volver a usarlos. Tango no cambia hasta que se importa la planilla de Ajustes de stock.</p>
     </div>
@@ -218,19 +227,29 @@
   }
 
   // ---------------------------------------------------------------- un recuento
+  // Lo que se baja queda guardado en el equipo: si se corta el Wi-Fi en el deposito y se
+  // vuelve a abrir la pagina, el recuento se abre igual con lo ultimo que se vio.
   async function cargarRecuento(forzar) {
     $("estado").textContent = "Consultando Tango…";
-    try {
-      const [r, l, sp, sa, ar] = await Promise.all([
-        pedir("/api/recuentos/" + idActual(), true), pedir("/api/recuentos", true),
-        pedir("/api/stock/partidas", forzar), pedir("/api/stock/articulos", forzar), pedir("/api/articulos", forzar)]);
+    const rutas = ["/api/recuentos/" + idActual(), "/api/recuentos", "/api/stock/partidas", "/api/stock/articulos", "/api/articulos"];
+    const usar = ([r, l, sp, sa, ar], guardados) => {
       rc = r.datos; lista = l.datos;
+      mezclarPendientes();
       articulos = new Map(ar.datos.map(a => [a.codigo, a]));
       armarItems(sp.datos, sa.datos);
       actualizadoTango = new Date(sp.actualizado);
-      $("estado").textContent = "Tango de las " + HT.hora(actualizadoTango) + " h";
+      $("estado").textContent = (guardados ? "Sin conexión · guardado, Tango de las " : "Tango de las ") + HT.hora(actualizadoTango) + " h";
       dibujarRecuento();
-    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargarRecuento(true))); }
+    };
+    try {
+      usar(await Promise.all(rutas.map((ru, i) => pedir(ru, i < 2 || forzar, { previo: () => {} }))), false);
+    } catch (e) {
+      if (e.origen === "red") {
+        const g = await Promise.all(rutas.map(HT.guardado));
+        if (g.every(Boolean)) { usar(g, true); return; }
+      }
+      $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargarRecuento(true)));
+    }
   }
 
   const esCentral = d => norm(d).replace(/^\d+\s*/, "") === "central";
@@ -522,7 +541,7 @@
 
   function filaLote(x, l) {
     const c = conteo(x.codigo, l.partida);
-    const f = el("div", "lote" + (c ? " contado" : "")); f.dataset.partida = l.partida;
+    const f = el("div", "lote" + (c ? (c.pendiente ? " contado pendiente" : " contado") : "")); f.dataset.partida = l.partida;
     const nom = el("div", "nom");
     nom.append(el("b", "", l.partida || (x.partidas ? "(sin partida)" : "Sin partidas")),
                el("small", "", `Tango: ${num(c ? c.tango : l.tango)} ${unidad(x.unidad)}` + (c && Math.abs(c.tango - l.tango) > EPS ? ` (ahora ${num(l.tango)})` : "")));
@@ -559,6 +578,7 @@
       const info = el("div", "info-c");
       info.append(el("span", "dif " + (Math.abs(d) < EPS ? "ok" : d > 0 ? "mas" : "menos"),
                      Math.abs(d) < EPS ? "Coincide" : (d > 0 ? "+" : "") + num(d) + " " + unidad(x.unidad)));
+      if (c.pendiente) info.append(el("span", "sin-enviar", "Sin enviar"));
       info.append(`${quienCorto(c.quien)} · ${fechaHora(c.cuando)}` + (c.nueva ? " · lote nuevo" : ""));
       if (c.nota) info.append(el("span", "", "· " + c.nota));
       if (rc.estado === "abierto") {
@@ -572,19 +592,97 @@
 
   async function guardar(x, l, cantidad, inp, nota) {
     const c = conteo(x.codigo, l.partida);
+    const datos = { id: rc.id, codigo: x.codigo, partida: l.partida, cantidad, tango: l.tango, unidad: x.unidad,
+                    descripcion: x.descripcion, nueva: !!l.nueva || !!(c && c.nueva), nota: nota ?? (c ? c.nota : ""),
+                    cuando: new Date().toISOString() };
+    // Con conteos esperando, este va atras de ellos (que lleguen en el orden en que se contaron)
+    if (leerPendientes().length) { dejarPendiente(x, datos); enviarPendientes(); return; }
     inp.classList.add("guardando");
     try {
-      const r = (await escribir("/api/recuentos/contar", {
-        id: rc.id, codigo: x.codigo, partida: l.partida, cantidad, tango: l.tango, unidad: x.unidad,
-        descripcion: x.descripcion, nueva: !!l.nueva || (c && c.nueva), nota: nota ?? (c ? c.nota : "") })).datos;
+      const r = (await escribir("/api/recuentos/contar", datos)).datos;
       const k = clave(x.codigo, l.partida);
       if (r.borrado) delete rc.conteos[k]; else rc.conteos[k] = r;
       redibujarTarjeta(x);
     } catch (e) {
       inp.classList.remove("guardando");
+      if (e.origen === "red") { dejarPendiente(x, datos); avisar("Sin conexión: el conteo quedó guardado en este equipo y se manda solo cuando vuelva."); return; }
       avisar(e.message);
     }
   }
+
+  // ---------------------------------------------------------------- conteos sin enviar
+  // Si se corta la conexion mientras se cuenta, cada conteo queda guardado en este equipo
+  // (aunque se cierre la pagina) y se manda solo cuando vuelve, con la hora en que se conto.
+  const PENDIENTES = "ht_recuento_pendientes";
+  const clavePend = p => p.id + "|" + clave(p.codigo, p.partida);
+  function leerPendientes() { try { return JSON.parse(localStorage.getItem(PENDIENTES) || "[]"); } catch { return []; } }
+  function guardarPendientes(p) {
+    try { if (p.length) localStorage.setItem(PENDIENTES, JSON.stringify(p)); else localStorage.removeItem(PENDIENTES); } catch {}
+    pintarPendientes();
+  }
+  function dejarPendiente(x, datos) {
+    const k = clavePend(datos);
+    guardarPendientes([...leerPendientes().filter(p => clavePend(p) !== k), datos]);
+    mezclarPendientes();
+    redibujarTarjeta(x);
+  }
+  // Los conteos sin enviar de este recuento se ven como contados, marcados "Sin enviar"
+  function mezclarPendientes() {
+    if (!rc) return;
+    for (const p of leerPendientes()) {
+      if (p.id !== rc.id) continue;
+      const k = clave(p.codigo, p.partida);
+      if (p.cantidad === null) delete rc.conteos[k];
+      else rc.conteos[k] = { ...p, quien: HT.nombre() || "Este equipo", pendiente: true };
+    }
+  }
+  function pintarPendientes() {
+    const n = leerPendientes().length;
+    $("pendientes").hidden = !n;
+    if (n) $("pendientes-texto").textContent = (n === 1 ? "1 conteo guardado en este equipo, sin enviar." : `${n} conteos guardados en este equipo, sin enviar.`)
+      + " Se mandan solos cuando vuelve la conexión.";
+  }
+  let enviando = false;
+  async function enviarPendientes() {
+    if (enviando || !leerPendientes().length) return;
+    enviando = true;
+    const b = $("pendientes-enviar"); b.disabled = true; b.textContent = "Enviando…";
+    let enviados = 0, rechazado = false;
+    try {
+      for (let p = leerPendientes(); p.length; p = leerPendientes()) {
+        const x = p[0];
+        let r = null;
+        try { r = (await escribir("/api/recuentos/contar", x)).datos; }
+        catch (e) {
+          if (e.origen === "red") break;          // sigue sin conexion: se reintenta despues
+          rechazado = true;                      // por ejemplo, el recuento se cerro: no se puede guardar
+          avisar(`No se guardó el conteo de ${x.codigo} ${x.partida || ""}: ${e.message}`, null, 10);
+        }
+        // se saca de la lista (salvo que mientras tanto se haya vuelto a contar ese lote)
+        guardarPendientes(leerPendientes().filter(y => !(clavePend(y) === clavePend(x) && y.cuando === x.cuando)));
+        if (r) {
+          enviados++;
+          if (rc && x.id === rc.id) {
+            const k = clave(x.codigo, x.partida);
+            if (r.borrado) delete rc.conteos[k]; else rc.conteos[k] = r;
+            mezclarPendientes();
+            const it = items.find(i => i.codigo === x.codigo);
+            if (it && [...document.querySelectorAll(".art")].some(n => n.dataset.codigo === x.codigo)) redibujarTarjeta(it);
+          }
+        }
+      }
+    } finally {
+      enviando = false; b.disabled = false; b.textContent = "Enviar ahora";
+      pintarPendientes();
+    }
+    if (enviados && !leerPendientes().length) avisar(enviados === 1 ? "Se envió el conteo que estaba guardado en este equipo." : `Se enviaron los ${enviados} conteos que estaban guardados en este equipo.`);
+    if (rechazado && idActual()) cargarRecuento(false);
+  }
+  $("pendientes-enviar").addEventListener("click", enviarPendientes);
+  window.addEventListener("ht:reconectado", enviarPendientes);
+  window.addEventListener("online", enviarPendientes);
+  setInterval(() => { if (leerPendientes().length) enviarPendientes(); }, 20000);
+  HT.alReconectar(async () => { await enviarPendientes(); if (idActual()) cargarRecuento(true); else cargarLista(); });
 
   function editarNota(x, l, c) {
     ventana("Nota del conteo", (d, cerrar) => {
@@ -781,6 +879,8 @@
 
   $("actualizar").addEventListener("click", () => idActual() ? cargarRecuento(true) : cargarLista());
   if (idActual()) cargarRecuento(false); else cargarLista();
+  pintarPendientes();
+  enviarPendientes();
 })();
 </script>
 </body>

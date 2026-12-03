@@ -342,6 +342,9 @@ window.HT = (() => {
     const aviso = el("div", "info app-aviso");
     aviso.id = "app-aviso"; aviso.hidden = true; aviso.setAttribute("role", "status");
     principal.querySelector(".pagina").prepend(aviso);
+    const franja = el("div", "franja-conexion");
+    franja.id = "app-sin-conexion"; franja.hidden = true; franja.setAttribute("role", "alert");
+    principal.prepend(franja);
   }
 
   // ---------------------------------------------------------------- busqueda global (Ctrl+K)
@@ -570,8 +573,60 @@ window.HT = (() => {
     sin_configurar: ["mal", "Falta configurar el servidor"],
   };
 
-  let versionInicial = null;
+  // ---------------------------------------------------------------- aviso de conexion
+  // Cuando no se llega a la PC de la oficina (o Tango no responde) aparece una franja arriba,
+  // en palabras simples. Las pantallas siguen mostrando lo ultimo guardado en el equipo.
+  // Mientras hay problema se revisa mas seguido; al volver se avisa y se puede actualizar.
+  // Una pantalla puede pedir que hacer al volver con HT.alReconectar(f) (si no, recarga).
+  const FRANJA = {
+    equipo: ["Este equipo no tiene conexión", "Revisá el Wi-Fi. Mientras tanto se ven los últimos datos guardados."],
+    red: ["Sin conexión con la PC de la oficina", "Puede estar apagada, o este equipo fuera de la red de la oficina. Mientras tanto se ven los últimos datos guardados."],
+    tango: ["Tango no responde", "La Herramienta anda, pero Tango no contesta. Mientras tanto se ven los últimos datos guardados."],
+    token: ["Tango rechazó el token", ES_LOCAL ? "Hay que pegar uno nuevo en Configuración." : "Avisale a quien administra la Herramienta: hay que cargar un token nuevo en la PC de la oficina."],
+    config: ["La Herramienta no está configurada", "Se configura desde la PC de la oficina, en Configuración."],
+  };
+  const conReintento = ["equipo", "red", "tango"];
+  const alVolver = [];
+  let problema = null, fallasSeguidas = 0, revisando = false, proxima = null, versionInicial = null;
+
+  function pintarFranja(tipo) {
+    const f = $("app-sin-conexion");
+    if (!f) return;
+    // Configuracion muestra su propio estado de Tango
+    if (location.pathname.startsWith("/configuracion") && tipo && !conReintento.slice(0, 2).includes(tipo)) tipo = null;
+    const antes = problema;
+    problema = tipo;
+    if (tipo !== antes) {
+      f.hidden = !tipo;
+      f.replaceChildren();
+      if (tipo) {
+        const [titulo, texto] = FRANJA[tipo];
+        const t = el("div", "franja-texto");
+        t.append(el("strong", "", titulo), el("span", "", texto));
+        f.append(el("span", "franja-punto"), t);
+        if (conReintento.includes(tipo)) {
+          const b = el("button", "boton chico", "Reintentar"); b.type = "button";
+          b.addEventListener("click", () => { b.disabled = true; b.textContent = "Probando…"; revisarEstado(); });
+          f.append(b);
+        } else if (tipo === "token" && ES_LOCAL) {
+          const a = el("a", "boton chico", "Ir a Configuración"); a.href = "/configuracion";
+          f.append(a);
+        }
+      }
+    } else if (tipo) {
+      const b = f.querySelector("button");
+      if (b) { b.disabled = false; b.textContent = "Reintentar"; }
+    }
+    if (antes && conReintento.includes(antes) && !tipo) {
+      window.dispatchEvent(new CustomEvent("ht:reconectado"));
+      avisar("Volvió la conexión", { texto: "Actualizar datos", alTocar: () => alVolver.length ? alVolver.forEach(g => g()) : location.reload() }, 8);
+    }
+  }
+
   async function revisarEstado() {
+    if (revisando) return;
+    revisando = true;
+    clearTimeout(proxima);
     const aviso = $("app-aviso");
     const pintar = (clase, texto) => {
       for (const id of ["conexion", "conexion-movil"]) {
@@ -585,6 +640,7 @@ window.HT = (() => {
     try {
       const r = await fetch("/api/estado", { cache: "no-store" });
       const e = await r.json();
+      fallasSeguidas = 0;
       if (versionInicial && e.version !== versionInicial) { location.reload(); return; }
       versionInicial = versionInicial || e.version;
       $("version").textContent = "Versión " + e.version;
@@ -594,15 +650,28 @@ window.HT = (() => {
       }
       const [clase, texto] = ESTADOS[!e.configurado ? "sin_configurar" : e.tango] || ["", "Conectando…"];
       pintar(clase, texto);
+      pintarFranja(!e.configurado ? "config" : e.tango === "sin_conexion" ? "tango" : e.tango === "token_invalido" ? "token" : null);
       const a = e.actualizacion || {};
       const instalando = a.estado === "instalando" || a.estado === "reiniciando";
       aviso.hidden = !instalando;
       if (instalando) aviso.textContent = `Instalando la versión ${a.version_disponible}. La página vuelve sola en unos segundos.`;
     } catch {
+      fallasSeguidas++;
       pintar("mal", "Sin conexión con el servidor");
       if (!aviso.hidden) aviso.textContent = "Reiniciando el programa con la versión nueva…";
+      // Una falla suelta (un reinicio, un corte de un segundo) no muestra la franja: se reintenta enseguida
+      else if (!navigator.onLine) pintarFranja("equipo");
+      else if (fallasSeguidas >= 2) pintarFranja("red");
+    } finally {
+      revisando = false;
+      clearTimeout(proxima);
+      proxima = setTimeout(revisarEstado, fallasSeguidas === 1 ? 3000 : problema && conReintento.includes(problema) ? 5000 : 15000);
     }
   }
+  window.addEventListener("online", revisarEstado);
+  window.addEventListener("offline", () => { pintarFranja("equipo"); revisarEstado(); });
+  // El celular al volver a la pantalla (o la PC al volver de suspender): revisar ya, sin esperar
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") revisarEstado(); });
 
   // ---------------------------------------------------------------- quien modifica
   // Sin claves: cualquiera de la red puede modificar. Cada equipo recuerda un nombre
@@ -613,9 +682,14 @@ window.HT = (() => {
 
   async function escribir(ruta, datos) {
     if (!leerNombre() && !nombrePreguntado) await pedirNombre(true);
-    const r = await fetch(ruta, { method: "POST", cache: "no-store",
-      headers: { "Content-Type": "application/json", "X-Nombre": encodeURIComponent(leerNombre()) },
-      body: JSON.stringify(datos || {}) });
+    let r;
+    try {
+      r = await fetch(ruta, { method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-Nombre": encodeURIComponent(leerNombre()) },
+        body: JSON.stringify(datos || {}) });
+    } catch {
+      throw Object.assign(new Error("No hay conexión con la PC de la oficina: no se guardó. Probá de nuevo en un rato."), { origen: "red" });
+    }
     let d;
     try { d = await r.json(); } catch { d = { ok: false, error: "Respuesta inválida del servidor." }; }
     if (!d.ok) throw new Error(d.error || d.mensaje || "No se pudo guardar.");
@@ -732,7 +806,6 @@ window.HT = (() => {
     armarPestanas(activo);
     armarAyudaPagina();
     revisarEstado();
-    setInterval(revisarEstado, 15000);
     precargarPantallas();
   }
 
@@ -877,5 +950,6 @@ window.HT = (() => {
            cajaError, esCelular, instalada, iniciar, conectarBuscador, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),
-           escribir, ventana, campo, botones, recientes, anotarReciente };
+           escribir, ventana, campo, botones, recientes, anotarReciente,
+           alReconectar: f => alVolver.push(f) };
 })();

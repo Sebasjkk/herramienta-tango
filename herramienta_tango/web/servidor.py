@@ -1122,7 +1122,8 @@ def crear_manejador(contexto):
                 return r
             if ruta == "/api/recuentos/contar":
                 return reg.contar(entero("id"), texto("codigo"), texto("partida"), datos.get("cantidad"), datos.get("tango"),
-                                  quien, texto("nota"), texto("unidad"), texto("descripcion"), bool(datos.get("nueva")))
+                                  quien, texto("nota"), texto("unidad"), texto("descripcion"), bool(datos.get("nueva")),
+                                  texto("cuando"))
             if ruta == "/api/recuentos/estado":
                 return reg.cambiar_estado(entero("id"), texto("estado"), quien)
             if ruta == "/api/recuentos/borrar":

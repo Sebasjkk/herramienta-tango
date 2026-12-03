@@ -69,6 +69,17 @@ class TestRecuentos(unittest.TestCase):
         self.reg.contar(self.id, "A", "L1", "", 11, "G")
         self.assertEqual(self.reg.uno(self.id)["conteos"], {})
 
+    def test_conteo_enviado_tarde_guarda_la_hora_en_que_se_conto(self):
+        from datetime import datetime, timedelta
+        hace_un_rato = datetime.now().replace(microsecond=0) - timedelta(hours=2)
+        utc = hace_un_rato.astimezone().astimezone(__import__("datetime").timezone.utc)
+        c = self.reg.contar(self.id, "A", "L1", 5, 5, "G", cuando=utc.isoformat().replace("+00:00", "Z"))
+        self.assertEqual(c["cuando"], hace_un_rato.isoformat())
+        # futura, muy vieja o ilegible: la hora de ahora
+        for mala in ((datetime.now() + timedelta(days=1)).isoformat(), "2020-01-01T10:00:00", "ayer"):
+            c = self.reg.contar(self.id, "A", "L1", 5, 5, "G", cuando=mala)
+            self.assertLess(abs(datetime.fromisoformat(c["cuando"]) - datetime.now()), timedelta(minutes=1))
+
     def test_cantidad_invalida(self):
         for mal in ("-1", "abc"):
             with self.assertRaises(PedidoInvalido):

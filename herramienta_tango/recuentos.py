@@ -22,7 +22,7 @@ import json
 import re
 import threading
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -59,6 +59,20 @@ def _numero(v) -> float | None:
         raise PedidoInvalido("La cantidad contada no puede ser negativa.")
     return round(n, 4)
 
+
+
+def _hora_conteo(cuando: str) -> str:
+    """La hora que manda el equipo si es de los ultimos 7 dias y no es futura (con 5 min de margen)."""
+    ahora = datetime.now()
+    try:
+        t = datetime.fromisoformat(str(cuando or "").strip().replace("Z", "+00:00"))
+        if t.tzinfo is not None:
+            t = t.astimezone().replace(tzinfo=None)
+    except ValueError:
+        return ahora.isoformat(timespec="seconds")
+    if ahora - timedelta(days=7) <= t <= ahora + timedelta(minutes=5):
+        return min(t, ahora).isoformat(timespec="seconds")
+    return ahora.isoformat(timespec="seconds")
 
 class Recuentos:
     def __init__(self, ruta: Path | None = None):
@@ -114,9 +128,12 @@ class Recuentos:
             return {k: v for k, v in r.items() if k != "conteos"}
 
     def contar(self, id_recuento: int, codigo: str, partida: str, cantidad, tango, quien: str,
-               nota: str = "", unidad: str = "", descripcion: str = "", nueva: bool = False) -> dict:
+               nota: str = "", unidad: str = "", descripcion: str = "", nueva: bool = False,
+               cuando: str = "") -> dict:
         """Guarda (o borra, si cantidad viene vacia) el conteo de un articulo + partida.
-        tango: el saldo que mostraba la pantalla al contar; la diferencia es contado - tango."""
+        tango: el saldo que mostraba la pantalla al contar; la diferencia es contado - tango.
+        cuando: hora en que se conto, si el conteo quedo guardado en el celular (sin conexion)
+        y se manda despues; si no viene o no es creible, la hora de ahora."""
         codigo = (codigo or "").strip()
         if not codigo:
             raise PedidoInvalido("Falta el artículo.")
@@ -138,7 +155,7 @@ class Recuentos:
                  "unidad": (unidad or previo.get("unidad") or "").strip(),
                  "descripcion": (descripcion or previo.get("descripcion") or "").strip()[:120],
                  "nueva": bool(nueva or previo.get("nueva")), "nota": (nota or "").strip()[:MAX_NOTA],
-                 "quien": quien, "cuando": datetime.now().isoformat(timespec="seconds")}
+                 "quien": quien, "cuando": _hora_conteo(cuando)}
             r["conteos"][k] = c
             self._guardar(datos)
             return {"clave": k, **c}

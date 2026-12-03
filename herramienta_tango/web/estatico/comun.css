@@ -144,6 +144,17 @@ a { color: var(--patina); text-underline-offset: 2px; }
 .pagina { max-width: 1200px; margin: 0 auto; padding: 0 16px 48px; }
 .app-aviso { margin: 12px 0 0; }
 
+/* Franja de "sin conexion": arriba de todo, en todas las pantallas */
+.franja-conexion { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--ambar-suave); color: var(--grafito); border-bottom: 1px solid var(--linea); font-size: .9rem; }
+.franja-conexion[hidden] { display: none; }
+.franja-texto { flex: 1; min-width: 200px; }
+.franja-texto strong { display: block; font-weight: 650; }
+.franja-texto span { color: var(--plomo); font-size: .85rem; }
+.franja-punto { width: 10px; height: 10px; border-radius: 50%; background: var(--ambar); flex: none; animation: franja-latido 1.6s ease-in-out infinite; }
+@keyframes franja-latido { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .franja-punto { animation: none; } }
+
 /* Celular y ventanas angostas: barra arriba y pestañas abajo */
 @media (max-width: 959px) {
   .app-nav { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: var(--barra-movil);
