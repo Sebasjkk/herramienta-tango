@@ -772,7 +772,7 @@ def crear_manejador(contexto):
     }
 
     class Manejador(BaseHTTPRequestHandler):
-        server_version = f"HerramientaTango/{VERSION}"
+        server_version = f"HerramientaSianco/{VERSION}"
 
         def log_message(self, formato, *args):
             pass

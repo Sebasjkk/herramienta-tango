@@ -139,7 +139,7 @@ class Copias:
                 z.writestr("LEEME.txt", (
                     f"Copia de los datos de la Herramienta Sianco del {ahora:%d/%m/%Y %H:%M} ({motivo}).\r\n"
                     "Para volver a esta copia: cerrá la Herramienta, descomprimí estos archivos en la carpeta\r\n"
-                    "del programa (C:\\HerramientaTango) reemplazando los que están, y volvé a abrirla.\r\n"))
+                    f"del programa ({config.CARPETA}) reemplazando los que están, y volvé a abrirla.\r\n"))
             tmp.replace(final)
             guardar = self.guardar()
             _podar(self.destino, guardar)

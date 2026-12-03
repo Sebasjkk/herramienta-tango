@@ -19,7 +19,10 @@ from pathlib import Path
 from . import config
 
 CLAVE_INICIO = r"Software\Microsoft\Windows\CurrentVersion\Run"
-NOMBRE_INICIO = "HerramientaTango"
+NOMBRE_INICIO = "HerramientaSianco"
+NOMBRES_VIEJOS_INICIO = ("HerramientaTango",)   # se renombran solos al actualizar
+LANZADORES_VIEJOS = {"Herramienta Tango.exe": "Herramienta Sianco.exe",
+                     "Abrir Herramienta Tango.cmd": "Abrir Herramienta Sianco.cmd"}
 NOMBRE_ACCESO = "Herramienta Sianco"
 NOMBRES_VIEJOS_ACCESO = ("Herramienta Tango",)   # se renombran solos al actualizar
 NOMBRE_TAREA = "Herramienta Tango"      # tarea programada y regla del firewall del modo servidor
@@ -66,10 +69,16 @@ def inicio_automatico_activo() -> bool:
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLAVE_INICIO) as k:
-            valor, _ = winreg.QueryValueEx(k, NOMBRE_INICIO)
-            return str(inst.script).lower() in str(valor).lower()
+            for nombre in (NOMBRE_INICIO, *NOMBRES_VIEJOS_INICIO):
+                try:
+                    valor, _ = winreg.QueryValueEx(k, nombre)
+                except OSError:
+                    continue
+                if str(inst.script).lower() in str(valor).lower():
+                    return True
     except OSError:
-        return False
+        pass
+    return False
 
 
 def activar_inicio_automatico(activo: bool) -> None:
@@ -82,11 +91,55 @@ def activar_inicio_automatico(activo: bool) -> None:
         if activo:
             winreg.SetValueEx(k, NOMBRE_INICIO, 0, winreg.REG_SZ,
                               f'"{inst.pythonw}" "{inst.script}" --no-abrir')
-        else:
+        for nombre in (*NOMBRES_VIEJOS_INICIO, *(() if activo else (NOMBRE_INICIO,))):
             try:
-                winreg.DeleteValue(k, NOMBRE_INICIO)
+                winreg.DeleteValue(k, nombre)
             except FileNotFoundError:
                 pass
+
+
+def renombrar_nombre_viejo() -> list[str]:
+    """Instalaciones de antes de llamarse Herramienta Sianco: renombra el .exe y el .cmd de la carpeta
+    del programa y la entrada del inicio de Windows. Lo que ya tiene el nombre nuevo no se toca.
+    Si cambio el icono, le pide a Windows que lo vuelva a leer. Devuelve lo que cambio."""
+    inst = instalacion()
+    if not es_windows() or not inst:
+        return []
+    hecho = []
+    for viejo, nuevo in LANZADORES_VIEJOS.items():
+        a, b = inst.raiz / viejo, inst.raiz / nuevo
+        if a.exists() and not b.exists():
+            try:
+                a.rename(b)
+                hecho.append(nuevo)
+            except OSError:
+                pass                     # en uso o sin permiso: queda con el nombre viejo
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CLAVE_INICIO, 0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as k:
+            for viejo in NOMBRES_VIEJOS_INICIO:
+                try:
+                    valor, tipo = winreg.QueryValueEx(k, viejo)
+                except OSError:
+                    continue
+                if str(inst.script).lower() in str(valor).lower():
+                    winreg.SetValueEx(k, NOMBRE_INICIO, 0, tipo, valor)
+                    winreg.DeleteValue(k, viejo)
+                    hecho.append("inicio de Windows")
+    except OSError:
+        pass
+    # Icono nuevo: los accesos directos apuntan al mismo archivo, pero Windows guarda una copia
+    try:
+        import hashlib
+        marca = inst.raiz / "icono_visto.txt"
+        firma = hashlib.sha256(inst.icono.read_bytes()).hexdigest()
+        if not marca.exists() or marca.read_text(encoding="utf-8").strip() != firma:
+            subprocess.run(["ie4uinit.exe", "-show"], timeout=30, creationflags=SIN_VENTANA, capture_output=True)
+            marca.write_text(firma, encoding="utf-8")
+            hecho.append("icono")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return hecho
 
 
 # ------------------------------------------------------------ modo servidor

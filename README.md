@@ -1,4 +1,4 @@
-# Herramienta Tango
+# Herramienta Sianco
 
 Capa intermedia entre Tango Gestión y las herramientas internas de la empresa. Habla con la API de Tango, traduce sus datos a nombres claros y los ofrece en la red de la oficina: como páginas para el celular y como una API propia que cualquier otro programa puede usar.
 
@@ -33,9 +33,9 @@ El programa corre con el **Python oficial** embebido (`pythonw.exe`, firmado por
 Instalado en la PC queda así:
 
 ```
-C:\HerramientaTango\
-  Herramienta Tango.exe          abre el programa (la primera vez crea los accesos directos)
-  Abrir Herramienta Tango.cmd    lo mismo, por si el antivirus bloquea el .exe
+C:\HerramientaSianco\            (las instalaciones de antes siguen en C:\HerramientaTango)
+  Herramienta Sianco.exe         abre el programa (la primera vez crea los accesos directos)
+  Abrir Herramienta Sianco.cmd   lo mismo, por si el antivirus bloquea el .exe
   python\                        Python oficial embebido (no cambia)
   app\                           código del programa (es lo que se actualiza)
   config.ini, token.dat, herramienta_tango.log   datos (no se tocan al actualizar)
@@ -44,7 +44,7 @@ C:\HerramientaTango\
 Código en este repositorio:
 
 ```
-HerramientaTango.pyw           punto de entrada
+HerramientaTango.pyw           punto de entrada (nombre viejo a propósito: lo abren las instalaciones existentes)
 herramienta_tango/
   tango/
     cliente.py                 única parte que habla con la API de Tango (solo GET)
@@ -94,13 +94,13 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 
 Cada vez que se sube un cambio a `main`, GitHub Actions corre las pruebas, arma el paquete en una máquina Windows (bajando el Python embebido oficial y verificando su firma), prueba que arranque, que cree los accesos directos y que se actualice solo, y lo publica en **Releases** con un número de versión nuevo.
 
-- Primera instalación: pestaña **Releases**, archivo `HerramientaTango.zip`.
+- Primera instalación: pestaña **Releases**, archivo `HerramientaSianco.zip`.
 - Para generar de nuevo sin cambiar código: **Actions** > "Generar paquete" > **Run workflow**.
 
 ## Instalarlo en la PC de la oficina
 
-1. Bajá `HerramientaTango.zip` de la última versión. Antes de descomprimirlo: clic derecho > Propiedades > tildá **Desbloquear** > Aceptar (así Windows no avisa por cada archivo).
-2. Descomprimilo en `C:\` (queda `C:\HerramientaTango`) y abrí **Herramienta Tango.exe** (o **Abrir Herramienta Tango**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Tango** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
+1. Bajá `HerramientaSianco.zip` de la última versión. Antes de descomprimirlo: clic derecho > Propiedades > tildá **Desbloquear** > Aceptar (así Windows no avisa por cada archivo).
+2. Descomprimilo en `C:\` (queda `C:\HerramientaSianco`) y abrí **Herramienta Sianco.exe** (o **Abrir Herramienta Sianco**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Sianco** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
 3. La primera vez se abre **Configuración**, que pide dos datos y los prueba contra Tango antes de guardarlos:
    - **Dirección del servidor de Tango**: la que se ve en el navegador al abrir el Tango web (se puede pegar entera).
    - **Token de Tango**: en el Tango web, menú de usuario > Desarrollador > Generar > **Aceptar**.
@@ -116,7 +116,7 @@ Lo ideal es instalarlo en el **servidor de Tango**, que está siempre prendido. 
 
 - El programa corre como **tarea programada de Windows** con la cuenta SYSTEM: arranca al prender la PC **aunque nadie inicie sesión**.
 - Un vigilante lo vuelve a abrir si se cae, y después de cada actualización.
-- Se agrega la regla **Herramienta Tango** al firewall, que deja entrar al puerto 8085 solo desde redes privadas (10.x, 172.16-31.x, 192.168.x).
+- Se agrega la regla **Herramienta Tango** al firewall (la tarea y la regla conservan el nombre viejo para no tener que rehacerlas en el servidor), que deja entrar al puerto 8085 solo desde redes privadas (10.x, 172.16-31.x, 192.168.x).
 - Se deja de usar "Abrir al prender la PC" (ya no hace falta).
 
 El token se guarda cifrado a nivel equipo (DPAPI de la máquina): lo puede leer cualquier programa de esa PC, pero copiado a otra no sirve. Para volver al modo normal: **Desactivar** en el mismo lugar.
@@ -142,7 +142,7 @@ Ojo: cualquiera con permiso de escritura en este repositorio puede publicar una 
 
 Lo que se carga en la Herramienta (recuentos, ajustes, costos, mezclas, vínculos de remitos, faltantes, historial,
 registro de precios, opciones y la plantilla de Ajustes) vive en archivos de la carpeta del programa del servidor.
-La Herramienta del servidor arma una vez por día un `.zip` con esos archivos en `C:\HerramientaTango\copias` y guarda
+La Herramienta del servidor arma una vez por día un `.zip` con esos archivos en `copias`, dentro de la carpeta del programa, y guarda
 las últimas 30 (`copias.py`). En Configuración: Ajustes > **Copias de seguridad** muestra la última y tiene **Hacer copia ahora**;
 **Copia en otra carpeta** suma una segunda copia en otro disco, en una carpeta de OneDrive o Google Drive que se sincronice
 con la nube, o en una carpeta de la red. En modo servidor el programa corre como SYSTEM: las unidades de red con letra
@@ -158,7 +158,7 @@ Para volver a una copia: cerrar la Herramienta, descomprimir el `.zip` en la car
 | "Esta PC no encuentra la computadora …" o `getaddrinfo failed` | Windows no resuelve el nombre del servidor de Tango. La Herramienta reintenta sola con la última IP que anduvo (o con `127.0.0.1` si Tango está en la misma PC). Si nunca llegó a conectarse, cargá la IP en lugar del nombre en Ajustes > Servidor y token (por ejemplo `http://192.168.0.10:17000`) y reservale esa IP fija en el router. |
 | El celular no abre la página | El celular tiene que estar en el Wi-Fi de la oficina. Revisá el permiso del firewall. Si Configuración muestra otras direcciones, probá con esas. |
 | Aviso "el puerto 8085 está ocupado" | Otro programa usa ese puerto: cambiá `puerto` en `config.ini`. |
-| El antivirus bloquea algo | Agregá `C:\HerramientaTango` como excepción en el antivirus. |
+| El antivirus bloquea algo | Agregá la carpeta del programa (`C:\HerramientaSianco`, o `C:\HerramientaTango` en las instalaciones viejas) como excepción en el antivirus. |
 | Algo no funciona y no se ve por qué | Mirá `herramienta_tango.log` en la carpeta del programa. |
 
 ## Modificar listas de precios

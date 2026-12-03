@@ -1,5 +1,5 @@
 """
-Arranque de Herramienta Tango.
+Arranque de Herramienta Sianco.
 
 Corre con pythonw.exe (sin consola): al iniciarse abre la Herramienta en el navegador.
 Si ya hay una copia corriendo, solo la abre. La primera vez crea los
@@ -112,6 +112,12 @@ def _renombrar_accesos() -> None:
             log.info(f"Accesos directos renombrados en: {', '.join(lugares)}")
     except Exception as e:
         log.warning(f"No se pudieron renombrar los accesos directos: {e}")
+    try:
+        hecho = sistema.renombrar_nombre_viejo()
+        if hecho:
+            log.info(f"Nombre e icono nuevos: {', '.join(hecho)}")
+    except Exception as e:
+        log.warning(f"No se pudo pasar al nombre nuevo: {e}")
 
 
 def _main_demo(args) -> int:
@@ -147,7 +153,7 @@ def _main_demo(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     _configurar_salida()
-    parser = argparse.ArgumentParser(prog="HerramientaTango", description=f"{NOMBRE} v{VERSION}")
+    parser = argparse.ArgumentParser(prog="HerramientaSianco", description=f"{NOMBRE} v{VERSION}")
     parser.add_argument("--no-abrir", action="store_true", help="no abrir la Herramienta en el navegador al iniciar")
     parser.add_argument("--servicio", action="store_true", help="modo servidor (lo usa la tarea programada)")
     parser.add_argument("--hijo-servicio", action="store_true", help=argparse.SUPPRESS)

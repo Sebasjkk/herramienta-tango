@@ -1,5 +1,6 @@
 """
-Punto de entrada de Herramienta Tango.
+Punto de entrada de Herramienta Sianco (el archivo conserva el nombre viejo:
+lo abren los lanzadores y accesos directos ya instalados).
 
 Se ejecuta con pythonw.exe (el Python oficial, sin ventana de consola):
     python\\pythonw.exe app\\HerramientaTango.pyw

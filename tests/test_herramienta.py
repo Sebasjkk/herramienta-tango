@@ -449,6 +449,28 @@ class TestModoServidor(unittest.TestCase):
         self.assertIn("Test-Path -LiteralPath $ruta", script)       # solo donde ya habia un acceso
         self.assertIn("Remove-Item -LiteralPath $ruta", script)     # y lo que se borra es el viejo
 
+    @unittest.skipUnless(os.name == "nt", "solo Windows")
+    def test_renombra_lanzadores_y_avisa_icono_nuevo(self):
+        import tempfile
+        from herramienta_tango import sistema
+        with tempfile.TemporaryDirectory() as d:
+            raiz = Path(d)
+            (raiz / "app" / "recursos").mkdir(parents=True)
+            (raiz / "app" / "recursos" / "icono.ico").write_bytes(b"icono")
+            (raiz / "Herramienta Tango.exe").write_bytes(b"exe")
+            (raiz / "Abrir Herramienta Tango.cmd").write_text("cmd")
+            (raiz / "Herramienta Sianco.exe").write_bytes(b"ya estaba")   # el nuevo ya existe: no se pisa
+            inst = sistema.Instalacion(raiz, raiz / "python" / "pythonw.exe", raiz / "app" / "HerramientaTango.pyw",
+                                       raiz / "app" / "recursos" / "icono.ico")
+            with mock.patch.object(sistema, "instalacion", return_value=inst), \
+                 mock.patch.object(sistema.subprocess, "run") as run:
+                hecho = sistema.renombrar_nombre_viejo()
+                self.assertEqual(hecho, ["Abrir Herramienta Sianco.cmd", "icono"])
+                self.assertEqual(run.call_args[0][0], ["ie4uinit.exe", "-show"])
+                self.assertEqual((raiz / "Herramienta Sianco.exe").read_bytes(), b"ya estaba")
+                self.assertTrue((raiz / "Abrir Herramienta Sianco.cmd").exists())
+                self.assertEqual(sistema.renombrar_nombre_viejo(), [])        # la segunda vez no hay nada que hacer
+
     def test_vigilante_reabre_y_se_detiene(self):
         from herramienta_tango import app
         codigos = iter([app.SALIDA_REINICIAR, 1, app.SALIDA_DETENER])

@@ -1,4 +1,4 @@
-/* Herramienta Tango v4: estilos comunes a todas las paginas para los usuarios
+/* Herramienta Sianco v4: estilos comunes a todas las paginas para los usuarios
    (marco con la navegacion, colores, tipografia y piezas que se repiten).
 
    Estilo "consola": fondo casi negro con un brillo violeta y celeste arriba, paneles oscuros con
@@ -141,10 +141,11 @@ a { color: var(--patina); text-underline-offset: 2px; }
 /* ------------------------------------------------------------------ marco */
 .app-nav { background: var(--nav-fondo); }
 .marca { display: inline-flex; align-items: center; color: var(--grafito); text-decoration: none; white-space: nowrap; }
-/* Logo: cuadrado con degradé y la "s" (en la columna) · «sianco» al lado en el celular */
+/* Logo: la espiral de Sianco en un círculo blanco (en la columna) · «sianco» al lado en el celular */
 .logo-sianco { display: inline-flex; align-items: center; gap: 9px; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
-.logo-cubo { width: 40px; height: 40px; border-radius: 12px; background: var(--degrade); display: grid; place-items: center; flex: none;
-  color: #fff; font-size: 1.25rem; font-weight: 700; letter-spacing: 0; box-shadow: var(--brillo-acento); }
+.logo-cubo { width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; flex: none;
+  box-shadow: 0 0 0 1px var(--linea), 0 4px 14px rgba(0, 153, 255, .18); }
+.logo-cubo img { width: 62%; height: 62%; display: block; }
 .nav-lista { list-style: none; margin: 0; padding: 0; }
 .nav-item a { display: flex; align-items: center; gap: 11px; color: var(--plomo); text-decoration: none; font-weight: 500;
   transition: background var(--rapido), color var(--rapido), box-shadow var(--medio); }
@@ -204,7 +205,7 @@ a { color: var(--patina); text-underline-offset: 2px; }
   .nav-item .largo { display: none; }
   .nav-item.solo-pc { display: none; }
   .barra-movil { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 2px; }
-  .barra-movil .logo-cubo { width: 32px; height: 32px; border-radius: 10px; font-size: 1.05rem; }
+  .barra-movil .logo-cubo { width: 32px; height: 32px; }
   .app-principal { padding-bottom: 76px; }
 }
 /* PC: columna flotante de iconos a la izquierda, con el nombre chiquito abajo */

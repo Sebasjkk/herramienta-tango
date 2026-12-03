@@ -2,11 +2,11 @@
 # cada vez que se sube un cambio a la rama main.
 #
 # El programa corre con el Python oficial embebido (pythonw.exe, firmado por la
-# Python Software Foundation). El "Herramienta Tango.exe" es solo un lanzador chico
+# Python Software Foundation). El "Herramienta Sianco.exe" es solo un lanzador chico
 # (recursos/lanzador.cs) que abre ese Python; el .cmd queda por si un antivirus lo bloquea.
 #
 # El release trae:
-#   HerramientaTango.zip                  todo, para la primera instalacion
+#   HerramientaSianco.zip                 todo, para la primera instalacion
 #   HerramientaTango-app.zip              solo el codigo: lo que baja el actualizador
 #   HerramientaTango-app.zip.sha256       para que el actualizador verifique la descarga
 name: Generar paquete
@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           $archivo = Join-Path $env:RUNNER_TEMP 'version.txt'
-          & dist\HerramientaTango\python\python.exe dist\HerramientaTango\app\HerramientaTango.pyw --escribir-version $archivo
+          & dist\HerramientaSianco\python\python.exe dist\HerramientaSianco\app\HerramientaTango.pyw --escribir-version $archivo
           if ($LASTEXITCODE -ne 0) { throw "No arranca (codigo $LASTEXITCODE)" }
           $salida = Get-Content $archivo -Raw
           if ($salida -ne $env:VERSION) { throw "Version incorrecta: $salida" }
@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $archivo = Join-Path $env:RUNNER_TEMP 'version-exe.txt'
-          $p = Start-Process -FilePath 'dist\HerramientaTango\Herramienta Tango.exe' -ArgumentList '--escribir-version', $archivo -Wait -PassThru
+          $p = Start-Process -FilePath 'dist\HerramientaSianco\Herramienta Sianco.exe' -ArgumentList '--escribir-version', $archivo -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "El .exe no arranca (codigo $($p.ExitCode))" }
           $salida = Get-Content $archivo -Raw
           if ($salida -ne $env:VERSION) { throw "Version incorrecta desde el .exe: $salida" }
@@ -90,10 +90,10 @@ jobs:
           body: |
             Generado desde el commit ${{ github.sha }}.
 
-            Primera instalacion: descargar HerramientaTango.zip, descomprimirlo y abrir "Herramienta Tango.exe" (o "Abrir Herramienta Tango.cmd").
+            Primera instalacion: descargar HerramientaSianco.zip, descomprimirlo y abrir "Herramienta Sianco.exe" (o "Abrir Herramienta Sianco.cmd").
             Las instalaciones existentes se actualizan solas con HerramientaTango-app.zip.
           files: |
-            dist/HerramientaTango.zip
+            dist/HerramientaSianco.zip
             dist/HerramientaTango-app.zip
             dist/HerramientaTango-app.zip.sha256
           make_latest: true

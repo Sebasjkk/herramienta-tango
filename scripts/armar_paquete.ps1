@@ -1,14 +1,15 @@
-# Arma el paquete de Herramienta Tango para Windows (Python oficial embebido + lanzador .exe chico):
+# Arma el paquete de Herramienta Sianco para Windows (Python oficial embebido + lanzador .exe chico):
 #
-#   dist\HerramientaTango\
-#     Herramienta Tango.exe         abre el programa (la primera vez crea los accesos directos)
-#     Abrir Herramienta Tango.cmd   lo mismo, por si el antivirus bloquea el .exe
+#   dist\HerramientaSianco\
+#     Herramienta Sianco.exe        abre el programa (la primera vez crea los accesos directos)
+#     Abrir Herramienta Sianco.cmd  lo mismo, por si el antivirus bloquea el .exe
 #     README.md
 #     python\                        Python oficial embebido (pythonw.exe firmado por la PSF)
 #     app\                           codigo del programa
 #
-#   dist\HerramientaTango.zip              todo, para la primera instalacion
-#   dist\HerramientaTango-app.zip          solo app\, lo que baja el actualizador
+#   dist\HerramientaSianco.zip             todo, para la primera instalacion
+#   dist\HerramientaTango-app.zip          solo app\, lo que baja el actualizador (nombre viejo a proposito:
+#                                          las instalaciones existentes buscan ese archivo)
 #   dist\HerramientaTango-app.zip.sha256   para que el actualizador verifique la descarga
 #
 # Uso: ./scripts/armar_paquete.ps1 -PythonVersion 3.12.10
@@ -17,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 $dist = Join-Path (Get-Location) 'dist'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
-$raiz = Join-Path $dist 'HerramientaTango'
+$raiz = Join-Path $dist 'HerramientaSianco'
 New-Item -ItemType Directory -Force (Join-Path $raiz 'python'), (Join-Path $raiz 'app') | Out-Null
 
 # --- Python oficial embebido ---------------------------------------------------
@@ -46,11 +47,11 @@ Get-ChildItem $app -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurs
 
 # --- Lanzador y README -------------------------------------------------------------
 $lanzador = "@echo off`r`nstart `"`" `"%~dp0python\pythonw.exe`" `"%~dp0app\HerramientaTango.pyw`"`r`n"
-[IO.File]::WriteAllText((Join-Path $raiz 'Abrir Herramienta Tango.cmd'), $lanzador, [Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $raiz 'Abrir Herramienta Sianco.cmd'), $lanzador, [Text.Encoding]::ASCII)
 
 # Lanzador .exe con icono (recursos/lanzador.cs): abre lo mismo que el .cmd, sin Python adentro
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$exe = Join-Path $raiz 'Herramienta Tango.exe'
+$exe = Join-Path $raiz 'Herramienta Sianco.exe'
 & $csc /nologo /target:winexe /optimize+ /win32icon:recursos\icono.ico /r:System.Windows.Forms.dll "/out:$exe" recursos\lanzador.cs
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar el lanzador .exe' }
 Copy-Item README.md $raiz
@@ -61,7 +62,7 @@ python scripts/comprimir.py $app $zipApp
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo armar el zip de codigo' }
 $hash = (Get-FileHash $zipApp -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$zipApp.sha256", "$hash  HerramientaTango-app.zip", [Text.Encoding]::ASCII)
-python scripts/comprimir.py $raiz (Join-Path $dist 'HerramientaTango.zip') --incluir-carpeta
+python scripts/comprimir.py $raiz (Join-Path $dist 'HerramientaSianco.zip') --incluir-carpeta
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo armar el zip completo' }
 
 Get-ChildItem $dist -File | Format-Table Name, Length | Out-String | Write-Output

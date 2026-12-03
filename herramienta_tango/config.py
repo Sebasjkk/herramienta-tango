@@ -52,7 +52,7 @@ DEFECTO = {
 }
 
 COMENTARIO = """\
-; Configuracion de Herramienta Tango. Lo normal es configurarla desde el panel
+; Configuracion de Herramienta Sianco. Lo normal es configurarla desde el panel
 ; (se abre en el navegador al iniciar el programa); este archivo es para ajustes finos.
 ; servidor: direccion del Tango (la misma que se usa en el navegador).
 ; company: ID interno de la empresa en Tango.

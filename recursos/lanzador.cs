@@ -1,6 +1,6 @@
-// Lanzador de Herramienta Tango: un .exe chico que abre el programa con el Python oficial que
+// Lanzador de Herramienta Sianco: un .exe chico que abre el programa con el Python oficial que
 // viene en la misma carpeta (python\pythonw.exe app\HerramientaTango.pyw). Hace lo mismo que
-// "Abrir Herramienta Tango.cmd", pero con icono y como cualquier aplicacion de Windows.
+// "Abrir Herramienta Sianco.cmd", pero con icono y como cualquier aplicacion de Windows.
 // No trae Python adentro (a diferencia de los .exe de PyInstaller, que el antivirus marcaba).
 // Se compila en GitHub Actions con el csc de .NET Framework (ver scripts/armar_paquete.ps1).
 using System;
@@ -9,10 +9,10 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("Herramienta Tango")]
-[assembly: System.Reflection.AssemblyProduct("Herramienta Tango")]
+[assembly: System.Reflection.AssemblyTitle("Herramienta Sianco")]
+[assembly: System.Reflection.AssemblyProduct("Herramienta Sianco")]
 [assembly: System.Reflection.AssemblyCompany("Sianco")]
-[assembly: System.Reflection.AssemblyDescription("Abre Herramienta Tango")]
+[assembly: System.Reflection.AssemblyDescription("Abre Herramienta Sianco")]
 
 static class Lanzador
 {
@@ -25,8 +25,8 @@ static class Lanzador
         if (!File.Exists(pythonw) || !File.Exists(programa))
         {
             MessageBox.Show("No se encontró el programa al lado de este archivo.\n\n" +
-                            "Descomprimí todo el zip HerramientaTango en una carpeta y abrí este archivo desde ahí " +
-                            "(no desde adentro del zip).", "Herramienta Tango", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            "Descomprimí todo el zip HerramientaSianco en una carpeta y abrí este archivo desde ahí " +
+                            "(no desde adentro del zip).", "Herramienta Sianco", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
         var inicio = new ProcessStartInfo(pythonw)
@@ -44,7 +44,7 @@ static class Lanzador
         }
         catch (Exception e)
         {
-            MessageBox.Show("No se pudo abrir Herramienta Tango: " + e.Message, "Herramienta Tango",
+            MessageBox.Show("No se pudo abrir Herramienta Sianco: " + e.Message, "Herramienta Sianco",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

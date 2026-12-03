@@ -2,6 +2,13 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "3.28",
+      "fecha": "2026-12-03",
+      "cambios": [
+        "Ahora se llama Herramienta Sianco en todos lados y usa el logo de Sianco (en la pestaña del navegador, el menú y los accesos directos)."
+      ]
+    },
+    {
       "version": "3.26",
       "fecha": "2026-12-03",
       "cambios": [

@@ -1,4 +1,4 @@
-// Herramienta Tango: lo comun a todas las paginas para los usuarios.
+// Herramienta Sianco: lo comun a todas las paginas para los usuarios.
 // Arma la navegacion (barra lateral en la PC, pestañas abajo en el celular),
 // muestra si hay conexion con Tango, recarga la pagina cuando el programa se
 // actualiza y trae utilidades para pedir datos y dar formato.
@@ -322,7 +322,7 @@ window.HT = (() => {
     marca.setAttribute("aria-label", "Herramienta Sianco (inicio)");
     marca.title = "Herramienta Sianco";
     // Logo: cuadrado con degradé y la «s»; en el celular va «sianco» al lado
-    marca.innerHTML = '<span class="logo-sianco"><span class="logo-cubo" aria-hidden="true">s</span><span class="logo-texto">sianco</span></span>';
+    marca.innerHTML = '<span class="logo-sianco"><span class="logo-cubo" aria-hidden="true"><img src="/logo-espiral.png" alt=""></span><span class="logo-texto">sianco</span></span>';
     // Buscar en todo (Ctrl K): arriba de la columna
     const atajo = el("button", "boton-riel");
     atajo.type = "button"; atajo.title = "Buscar pantalla, artículo o cliente (Ctrl K)"; atajo.setAttribute("aria-label", "Buscar (Ctrl K)");

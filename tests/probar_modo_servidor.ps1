@@ -13,7 +13,7 @@ $encabezados = @{ 'X-Herramienta-Tango' = '1' }
 
 $dir = Join-Path $env:RUNNER_TEMP 'prueba_servidor'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-Copy-Item -Recurse dist\HerramientaTango $dir
+Copy-Item -Recurse dist\HerramientaSianco $dir
 @"
 [tango]
 servidor = http://127.0.0.1:9
