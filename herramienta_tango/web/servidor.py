@@ -337,6 +337,39 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
+    def _base(funcion, *args):
+        from .. import base_tango
+        try:
+            return funcion(*args), time.time()
+        except (ValueError, base_tango.BaseNoDisponible) as e:
+            raise PedidoInvalido(str(e)) from None
+
+    def traza_partida(qs: dict, forzar: bool):
+        from .. import base_tango
+        q = (qs.get("q") or [""])[0].strip()
+        if not q:
+            raise PedidoInvalido("Escribí el número de partida o de despacho.")
+        if forzar:
+            base_tango._cache.pop(("traza", q.upper()), None)
+        return _base(base_tango.traza_partida, q)
+
+    def ordenes_compra(qs: dict, forzar: bool):
+        from .. import base_tango
+        return _base(base_tango.ordenes_compra, forzar)
+
+    def descuentos(qs: dict, forzar: bool):
+        from .. import base_tango
+        return _base(base_tango.descuentos_facturas, (qs.get("dias") or ["90"])[0], (qs.get("umbral") or ["10"])[0])
+
+    def precios_fuera(qs: dict, forzar: bool):
+        from .. import fuera_app
+        if forzar:
+            s().editor._invalidar()
+        try:
+            return fuera_app.precios_fuera(s(), int((qs.get("dias") or ["30"])[0] or 30)), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
+
     def _remitos_vista(forzar: bool):
         from .. import remitos as rem
         return rem.vista(s(), forzar)
@@ -378,6 +411,10 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
+        "/api/partidas/traza": traza_partida,
+        "/api/compras/ordenes": ordenes_compra,
+        "/api/tango/descuentos": descuentos,
+        "/api/tango/precios-fuera": precios_fuera,
     }
 
 

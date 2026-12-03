@@ -55,6 +55,8 @@
   .lote-saldo { text-align: right; font-weight: 600; white-space: nowrap; }
   .lote-meta { grid-column: 1 / -1; font-size: .8rem; color: var(--plomo); display: flex; flex-wrap: wrap; gap: 2px 14px; }
   .lote-meta .vencida { color: var(--ambar); font-weight: 600; }
+  .lote-meta .lote-traza { color: var(--patina); font-weight: 600; text-decoration: none; }
+  .lote-meta .lote-traza:hover { text-decoration: underline; }
   .nivel { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--linea-suave); margin-top: 6px; overflow: hidden; }
   .nivel span { display: block; height: 100%; background: var(--patina); border-radius: 3px; }
   .lote.vacio { color: var(--plomo); }
@@ -455,6 +457,7 @@
         const meta = el("div", "lote-meta");
         if (todos) meta.append(el("span", "lote-dep", f.dep));
         if (f.desp) meta.append(el("span", "", "Despacho " + f.desp));
+        if (f.part) { const t = el("a", "lote-traza", "A quién salió"); t.href = "/partidas?q=" + encodeURIComponent(f.part); meta.append(t); }
         if (f.venc) {
           const v = new Date(f.venc + "T00:00:00");
           const vencida = v < new Date();

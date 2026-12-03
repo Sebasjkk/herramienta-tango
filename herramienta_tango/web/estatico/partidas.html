@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Trazabilidad | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .explica { margin: 8px 2px 0; font-size: .86rem; color: var(--plomo); max-width: 75ch; }
+  .buscar-partida { display: flex; gap: 8px; align-items: center; }
+  .buscar-partida .buscador { flex: 1; }
+  .resumen-traza { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 16px 0; }
+  .cifra { padding: 14px 16px; }
+  .cifra span { display: block; font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--plomo); }
+  .cifra b { display: block; font-family: var(--mono); font-size: 1.35rem; margin-top: 4px; letter-spacing: -0.02em; }
+  .cifra small { display: block; color: var(--plomo); font-size: .8rem; margin-top: 2px; overflow-wrap: anywhere; }
+  .bloque { margin: 18px 0 0; }
+  .bloque-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 2px 8px; }
+  .bloque-cab h2 { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--plomo); margin: 0; }
+  .tabla-envoltura { overflow-x: auto; }
+  .tabla a { color: inherit; }
+  .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .mov-entra { color: var(--verde); }
+  .mov-sale { color: var(--oxido); }
+  .comps { color: var(--plomo); font-size: .82rem; }
+  .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Trazabilidad</h1>
+          <div class="datos"><span id="estado"></span><button type="button" class="boton-texto" id="actualizar" hidden>Actualizar</button></div>
+        </div>
+        <p class="explica">Escribí una partida o un número de despacho: se ve a qué clientes salió, en qué remitos, y cuánto queda.</p>
+      </header>
+      <div class="barra">
+        <form class="buscar-partida" id="form">
+          <div class="buscador">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Partida o despacho, por ejemplo 761" aria-label="Partida o despacho">
+          </div>
+          <button class="boton primario" type="submit">Buscar</button>
+        </form>
+      </div>
+      <div id="contenido"></div>
+      <p class="pie">Esta pantalla solo consulta la base de Tango; no se modifica nada. Las salidas a clientes se suman por cliente y las devoluciones restan.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("partidas");
+  const { $, el, num, fecha, pedir, cajaError, fmt } = HT;
+  const cont = $("contenido");
+  let datos = null;
+
+  function tabla(columnas, filas) {
+    const t = el("table", "tabla tarjeta");
+    const th = el("thead"); const tr = el("tr");
+    for (const [c, cl] of columnas) tr.append(el("th", cl || "", c));
+    th.append(tr);
+    const tb = el("tbody");
+    for (const f of filas) tb.append(f);
+    t.append(th, tb);
+    const env = el("div", "tabla-envoltura"); env.append(t);
+    return env;
+  }
+  function bloque(titulo, ...hijos) {
+    const s = el("section", "bloque");
+    const cab = el("div", "bloque-cab"); cab.append(el("h2", "", titulo));
+    s.append(cab, ...hijos);
+    return { s, cab };
+  }
+  function linkComprobante(m) {
+    const d = el("div");
+    d.append(el("b", "", m.tipo || m.t_comp));
+    const n = el("span", "sub");
+    if (m.t_comp === "REM") { const a = el("a", "", m.numero); a.href = "/remitos?q=" + encodeURIComponent(m.numero); n.append(a); }
+    else n.textContent = m.numero;
+    d.append(n);
+    return d;
+  }
+
+  async function buscar(texto, forzar) {
+    texto = texto.trim();
+    $("q").value = texto;
+    history.replaceState(null, "", texto ? "/partidas?q=" + encodeURIComponent(texto) : "/partidas");
+    if (!texto) { cont.replaceChildren(el("p", "aviso", "Escribí una partida o un despacho para ver su recorrido.")); $("actualizar").hidden = true; return; }
+    $("estado").textContent = "Consultando…";
+    cont.replaceChildren(HT.esqueleto(5));
+    try {
+      datos = (await pedir("/api/partidas/traza?q=" + encodeURIComponent(texto), forzar)).datos;
+      $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+      $("actualizar").hidden = false;
+      HT.anotarReciente({ tipo: "partida", clave: texto, titulo: "Partida " + texto, sub: "Trazabilidad", href: "/partidas?q=" + encodeURIComponent(texto) });
+      dibujar();
+    } catch (e) {
+      $("estado").textContent = "";
+      cont.replaceChildren(cajaError(e, () => buscar(texto, true)));
+    }
+  }
+
+  function dibujar() {
+    const d = datos;
+    if (!d.partidas.length && !d.saldos.length && !d.movimientos.length) {
+      cont.replaceChildren(el("p", "aviso", `No encontré la partida ni el despacho “${d.buscado}” en Tango.`));
+      return;
+    }
+    const frag = [];
+    // Resumen
+    const res = el("div", "resumen-traza");
+    const cifra = (t, v, sub) => { const c = el("div", "tarjeta cifra"); c.append(el("span", "", t), el("b", "", v)); if (sub) c.append(el("small", "", sub)); return c; };
+    const salidas = d.clientes.reduce((s, c) => s + c.cantidad, 0);
+    const desp = [...new Set(d.partidas.map(p => p.despacho).filter(Boolean))];
+    const parts = [...new Set(d.partidas.map(p => p.partida).filter(Boolean))];
+    res.append(cifra(parts.length > 1 ? "Partidas" : "Partida", parts.length ? parts.join(", ") : d.buscado, desp.length ? "Despacho " + desp.join(", ") : ""));
+    res.append(cifra("Queda en stock", num(d.saldo_total), d.saldos.length ? [...new Set(d.saldos.filter(s => Math.abs(s.cantidad) > 1e-6).map(s => s.deposito))].join(", ") : ""));
+    res.append(cifra("Salió a clientes", num(salidas), `${fmt.format(d.clientes.length)} ${d.clientes.length === 1 ? "cliente" : "clientes"}`));
+    const carpetas = [...new Set(d.partidas.map(p => p.carpeta).filter(Boolean))];
+    if (carpetas.length) {
+      const c = cifra("Carpeta de importación", "");
+      const b = c.querySelector("b"); b.replaceChildren();
+      carpetas.forEach((n, i) => { const a = el("a", "", String(n)); a.href = "/importaciones?ver=" + encodeURIComponent(n); a.style.color = "var(--patina)"; if (i) b.append(", "); b.append(a); });
+      res.append(c);
+    }
+    frag.push(res);
+
+    if (d.aviso) frag.push(el("p", "nota", "Aviso de Tango: " + d.aviso));
+    if (!d.movimientos_leidos) frag.push(el("p", "nota", "No encontré en esta base la tabla que une las partidas con los comprobantes: se ve el saldo, pero no a quién salió."));
+
+    // Clientes
+    if (d.clientes.length) {
+      const filas = d.clientes.map(c => {
+        const tr = el("tr");
+        const cli = el("td"); cli.append(HT.linkCliente(c.codigo, c.cliente));
+        const comps = el("td", "comps", c.comprobantes.slice(0, 6).join(" · ") + (c.comprobantes.length > 6 ? ` y ${c.comprobantes.length - 6} más` : ""));
+        tr.append(cli, el("td", "der", num(c.cantidad)), comps, el("td", "", fecha(c.ultima)));
+        return tr;
+      });
+      const b = bloque("A qué clientes salió", tabla([["Cliente"], ["Cantidad", "der"], ["Comprobantes"], ["Última"]], filas));
+      const exp = HT.botonExportar(() => HT.exportar("Partida " + d.buscado + " - clientes",
+        [["Cliente"], ["Código"], ["Cantidad", "numero"], ["Comprobantes"], ["Última"]],
+        d.clientes.map(c => [c.cliente, c.codigo, c.cantidad, c.comprobantes.join(", "), fecha(c.ultima)])), "Exportar");
+      exp.className = "boton-texto"; b.cab.append(exp);
+      frag.push(b.s);
+    }
+
+    // Saldos
+    if (d.saldos.length) {
+      const filas = d.saldos.map(s => {
+        const tr = el("tr", s.cantidad < -1e-6 ? "neg" : "");
+        const art = el("td"); const a = el("a", "", s.codigo); a.href = "/buscar?art=" + encodeURIComponent(s.codigo);
+        art.append(a, el("span", "sub", s.descripcion));
+        tr.append(art, el("td", "", s.partida), el("td", "", s.deposito), el("td", "der", num(s.cantidad)));
+        return tr;
+      });
+      frag.push(bloque("Saldo actual", tabla([["Artículo"], ["Partida"], ["Depósito"], ["Saldo", "der"]], filas)).s);
+    }
+
+    // Movimientos
+    if (d.movimientos.length) {
+      const filas = d.movimientos.map(m => {
+        const tr = el("tr");
+        const c1 = el("td"); c1.append(linkComprobante(m));
+        const ter = el("td"); if (m.es_cliente) ter.append(HT.linkCliente(m.codigo_tercero, m.tercero)); else ter.textContent = m.tercero;
+        tr.append(c1, el("td", "", fecha(m.fecha)), ter, el("td", "", m.codigo), el("td", "", m.partida),
+                  el("td", "der " + (m.cantidad < 0 ? "mov-sale" : "mov-entra"), (m.cantidad > 0 ? "+" : "") + num(m.cantidad)));
+        return tr;
+      });
+      const b = bloque("Movimientos", tabla([["Comprobante"], ["Fecha"], ["Cliente o proveedor"], ["Artículo"], ["Partida"], ["Cantidad", "der"]], filas));
+      const exp = HT.botonExportar(() => HT.exportar("Partida " + d.buscado + " - movimientos",
+        [["Fecha"], ["Comprobante"], ["Número"], ["Cliente o proveedor"], ["Artículo"], ["Partida"], ["Cantidad", "numero"]],
+        d.movimientos.map(m => [fecha(m.fecha), m.tipo, m.numero, m.tercero, m.codigo, m.partida, m.cantidad])), "Exportar");
+      exp.className = "boton-texto"; b.cab.append(exp);
+      if (d.movimientos.length >= 1000) b.s.append(el("p", "nota", "Se ven los últimos 1.000 movimientos."));
+      frag.push(b.s);
+    }
+    const imp = HT.botonImprimir(); imp.style.marginTop = "18px"; frag.push(imp);
+    cont.replaceChildren(...frag);
+  }
+
+  $("form").addEventListener("submit", e => { e.preventDefault(); buscar($("q").value, false); });
+  $("actualizar").addEventListener("click", () => buscar($("q").value, true));
+  buscar(new URLSearchParams(location.search).get("q") || "", false);
+})();
+</script>
+</body>
+</html>

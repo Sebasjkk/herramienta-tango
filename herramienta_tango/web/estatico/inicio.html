@@ -12,11 +12,12 @@
 <script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   /* Inicio: titulo y buscador arriba; "Para atender" a la izquierda; estado y recientes a la derecha */
-  .cab-inicio { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; padding: 22px 0 18px; }
+  /* Arriba solo el buscador, alineado con la columna de "Para atender" (el titulo queda para lectores de pantalla) */
+  .cab-inicio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 22px 0 20px; }
   @media (min-width: 960px) { .cab-inicio { padding-top: 30px; } }
-  .cab-inicio h1 { font-size: 2rem; }
-  .fecha-hoy { font: .76rem var(--mono); color: var(--plomo); margin: 4px 0 0; text-transform: lowercase; }
-  .buscador-rapido { flex: 1 1 340px; max-width: 540px; }
+  @media (max-width: 1099px) { .cab-inicio { grid-template-columns: 1fr; } }
+  .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .buscador-rapido input { font-size: 1.05rem; padding-top: 15px; padding-bottom: 15px; }
   .buscador-rapido input { padding-right: 84px; }
   .buscador-rapido kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--tenue);
                          border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; pointer-events: none; }
@@ -74,7 +75,6 @@
     .item { grid-template-columns: 4px 56px minmax(0, 1fr); padding: 12px 6px; gap: 2px 12px; }
     .item-num { font-size: 1.6rem; }
     .item-chip { display: none; }
-    .cab-inicio h1 { font-size: 1.6rem; }
   }
 </style>
 </head>
@@ -84,10 +84,7 @@
   <div class="app-principal">
     <div class="pagina">
       <header class="cab-inicio">
-        <div>
-          <h1 id="saludo">Inicio</h1>
-          <p class="fecha-hoy" id="hoy"></p>
-        </div>
+        <h1 class="solo-lector">Inicio</h1>
         <form class="buscador buscador-rapido" id="form-buscar" action="/buscar" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
           <label for="q" style="position:absolute;left:-9999px">Buscar artículo</label>
@@ -142,11 +139,6 @@
   const plural = (n, uno, varios) => n === 1 ? uno : varios;
   const enDias = n => n <= 0 ? "hoy" : n === 1 ? "mañana" : `en ${n} días`;
 
-  // Saludo segun la hora y la fecha, como en una consola: "jueves 3 de diciembre · 09:51"
-  const ahora = new Date();
-  $("saludo").textContent = ahora.getHours() < 13 ? "Buen día" : ahora.getHours() < 20 ? "Buenas tardes" : "Buenas noches";
-  if (HT.nombre()) $("saludo").textContent += ", " + HT.nombre().split(" ")[0];
-  $("hoy").textContent = ahora.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }) + " · " + HT.hora(ahora);
   $("escanear").addEventListener("click", () => HT.escanearYBuscar());
 
   // ---------------------------------------------------------------- para atender
@@ -302,7 +294,7 @@
   }
 
   // ---------------------------------------------------------------- abiertos hace poco (de este equipo)
-  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización" };
+  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización", partida: "Partida" };
   function abiertos() {
     const r = HT.recientes(6);
     $("sin-recientes").hidden = !!r.length;

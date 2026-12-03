@@ -1,0 +1,126 @@
+"""Datos inventados de la base de Tango para el modo demo (movimientos, partidas, ordenes de compra, descuentos).
+
+Salen de los mismos articulos, partidas y clientes que demo.ClienteDemo, siempre iguales.
+"""
+from __future__ import annotations
+
+import random
+from datetime import date, timedelta
+from functools import lru_cache
+
+from . import base_tango
+
+
+@lru_cache(maxsize=1)
+def _cliente():
+    from .demo import ClienteDemo
+    return ClienteDemo()
+
+
+def _semilla(*partes) -> random.Random:
+    return random.Random("|".join(str(p) for p in partes))
+
+
+def _nro(letra: str, n: int) -> str:
+    return f"{letra}00008{n:08d}"
+
+
+def movimientos(codigo: str) -> list[dict]:
+    c = _cliente()
+    if not any(a["COD_STA11"] == codigo for a in c.articulos):
+        return []
+    r = _semilla("mov", codigo)
+    hoy = date.today()
+    partidas = [p["PARTIDA"] for p in c.partidas if p["COD_ARTICULO"] == codigo] or [""]
+    salida = []
+    for i in range(r.randint(18, 45)):
+        t = r.choice(["REM", "REM", "FAC", "AJU", "RCO", "TRA"])
+        entra = t in ("RCO",) or (t in ("AJU", "TRA") and r.random() < .5)
+        cant = float(r.choice([1, 2, 5, 10, 20, 25, 50]))
+        tercero = (r.choice(c.clientes)["RAZON_SOCI"] if t in ("REM", "FAC") else
+                   "PROVEEDOR DEMO S.A." if t == "RCO" else "")
+        salida.append({"fecha": (hoy - timedelta(days=i * 4 + r.randint(0, 3))).isoformat(), "t_comp": t,
+                       "tipo": base_tango._TIPOS.get(t, t), "numero": base_tango._numero_comprobante(_nro("R" if t == "REM" else "A", 900 + i)),
+                       "entrada": entra, "cantidad": cant if entra else -cant, "deposito": "CENTRAL",
+                       "tercero": tercero, "partida": r.choice(partidas)})
+    salida.sort(key=lambda m: m["fecha"], reverse=True)
+    return salida
+
+
+def traza_partida(texto: str) -> dict:
+    c = _cliente()
+    t = texto.strip().upper()
+    partidas = [p for p in c.partidas if p["PARTIDA"].upper() == t or p["NUMERO_DE_DESPACHO"].upper() == t]
+    if not partidas:
+        return base_tango.armar_traza({"tabla": "STA09", "partidas": [], "saldos": [], "movimientos": []}, texto)
+    datos = {"tabla": "STA09", "partidas": [], "saldos": [], "movimientos": []}
+    hoy = date.today()
+    for p in partidas:
+        r = _semilla("traza", p["PARTIDA"])
+        datos["partidas"].append({"N_PARTIDA": p["PARTIDA"], "N_DESPACHO": p["NUMERO_DE_DESPACHO"], "ID_CARPETA": r.randint(20, 60),
+                                  "FECHA": (hoy - timedelta(days=200)).isoformat()})
+        datos["saldos"].append({"COD_ARTICU": p["COD_ARTICULO"], "DESCRIPCION": p["DESCRIPCION"], "N_PARTIDA": p["PARTIDA"],
+                                "DEPOSITO": p["DESCRIPCION_DEPOSITO"], "CANTIDAD": p["SALDO_CONTROL_STOCK"]})
+        salidas = []
+        for i in range(r.randint(3, 9)):
+            cli = r.choice(c.clientes)
+            cant = float(r.choice([5, 10, 25, 50]))
+            salidas.append(cant)
+            datos["movimientos"].append({"COD_ARTICU": p["COD_ARTICULO"], "DESCRIPCION": p["DESCRIPCION"], "N_PARTIDA": p["PARTIDA"],
+                                         "CANTIDAD": cant, "TIPO_MOV": "S", "T_COMP": "REM", "N_COMP": _nro("R", 2000 + i * 7 + int(p["PARTIDA"])),
+                                         "FECHA": (hoy - timedelta(days=180 - i * 17)).isoformat(),
+                                         "COD_TERCERO": cli["COD_GVA14"], "CLIENTE": cli["RAZON_SOCI"]})
+        datos["movimientos"].append({"COD_ARTICU": p["COD_ARTICULO"], "DESCRIPCION": p["DESCRIPCION"], "N_PARTIDA": p["PARTIDA"],
+                                     "CANTIDAD": round(sum(salidas) + max(p["SALDO_CONTROL_STOCK"], 0), 2), "TIPO_MOV": "E", "T_COMP": "DES",
+                                     "N_COMP": p["NUMERO_DE_DESPACHO"][:14], "FECHA": (hoy - timedelta(days=195)).isoformat(),
+                                     "COD_TERCERO": "P0001", "PROVEEDOR": "ZINC INTERNACIONAL LTD"})
+    datos["movimientos"].sort(key=lambda m: m["FECHA"], reverse=True)
+    return base_tango.armar_traza(datos, texto)
+
+
+def ordenes_compra() -> dict:
+    c = _cliente()
+    r = _semilla("oc")
+    hoy = date.today()
+    proveedores = [("P0001", "ZINC INTERNACIONAL LTD"), ("P0002", "METALES DEL PLATA S.A."), ("P0003", "QUIMICA ANDINA SRL")]
+    cab, ren = [], []
+    for i in range(1, 15):
+        cod, nom = r.choice(proveedores)
+        emision = hoy - timedelta(days=r.randint(5, 120))
+        entrega = emision + timedelta(days=r.choice([15, 30, 45, 60]))
+        cab.append({"ID_CPA35": i, "N_ORDEN_CO": f"0001{i + 300:08d}", "FEC_EMISIO": emision.isoformat(),
+                    "FEC_ENTREG": entrega.isoformat(), "COD_PROVEE": cod, "NOMBRE_PROVEEDOR": nom,
+                    "ESTADO": "P", "MON_CTE": r.random() < .4})
+        for a in r.sample(c.articulos, r.randint(1, 4)):
+            pedida = float(r.choice([50, 100, 200, 500]))
+            recibida = r.choice([0, 0, pedida / 2, pedida])
+            ren.append({"ID_CPA35": i, "COD_ARTICU": a["COD_STA11"], "DESC_ARTICULO": a["DESCRIPCIO"],
+                        "CANT_PEDID": pedida, "CANT_RECIB": recibida,
+                        "PRECIO_PAN": round(c.base_precio[a["ID_STA11"]] * (950 if cab[-1]["MON_CTE"] else 1), 2)})
+    datos = {"columnas_cab": list(cab[0]), "columnas_ren": list(ren[0]), "enlace": "ID_CPA35", "cabeceras": cab, "renglones": ren}
+    return base_tango.armar_ordenes(datos, hoy.isoformat())
+
+
+def descuentos_facturas(dias: int, umbral: float) -> dict:
+    c = _cliente()
+    r = _semilla("desc")
+    hoy = date.today()
+    cab, ren = [], []
+    for i in range(1, 13):
+        cli = r.choice(c.clientes)
+        fecha = (hoy - timedelta(days=r.randint(0, 120))).isoformat()
+        n = _nro("A", 5000 + i)
+        general = r.choice([0, 0, 5, 12, 20, 35])
+        if general >= umbral:
+            cab.append({"T_COMP": "FAC", "N_COMP": n, "FECHA": fecha, "COD_CLIENT": cli["COD_GVA14"], "CLIENTE": cli["RAZON_SOCI"],
+                        "PORC": general, "IMPORTE": round(r.uniform(50000, 900000), 2), "MON_CTE": True})
+        for a in r.sample(c.articulos, r.randint(1, 3)):
+            b = r.choice([0, 0, 0, 10, 15, 25, 40])
+            if b >= umbral:
+                ren.append({"T_COMP": "FAC", "N_COMP": n, "FECHA": fecha, "COD_CLIENT": cli["COD_GVA14"], "CLIENTE": cli["RAZON_SOCI"],
+                            "COD_ARTICU": a["COD_STA11"], "DESCRIPCION": a["DESCRIPCIO"], "PORC": b, "MON_CTE": True,
+                            "CANTIDAD": float(r.choice([5, 10, 20])), "PRECIO_NET": c.base_precio[a["ID_STA11"]]})
+    desde = (hoy - timedelta(days=dias)).isoformat()
+    cab = [x for x in cab if x["FECHA"] >= desde]
+    ren = [x for x in ren if x["FECHA"] >= desde]
+    return base_tango.armar_descuentos({"col_cab": "PORC_BONIF", "col_ren": "PORC_BONIF", "cabeceras": cab, "renglones": ren})

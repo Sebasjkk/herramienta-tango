@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Cambios en Tango | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .barra .filtros { margin-top: 10px; }
+  .opciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 2px 4px; font-size: .88rem; color: var(--plomo); }
+  .opciones select { min-width: 0; }
+  .explica { margin: 10px 2px 0; font-size: .86rem; color: var(--plomo); max-width: 80ch; }
+  .dia { margin: 18px 0 0; }
+  .dia h2 { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--plomo); margin: 0 2px 8px; }
+  .tabla-envoltura { overflow-x: auto; }
+  .tabla a { color: inherit; }
+  .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .tabla td.alto { color: var(--ambar); font-weight: 700; }
+  .resumen-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 14px 0 0; }
+  .resumen-fila .resumen { margin: 0 2px; }
+  .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Cambios en Tango</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: artículo, lista, cliente…" aria-label="Buscar">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Qué ver"></div></div>
+      </div>
+      <div class="opciones" id="opciones"></div>
+      <p class="explica" id="explica"></p>
+      <div id="contenido"></div>
+      <p class="pie">Lo que se hizo directamente en Tango, sin pasar por la Herramienta. Solo se consulta: no se modifica nada.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("cambios-tango");
+  const { $, el, num, fecha, pedir, cajaError, fmt, fmtPrecio, norm, tokens } = HT;
+  const vista = HT.vista({ ver: "precios", dias: "30", umbral: "10" });
+  const cache = {};          // url -> datos | Error
+
+  const VISTAS = {
+    precios: { titulo: "Precios cambiados en Tango", url: () => "/api/tango/precios-fuera?dias=" + vista.valores.dias,
+               explica: "Precios de las listas que se modificaron en los últimos días y que no figuran en el registro de cambios de la Herramienta: los cambió alguien directo en Tango (o una Herramienta de otra PC)." },
+    descuentos: { titulo: "Facturas con descuento alto", url: () => `/api/tango/descuentos?dias=${vista.valores.dias}&umbral=${vista.valores.umbral}`,
+                  explica: "Facturas de los últimos días con una bonificación general o de algún renglón igual o mayor al porcentaje elegido." },
+  };
+
+  function opciones() {
+    const o = $("opciones"); o.replaceChildren();
+    const sel = (etiqueta, clave, valores) => {
+      const l = el("label", ""); l.append(etiqueta + " ");
+      const s = el("select");
+      for (const [v, t] of valores) { const op = el("option", "", t); op.value = v; s.append(op); }
+      s.value = vista.valores[clave];
+      s.addEventListener("change", () => { vista.guardar({ [clave]: s.value }); cargar(false); });
+      l.append(s); o.append(l);
+    };
+    sel("Período", "dias", [["7", "Última semana"], ["30", "Últimos 30 días"], ["90", "Últimos 90 días"], ["180", "Últimos 6 meses"]]);
+    if (vista.valores.ver === "descuentos") sel("Descuento desde", "umbral", [["5", "5 %"], ["10", "10 %"], ["15", "15 %"], ["20", "20 %"], ["30", "30 %"]]);
+  }
+
+  function filtros() {
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, v] of Object.entries(VISTAS)) {
+      const b = el("button", "filtro", v.titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === vista.valores.ver));
+      const d = cache[id === "precios" ? VISTAS.precios.url() : VISTAS.descuentos.url()];
+      if (d && !(d instanceof Error)) b.append(el("b", "", fmt.format(id === "precios" ? d.cambios.length : d.facturas.length)));
+      b.addEventListener("click", () => { vista.guardar({ ver: id }); cargar(false); });
+      fs.append(b);
+    }
+  }
+
+  async function cargar(forzar) {
+    const v = VISTAS[vista.valores.ver] || VISTAS.precios;
+    const url = v.url();
+    opciones(); filtros();
+    $("explica").textContent = v.explica;
+    if (!forzar && cache[url] && !(cache[url] instanceof Error)) { dibujar(); return; }
+    $("estado").textContent = "Consultando…";
+    $("contenido").replaceChildren(HT.esqueleto(5));
+    try {
+      cache[url] = (await pedir(url, forzar)).datos;
+      $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+    } catch (e) { cache[url] = e; $("estado").textContent = "Sin datos"; }
+    filtros(); dibujar();
+  }
+
+  function dibujar() {
+    const d = cache[(VISTAS[vista.valores.ver] || VISTAS.precios).url()];
+    const cont = $("contenido");
+    if (!d) return;
+    if (d instanceof Error) { cont.replaceChildren(cajaError(d, () => cargar(true))); return; }
+    if (vista.valores.ver === "descuentos") dibujarDescuentos(d, cont); else dibujarPrecios(d, cont);
+  }
+
+  function tabla(columnas, filas) {
+    const t = el("table", "tabla tarjeta");
+    const th = el("thead"); const tr = el("tr");
+    for (const [c, cl] of columnas) tr.append(el("th", cl || "", c));
+    th.append(tr);
+    const tb = el("tbody"); tb.append(...filas);
+    t.append(th, tb);
+    const env = el("div", "tabla-envoltura"); env.append(t);
+    return env;
+  }
+  function articulo(cod, desc) {
+    const td = el("td"); const a = el("a", "", cod); a.href = "/buscar?art=" + encodeURIComponent(cod);
+    td.append(a, el("span", "sub", desc || ""));
+    return td;
+  }
+  const tituloDia = dia => { const t = new Date(dia + "T00:00:00").toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+  function dibujarPrecios(d, cont) {
+    const ts = tokens($("q").value);
+    const vis = d.cambios.filter(c => ts.every(t => norm([c.codigo, c.descripcion, c.lista].join(" ")).includes(t)));
+    const frag = [];
+    const fila = el("div", "resumen-fila");
+    fila.append(el("p", "resumen", `${fmt.format(vis.length)} ${vis.length === 1 ? "precio cambiado" : "precios cambiados"} fuera de la Herramienta desde el ${fecha(d.desde)}`));
+    const exp = HT.botonExportar(() => HT.exportar("Precios cambiados en Tango", [["Fecha"], ["Lista"], ["Artículo"], ["Descripción"], ["Precio actual", "numero"], ["Moneda"]],
+      vis.map(c => [fecha(c.modificado), c.lista, c.codigo, c.descripcion, c.precio, c.moneda])), "Exportar");
+    exp.className = "boton-texto"; fila.append(exp);
+    frag.push(fila);
+    if (d.registro_desde && d.registro_desde > d.desde)
+      frag.push(el("p", "nota", `El registro de la Herramienta empieza el ${fecha(d.registro_desde)}: lo de antes aparece como cambiado en Tango aunque se haya hecho desde acá.`));
+    if (!vis.length) { frag.push(el("p", "aviso", d.cambios.length ? "No hay nada con eso." : "En este período todos los cambios de precios se hicieron desde la Herramienta.")); cont.replaceChildren(...frag); return; }
+    const porDia = new Map();
+    for (const c of vis) { if (!porDia.has(c.modificado)) porDia.set(c.modificado, []); porDia.get(c.modificado).push(c); }
+    for (const [dia, cs] of porDia) {
+      const s = el("section", "dia");
+      s.append(el("h2", "", `${tituloDia(dia)} · ${fmt.format(cs.length)}`));
+      s.append(tabla([["Artículo"], ["Lista"], ["Precio actual", "der"]], cs.slice(0, 300).map(c => {
+        const tr = el("tr");
+        const l = el("td"); const a = el("a", "", c.lista); a.href = "/precios#lista=" + c.id_lista; l.append(a);
+        tr.append(articulo(c.codigo, c.descripcion), l, el("td", "der", c.precio == null ? "" : `${c.moneda} ${fmtPrecio.format(c.precio)}`));
+        return tr;
+      })));
+      if (cs.length > 300) s.append(el("p", "nota", `Y ${fmt.format(cs.length - 300)} más ese día (están en Exportar).`));
+      frag.push(s);
+    }
+    cont.replaceChildren(...frag);
+  }
+
+  function dibujarDescuentos(d, cont) {
+    const ts = tokens($("q").value);
+    const vis = d.facturas.filter(f => ts.every(t => norm([f.numero, f.cliente, f.codigo_cliente, ...f.renglones.flatMap(r => [r.codigo, r.descripcion])].join(" ")).includes(t)));
+    const frag = [];
+    if (d.aviso) frag.push(el("p", "nota", d.aviso + (d.parecidas?.length ? " Columnas parecidas: " + d.parecidas.join(", ") : "")));
+    const fila = el("div", "resumen-fila");
+    fila.append(el("p", "resumen", `${fmt.format(vis.length)} ${vis.length === 1 ? "factura" : "facturas"} con ${vista.valores.umbral} % o más de descuento`));
+    const exp = HT.botonExportar(() => HT.exportar("Facturas con descuento", [["Fecha"], ["Factura"], ["Cliente"], ["Bonif. general %", "numero"], ["Artículo"], ["Descripción"], ["Bonif. renglón %", "numero"]],
+      vis.flatMap(f => (f.renglones.length ? f.renglones : [{}]).map(r => [fecha(f.fecha), f.numero, f.cliente, f.bonificacion_general, r.codigo || "", r.descripcion || "", r.bonificacion ?? ""]))), "Exportar");
+    exp.className = "boton-texto"; fila.append(exp);
+    frag.push(fila);
+    if (!vis.length) { frag.push(el("p", "aviso", d.facturas.length ? "No hay nada con eso." : "No hay facturas con ese descuento en el período.")); cont.replaceChildren(...frag); return; }
+    const filas = vis.map(f => {
+      const tr = el("tr");
+      const fac = el("td"); fac.append(el("b", "", f.numero), el("span", "sub", fecha(f.fecha)));
+      const cli = el("td"); cli.append(HT.linkCliente(f.codigo_cliente, f.cliente));
+      const det = el("td");
+      if (f.bonificacion_general) det.append(el("div", "", `Bonificación general ${fmt.format(f.bonificacion_general)} %`));
+      for (const r of f.renglones.slice(0, 5)) det.append(el("span", "sub", `${r.codigo} ${r.descripcion} · ${fmt.format(r.bonificacion)} %`));
+      if (f.renglones.length > 5) det.append(el("span", "sub", `y ${f.renglones.length - 5} renglones más`));
+      tr.append(fac, cli, det, el("td", "der alto", fmt.format(f.mayor) + " %"));
+      return tr;
+    });
+    frag.push(el("div", "dia")); frag[frag.length - 1].append(tabla([["Factura"], ["Cliente"], ["Descuento"], ["Mayor", "der"]], filas));
+    cont.replaceChildren(...frag);
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => dibujar());
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

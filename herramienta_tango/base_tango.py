@@ -344,7 +344,7 @@ foreach ($sql in $consultas) {
 if (-not $out.Contains('consulta')) { throw "Movimientos: $ultimo" }
 $out | ConvertTo-Json -Depth 4 -Compress
 """
-MAX_MOVIMIENTOS = 60
+MAX_MOVIMIENTOS = 300
 _COD_ARTICULO = re.compile(r"[A-Za-z0-9 ._/\-]{1,20}")
 
 
@@ -1147,6 +1147,327 @@ def cotizaciones_desde(desde_id: int) -> dict:
     return _cotizaciones_desde_local(desde_id)
 
 
+# ------------------------------------------------------------------ trazabilidad de una partida
+# Dada una partida o un despacho: en que partidas quedo (STA08), cuanto queda y donde (STA10) y
+# todos los comprobantes que la movieron, con su cliente o proveedor. La tabla que une renglon de
+# stock con partida cambia entre versiones: se busca igual que en _RENGLONES_REMITO. Solo lectura.
+_TRAZA_PARTIDA = r"""
+$out = [ordered]@{}
+$en = "SELECT N_PARTIDA FROM STA08 WHERE N_PARTIDA = '__P__' OR N_DESPACHO = '__P__' UNION SELECT '__P__'"
+try { $out.partidas = Q "SELECT TOP 60 * FROM STA08 WHERE N_PARTIDA = '__P__' OR N_DESPACHO = '__P__'" }
+catch { $out.partidas = @(); $out.partidas_error = $_.Exception.Message }
+try { $out.saldos = Q "SELECT s.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, s.N_PARTIDA AS N_PARTIDA, d.NOMBRE_SUC AS DEPOSITO, s.CANTIDAD AS CANTIDAD FROM STA10 s LEFT JOIN STA11 a ON a.COD_ARTICU = s.COD_ARTICU LEFT JOIN STA22 d ON d.COD_SUCURS = s.COD_DEPOSI WHERE s.N_PARTIDA IN ($en)" }
+catch { $out.saldos = @(); $out.saldos_error = $_.Exception.Message }
+$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'STA%' AND COLUMN_NAME IN ('ID_STA14','N_PARTIDA','NCOMP_IN_S','TCOMP_IN_S','COD_ARTICU','CANTIDAD','TIPO_MOV')"
+$tiene = { param($t, $c) [bool]($cols | Where-Object { $_.t -eq $t -and $_.c -eq $c }) }
+$tp = @($cols | Where-Object { $_.c -eq 'N_PARTIDA' -and $_.t -ne 'STA20' -and $_.t -ne 'STA08' -and $_.t -ne 'STA10' } | ForEach-Object { $_.t } | Select-Object -Unique |
+        Where-Object { (& $tiene $_ 'NCOMP_IN_S') -and (& $tiene $_ 'TCOMP_IN_S') -and (& $tiene $_ 'COD_ARTICU') -and (& $tiene $_ 'CANTIDAD') })
+$out.tabla = if ($tp.Count) { $tp[0] } else { $null }
+if ($tp.Count) {
+  $t = $tp[0]
+  $u20 = if (& $tiene 'STA20' 'ID_STA14') { "r.ID_STA14 = c.ID_STA14" } else { "r.TCOMP_IN_S = c.TCOMP_IN_S AND r.NCOMP_IN_S = c.NCOMP_IN_S" }
+  $tipo = if (& $tiene $t 'TIPO_MOV') { "x.TIPO_MOV" } else { "(SELECT TOP 1 r.TIPO_MOV FROM STA20 r WHERE $u20 AND r.COD_ARTICU = x.COD_ARTICU)" }
+  $sel = "SELECT TOP 1000 x.COD_ARTICU AS COD_ARTICU, x.N_PARTIDA AS N_PARTIDA, x.CANTIDAD AS CANTIDAD, $tipo AS TIPO_MOV, c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, c.COD_PRO_CL AS COD_TERCERO"
+  $de = " FROM $t x JOIN STA14 c ON c.TCOMP_IN_S = x.TCOMP_IN_S AND c.NCOMP_IN_S = x.NCOMP_IN_S"
+  $donde = " WHERE x.N_PARTIDA IN ($en) ORDER BY c.FECHA_MOV DESC"
+  try { $out.movimientos = Q ($sel + ", g.RAZON_SOCI AS CLIENTE, pr.NOM_PROVEE AS PROVEEDOR, a.DESCRIPCIO AS DESCRIPCION" + $de + " LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 pr ON pr.COD_PROVEE = c.COD_PRO_CL LEFT JOIN STA11 a ON a.COD_ARTICU = x.COD_ARTICU" + $donde) }
+  catch { $out.aviso = $_.Exception.Message
+    try { $out.movimientos = Q ($sel + $de + $donde) } catch { $out.movimientos = @(); $out.movimientos_error = $_.Exception.Message } }
+} else { $out.movimientos = @() }
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+_PARTIDA = re.compile(r"[A-Za-z0-9 ._/\-]{1,30}")
+_SALIDAS = {"FAC", "REM", "EGR", "DEV"}     # si no se sabe el TIPO_MOV
+
+
+def _validar_partida(texto: str) -> str:
+    texto = (texto or "").strip()
+    if not _PARTIDA.fullmatch(texto):
+        raise ValueError("Escribí un número de partida o de despacho (letras, números, guiones o puntos).")
+    return texto
+
+
+def armar_traza(datos: dict, texto: str) -> dict:
+    """Ordena lo que devuelve _TRAZA_PARTIDA: partidas, saldos, movimientos y a que clientes salio."""
+    partidas = []
+    for f in _como_lista(datos.get("partidas")):
+        partidas.append({"partida": str(f.get("N_PARTIDA") or "").strip(), "despacho": str(f.get("N_DESPACHO") or "").strip(),
+                         "carpeta": f.get("ID_CARPETA"), "fecha": _fecha_corta(_campo(f, "FECHA", "FECHA_ING", "FEC_ALTA")),
+                         "vencimiento": _fecha_corta(_campo(f, "FECHA_VTO", "FEC_VENCIM", "F_VENCIM"))})
+    saldos = []
+    for f in _como_lista(datos.get("saldos")):
+        cant = round(_num(f.get("CANTIDAD")) or 0, 4)
+        saldos.append({"codigo": str(f.get("COD_ARTICU") or "").strip(), "descripcion": str(f.get("DESCRIPCION") or "").strip(),
+                       "partida": str(f.get("N_PARTIDA") or "").strip(), "deposito": str(f.get("DEPOSITO") or "").strip(),
+                       "cantidad": cant})
+    movimientos = []
+    for f in _como_lista(datos.get("movimientos")):
+        t = str(f.get("T_COMP") or "").strip()
+        tipo_mov = str(f.get("TIPO_MOV") or "").strip().upper()
+        sale = tipo_mov == "S" if tipo_mov in ("S", "E") else t in _SALIDAS
+        cant = abs(_num(f.get("CANTIDAD")) or 0)
+        cliente = str(f.get("CLIENTE") or "").strip()
+        movimientos.append({
+            "fecha": _fecha_corta(f.get("FECHA")), "t_comp": t, "tipo": _TIPOS.get(t, t),
+            "numero": _numero_comprobante(str(f.get("N_COMP") or "")),
+            "codigo": str(f.get("COD_ARTICU") or "").strip(), "descripcion": str(f.get("DESCRIPCION") or "").strip(),
+            "partida": str(f.get("N_PARTIDA") or "").strip(),
+            "cantidad": round(-cant if sale else cant, 4),
+            "tercero": cliente or str(f.get("PROVEEDOR") or "").strip() or str(f.get("COD_TERCERO") or "").strip(),
+            "codigo_tercero": str(f.get("COD_TERCERO") or "").strip(),
+            "es_cliente": bool(cliente),
+        })
+    # A que clientes salio: salidas netas por cliente (las devoluciones restan)
+    clientes: dict[str, dict] = {}
+    for m in movimientos:
+        if not m["es_cliente"]:
+            continue
+        c = clientes.setdefault(m["codigo_tercero"] or m["tercero"], {"cliente": m["tercero"], "codigo": m["codigo_tercero"],
+                                                                     "cantidad": 0.0, "comprobantes": [], "ultima": None})
+        c["cantidad"] = round(c["cantidad"] - m["cantidad"], 4)
+        c["comprobantes"].append(f"{m['t_comp']} {m['numero']}".strip())
+        c["ultima"] = max(c["ultima"] or "", m["fecha"] or "") or None
+    por_cliente = sorted(clientes.values(), key=lambda c: -c["cantidad"])
+    return {"buscado": texto, "partidas": partidas, "saldos": saldos, "movimientos": movimientos, "clientes": por_cliente,
+            "saldo_total": round(sum(s["cantidad"] for s in saldos), 4),
+            "tabla": datos.get("tabla"), "movimientos_leidos": bool(datos.get("tabla")) and not datos.get("movimientos_error"),
+            "aviso": datos.get("movimientos_error") or datos.get("saldos_error") or datos.get("partidas_error")}
+
+
+def _traza_partida_local(texto: str) -> dict:
+    texto = _validar_partida(texto)
+    clave = ("traza", texto.upper())
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
+        return _cache[clave][1]
+    res = armar_traza(_correr(_TRAZA_PARTIDA.replace("__P__", texto)), texto)
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def traza_partida(texto: str) -> dict:
+    """Trazabilidad de una partida o despacho: saldos, movimientos y clientes a los que salio (base, solo lectura)."""
+    texto = _validar_partida(texto)
+    if _es_demo():
+        from . import demo_base
+        return demo_base.traza_partida(texto)
+    if es_servidor():
+        return _traza_partida_local(texto)
+    return _remoto("traza_partida", {"p": texto})
+
+
+# ------------------------------------------------------------------ ordenes de compra
+# Cabeceras (CPA35) y renglones (CPA36) de las ordenes de compra a proveedores. Los nombres de
+# columna no estan documentados y cambian entre versiones: se traen todas y se eligen en Python.
+# Si las tablas no estan, se devuelven las que tienen "ORDEN" en algun nombre de columna.
+_ORDENES_COMPRA = r"""
+$out = [ordered]@{}
+$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('CPA35','CPA36')"
+$out.columnas_cab = @($cols | Where-Object { $_.t -eq 'CPA35' } | ForEach-Object { $_.c })
+$out.columnas_ren = @($cols | Where-Object { $_.t -eq 'CPA36' } | ForEach-Object { $_.c })
+if (-not $out.columnas_cab.Count -or -not $out.columnas_ren.Count) {
+  $out.candidatas = @((Q "SELECT DISTINCT TABLE_NAME AS t FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'CPA%' AND COLUMN_NAME LIKE '%ORDEN%'") | ForEach-Object { $_.t })
+} else {
+$comunes = @($out.columnas_cab | Where-Object { $out.columnas_ren -contains $_ })
+$enlace = @('ID_CPA35', 'N_ORDEN_CO', 'NRO_ORDEN', 'N_ORDEN') | Where-Object { $comunes -contains $_ } | Select-Object -First 1
+if (-not $enlace) { $enlace = $comunes | Where-Object { $_ -like '*ORDEN*' } | Select-Object -First 1 }
+$out.enlace = $enlace
+$fecha = @('FEC_EMISIO', 'FECHA_EMIS', 'FECHA_ORDE', 'FECHA') | Where-Object { $out.columnas_cab -contains $_ } | Select-Object -First 1
+$filtro = if ($fecha) { "WHERE $fecha >= DATEADD(month, -24, GETDATE()) ORDER BY $fecha DESC" } else { "ORDER BY 1 DESC" }
+$prov = if ($out.columnas_cab -contains 'COD_PROVEE') { ", p.NOM_PROVEE AS NOMBRE_PROVEEDOR" } else { "" }
+$jprov = if ($prov) { " LEFT JOIN CPA01 p ON p.COD_PROVEE = h.COD_PROVEE" } else { "" }
+$out.cabeceras = Q "SELECT TOP 1500 h.*$prov FROM CPA35 h$jprov $filtro"
+if ($enlace) {
+  $art = if ($out.columnas_ren -contains 'COD_ARTICU') { ", a.DESCRIPCIO AS DESC_ARTICULO" } else { "" }
+  $jart = if ($art) { " LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU" } else { "" }
+  $out.renglones = Q "SELECT r.*$art FROM CPA36 r$jart JOIN (SELECT TOP 1500 $enlace AS ENLACE_OC FROM CPA35 $filtro) h ON h.ENLACE_OC = r.$enlace"
+} else { $out.renglones = @() }
+}
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+VIGENCIA_ORDENES = 300
+
+
+def _primera(fila: dict, nombres: tuple, parecidas: tuple = ()):
+    """El valor de la primera columna que exista; si ninguna, la primera cuyo nombre tenga todas las partes de 'parecidas'."""
+    for n in nombres:
+        if n in fila:
+            return fila[n]
+    for partes in parecidas:
+        for k, v in fila.items():
+            if all(p in k.upper() for p in partes):
+                return v
+    return None
+
+
+def _es_verdadero(v) -> bool:
+    if isinstance(v, bool):
+        return v
+    return str(v or "").strip().upper() in ("TRUE", "S", "SI", "1", "T")
+
+
+def armar_ordenes(datos: dict, hoy: str | None = None) -> dict:
+    """Ordenes de compra con algo pendiente de recibir, la mas atrasada primero."""
+    hoy = hoy or time.strftime("%Y-%m-%d")
+    diag = {"columnas_cabecera": datos.get("columnas_cab") or [], "columnas_renglon": datos.get("columnas_ren") or [],
+            "enlace": datos.get("enlace"), "candidatas": datos.get("candidatas") or []}
+    if not diag["columnas_cabecera"] or not diag["columnas_renglon"]:
+        return {"ordenes": [], "leidas": False, "diagnostico": diag,
+                "aviso": "No encontré las tablas de órdenes de compra (CPA35 y CPA36) en la base de Tango."}
+    enlace = datos.get("enlace")
+    renglones: dict[str, list[dict]] = {}
+    for r in _como_lista(datos.get("renglones")):
+        pedida = _num(_primera(r, ("CANT_PEDID", "CANTIDAD", "CANT_PEDI", "CANT_ORDEN"), (("CANT", "PED"),))) or 0
+        recibida = _num(_primera(r, ("CANT_RECIB", "CANT_RECI", "CANT_REC", "CANT_INGRE"), (("CANT", "REC"),)))
+        pendiente = _num(_primera(r, ("CANT_PENDI", "CANT_PEN_R", "PENDIENTE"), (("CANT", "PEND"),)))
+        if pendiente is None:
+            pendiente = pedida - (recibida or 0)
+        if recibida is None:
+            recibida = pedida - pendiente
+        renglones.setdefault(str(r.get(enlace) or "").strip(), []).append({
+            "codigo": str(r.get("COD_ARTICU") or "").strip(),
+            "descripcion": str(_campo(r, "DESC_ARTICULO", "DESCRIPCIO", defecto="")).strip(),
+            "pedida": round(pedida, 4), "recibida": round(recibida, 4), "pendiente": round(max(pendiente, 0), 4),
+            "precio": _num(_primera(r, ("PRECIO_PAN", "PREC_UNIT", "PRECIO", "PRECIO_NET"), (("PREC",),))),
+            "entrega": _fecha_corta(_primera(r, ("FEC_ENTREG", "FECHA_ENTR", "FEC_ENTR"), (("ENTR",),))),
+            "anulado": _es_verdadero(_primera(r, ("ANULADO", "ANULADA"))),
+        })
+    ordenes = []
+    for h in _como_lista(datos.get("cabeceras")):
+        if _es_verdadero(_primera(h, ("ANULADA", "ANULADO"))):
+            continue
+        rs = [r for r in renglones.get(str(h.get(enlace) or "").strip(), []) if not r["anulado"]]
+        pend = [r for r in rs if r["pendiente"] > 1e-6]
+        if not pend:
+            continue
+        entrega_cab = _fecha_corta(_primera(h, ("FEC_ENTREG", "FECHA_ENTR", "FEC_ENTR", "FEC_PREV"), (("ENTR",),)))
+        entregas = [r["entrega"] for r in pend if r["entrega"]] or ([entrega_cab] if entrega_cab else [])
+        entrega = min(entregas) if entregas else None
+        atraso = None
+        if entrega and entrega < hoy:
+            atraso = (time.mktime(time.strptime(hoy, "%Y-%m-%d")) - time.mktime(time.strptime(entrega, "%Y-%m-%d"))) // 86400
+        numero = str(_primera(h, ("N_ORDEN_CO", "NRO_ORDEN", "N_ORDEN"), (("ORDEN",),)) or h.get(enlace) or "").strip()
+        ordenes.append({
+            "numero": numero, "fecha": _fecha_corta(_primera(h, ("FEC_EMISIO", "FECHA_EMIS", "FECHA_ORDE", "FECHA"))),
+            "entrega": entrega, "dias_atraso": int(atraso) if atraso is not None else None,
+            "codigo_proveedor": str(h.get("COD_PROVEE") or "").strip(),
+            "proveedor": str(_campo(h, "NOMBRE_PROVEEDOR", "NOM_PROVEE", "COD_PROVEE", defecto="")).strip(),
+            "estado": str(h.get("ESTADO") or "").strip(),
+            "moneda": "$" if _en_pesos(_primera(h, ("MON_CTE",)) if "MON_CTE" in h else True) else "US$",
+            "renglones": rs, "pendientes": len(pend),
+            "unidades_pendientes": round(sum(r["pendiente"] for r in pend), 4),
+            "importe_pendiente": round(sum(r["pendiente"] * (r["precio"] or 0) for r in pend), 2),
+        })
+    ordenes.sort(key=lambda o: (-(o["dias_atraso"] or -1), o["entrega"] or "9999", o["fecha"] or ""))
+    return {"ordenes": ordenes, "leidas": True, "diagnostico": diag, "aviso": None}
+
+
+def _ordenes_compra_local() -> dict:
+    clave = ("ordenes_compra",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_ORDENES:
+        return _cache[clave][1]
+    res = armar_ordenes(_correr(_ORDENES_COMPRA, 90))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def ordenes_compra(forzar: bool = False) -> dict:
+    """Ordenes de compra a proveedores con mercaderia pendiente de recibir (base, solo lectura)."""
+    if _es_demo():
+        from . import demo_base
+        return demo_base.ordenes_compra()
+    if forzar:
+        _cache.pop(("ordenes_compra",), None)
+    if es_servidor():
+        return _ordenes_compra_local()
+    return _remoto("ordenes_compra", {"refrescar": "1"} if forzar else {})
+
+
+# ------------------------------------------------------------------ descuentos en facturas
+# Facturas (GVA12) y renglones (GVA53) de los ultimos dias con bonificacion mayor o igual a un
+# porcentaje. El nombre de la columna de bonificacion se busca entre los conocidos.
+_DESCUENTOS = r"""
+$out = [ordered]@{}
+$c12 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'") | ForEach-Object { $_.c })
+$c53 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA53'") | ForEach-Object { $_.c })
+$cb = @('PORC_BONIF', 'PORC_BONI', 'PORC_DESC', 'PORC_DTO') | Where-Object { $c12 -contains $_ } | Select-Object -First 1
+$rb = @('PORC_BONIF', 'BONIFICACI', 'PORC_BONI', 'PORC_DESC', 'PORC_DTO') | Where-Object { $c53 -contains $_ } | Select-Object -First 1
+$out.col_cab = $cb; $out.col_ren = $rb
+$out.parecidas = @($c12 + $c53 | Where-Object { $_ -like '*BONIF*' -or $_ -like '*DESC*' -or $_ -like '*DTO*' } | Select-Object -Unique)
+$desde = "DATEADD(day, -__DIAS__, GETDATE())"
+if ($cb) {
+  try { $out.cabeceras = Q "SELECT TOP 300 f.T_COMP AS T_COMP, f.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, f.$cb AS PORC, f.* FROM GVA12 f LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT WHERE f.T_COMP = 'FAC' AND f.FECHA_EMIS >= $desde AND f.$cb >= __UMBRAL__ ORDER BY f.FECHA_EMIS DESC" }
+  catch { $out.cabeceras = @(); $out.error_cab = $_.Exception.Message }
+}
+if ($rb) {
+  try { $out.renglones = Q "SELECT TOP 500 r.T_COMP AS T_COMP, r.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, r.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, r.$rb AS PORC, f.MON_CTE AS MON_CTE, r.* FROM GVA53 r JOIN GVA12 f ON f.T_COMP = r.T_COMP AND f.N_COMP = r.N_COMP LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.T_COMP = 'FAC' AND f.FECHA_EMIS >= $desde AND r.$rb >= __UMBRAL__ ORDER BY f.FECHA_EMIS DESC" }
+  catch { $out.renglones = @(); $out.error_ren = $_.Exception.Message }
+}
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+
+
+def armar_descuentos(datos: dict) -> dict:
+    facturas: dict[tuple, dict] = {}
+
+    def factura(f):
+        t, n = str(f.get("T_COMP") or "").strip(), str(f.get("N_COMP") or "")
+        return facturas.setdefault((t, n.strip()), {
+            "t_comp": t, "n_comp": n.rstrip(), "numero": _numero_comprobante(n), "fecha": _fecha_corta(f.get("FECHA")),
+            "codigo_cliente": str(f.get("COD_CLIENT") or "").strip(), "cliente": str(f.get("CLIENTE") or "").strip(),
+            "moneda": "$" if _en_pesos(f.get("MON_CTE") if f.get("MON_CTE") is not None else True) else "US$",
+            "bonificacion_general": None, "importe": None, "renglones": []})
+    for f in _como_lista(datos.get("cabeceras")):
+        x = factura(f)
+        x["bonificacion_general"] = round(_num(f.get("PORC")) or 0, 2)
+        x["importe"] = _num(_campo(f, "IMPORTE", "IMPORTE_TO", "IMPORTE_TOTAL"))
+    for f in _como_lista(datos.get("renglones")):
+        factura(f)["renglones"].append({
+            "codigo": str(f.get("COD_ARTICU") or "").strip(), "descripcion": str(f.get("DESCRIPCION") or "").strip(),
+            "bonificacion": round(_num(f.get("PORC")) or 0, 2),
+            "cantidad": _num(_campo(f, "CANTIDAD", "CANT_FACT", defecto=0)) or 0,
+            "precio": _num(_campo(f, "PRECIO_NET", "PRECIO", "PRECIO_PAN"))})
+    lista = sorted(facturas.values(), key=lambda x: x["fecha"] or "", reverse=True)
+    for x in lista:
+        x["mayor"] = max([x["bonificacion_general"] or 0] + [r["bonificacion"] for r in x["renglones"]])
+    return {"facturas": lista, "columna_factura": datos.get("col_cab"), "columna_renglon": datos.get("col_ren"),
+            "parecidas": datos.get("parecidas") or [],
+            "aviso": datos.get("error_cab") or datos.get("error_ren") or
+            (None if datos.get("col_cab") or datos.get("col_ren") else "No encontré la columna de bonificación en las facturas.")}
+
+
+def _descuentos_local(dias: int, umbral: float) -> dict:
+    clave = ("descuentos", dias, umbral)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
+        return _cache[clave][1]
+    res = armar_descuentos(_correr(_DESCUENTOS.replace("__DIAS__", str(dias)).replace("__UMBRAL__", repr(float(umbral)))))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def _validar_descuentos(dias, umbral) -> tuple[int, float]:
+    dias, umbral = int(dias), float(umbral)
+    if not 1 <= dias <= 400:
+        raise ValueError("Los días tienen que estar entre 1 y 400.")
+    if not 0 < umbral <= 100:
+        raise ValueError("El porcentaje tiene que estar entre 0 y 100.")
+    return dias, umbral
+
+
+def descuentos_facturas(dias: int = 90, umbral: float = 10) -> dict:
+    """Facturas de los ultimos dias con una bonificacion (general o de renglon) de al menos 'umbral' % (base, solo lectura)."""
+    dias, umbral = _validar_descuentos(dias, umbral)
+    if _es_demo():
+        from . import demo_base
+        return demo_base.descuentos_facturas(dias, umbral)
+    if es_servidor():
+        return _descuentos_local(dias, umbral)
+    return _remoto("descuentos", {"dias": dias, "umbral": umbral})
+
+
+def _es_demo() -> bool:
+    return os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1"
+
+
 # ------------------------------------------------------------------ desde otras PCs
 # La base esta solo en el servidor de Tango. Una Herramienta que corre en otra PC
 # no la puede leer: le pide el dato a la Herramienta del servidor (/api/base/...),
@@ -1229,6 +1550,9 @@ def renglones_comprobante(t_comp: str, n_comp: str) -> list[dict]:
 def movimientos_articulo(codigo: str) -> list[dict]:
     """Ultimos movimientos de stock (STA14/STA20) de un articulo."""
     codigo = _validar_articulo(codigo)
+    if _es_demo():
+        from . import demo_base
+        return demo_base.movimientos(codigo)
     if es_servidor():
         return _movimientos_local(codigo)
     return _remoto("movimientos", {"art": codigo})
@@ -1271,4 +1595,12 @@ def responder_remoto(ruta: str, qs: dict):
         return _renglones_remito_local(int(p("id")))
     if ruta == "remitos_pedido":
         return _remitos_pedido_local(int(p("id")))
+    if ruta == "traza_partida":
+        return _traza_partida_local(p("p"))
+    if ruta == "ordenes_compra":
+        if p("refrescar") == "1":
+            _cache.pop(("ordenes_compra",), None)
+        return _ordenes_compra_local()
+    if ruta == "descuentos":
+        return _descuentos_local(*_validar_descuentos(p("dias") or 90, p("umbral") or 10))
     raise ValueError("Consulta desconocida.")

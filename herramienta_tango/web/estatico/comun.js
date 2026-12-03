@@ -64,14 +64,17 @@ window.HT = (() => {
     { id: "stock", seccion: "stock", titulo: "Stock por partida", href: "/stock", icono: "stock" },
     { id: "mezclas", seccion: "stock", titulo: "Mezclas", href: "/mezclas", icono: "mezclas" },
     { id: "faltantes", seccion: "stock", titulo: "Faltantes repuestos", href: "/faltantes", icono: "faltantes" },
+    { id: "partidas", seccion: "stock", titulo: "Trazabilidad", href: "/partidas", icono: "codigos" },
     { id: "ajuste-stock", seccion: "inventario", titulo: "Ajuste de stock", href: "/ajuste-stock", icono: "ajuste" },
     { id: "recuento", seccion: "inventario", titulo: "Recuento", href: "/recuento", icono: "recuento" },
     { id: "duplicados", seccion: "inventario", titulo: "Duplicados", href: "/duplicados", icono: "buscar" },
     { id: "carpetas", seccion: "importaciones", titulo: "Carpetas", href: "/importaciones", icono: "barco" },
     { id: "en-camino", seccion: "importaciones", titulo: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
+    { id: "ordenes-compra", seccion: "importaciones", titulo: "Órdenes de compra", href: "/ordenes-compra", icono: "pedidos" },
     { id: "costos", seccion: "importaciones", titulo: "Costos", href: "/costos", icono: "plata" },
     { id: "valorizacion", seccion: "importaciones", titulo: "Valorización", href: "/valorizacion", icono: "plata" },
     { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
+    { id: "cambios-tango", seccion: "historial", titulo: "Cambios en Tango", href: "/cambios-tango", icono: "precios" },
   ];
   for (const m of MODULOS) {
     const s = SECCIONES.find(x => x.id === m.seccion);
@@ -833,11 +836,11 @@ window.HT = (() => {
       if (m.id === activo) a.setAttribute("aria-current", "page");
       nav.append(a);
     }
-    // a la derecha: lo ultimo que se hizo en esta seccion
+    // a la derecha: lo ultimo que se hizo en esta seccion (en la del Historial ya esta como pestaña)
     const h = el("a", "pestana-seccion pestana-historial");
     h.href = "/historial?seccion=" + sec; h.title = "Lo último que se hizo en " + SECCIONES.find(s => s.id === sec).titulo;
     h.innerHTML = svg("historial"); h.append(el("span", "", "Historial"));
-    nav.append(h);
+    if (sec !== "historial") nav.append(h);
     pagina.prepend(nav);
     const act = nav.querySelector('[aria-current="page"]');
     if (act && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = act.offsetLeft - 16;

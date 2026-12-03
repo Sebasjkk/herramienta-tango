@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Órdenes de compra | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .barra .filtros { margin-top: 10px; }
+  .oc { margin-bottom: 12px; overflow: hidden; }
+  .oc-cab { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 13px 16px; }
+  .oc-cab .prov { font-weight: 600; overflow-wrap: anywhere; }
+  .oc-cab .meta { color: var(--plomo); font-size: .84rem; }
+  .oc-cab .der { grid-column: 2; grid-row: 1 / span 2; text-align: right; display: grid; gap: 4px; justify-items: end; align-content: start; }
+  .oc-cab .der b { font-family: var(--mono); font-size: .95rem; }
+  .oc .tabla-envoltura { overflow-x: auto; border-top: 1px solid var(--linea); }
+  .oc .tabla td, .oc .tabla th { padding-top: 8px; padding-bottom: 8px; }
+  .tabla a { color: inherit; }
+  .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .tabla td.pend { color: var(--ambar); font-weight: 700; }
+  .tabla tr.listo td { color: var(--plomo); }
+  .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+  .tecnico { margin-top: 18px; font-size: .82rem; color: var(--plomo); }
+  .tecnico code { font-family: var(--mono); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Órdenes de compra</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: proveedor, artículo, número…" aria-label="Buscar órdenes">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Qué órdenes"></div></div>
+      </div>
+      <div id="contenido"></div>
+      <p class="pie">Órdenes de compra a proveedores de los últimos dos años que todavía tienen algo sin recibir, leídas de la base de Tango (solo lectura). Atrasada: ya pasó la fecha de entrega y falta mercadería.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("ordenes-compra");
+  const { $, el, num, fecha, pedir, cajaError, fmt, fmtPrecio, norm, tokens } = HT;
+  const vista = HT.vista({ ver: "todas" });
+  let datos = null;
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    if (!datos) $("contenido").replaceChildren(HT.esqueleto(5));
+    try {
+      datos = (await pedir("/api/compras/ordenes", forzar)).datos;
+      for (const o of datos.ordenes) o._t = norm([o.numero, o.proveedor, o.codigo_proveedor, ...o.renglones.flatMap(r => [r.codigo, r.descripcion])].join(" "));
+      $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+      dibujar();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  const FILTROS = [["todas", "Con pendientes", () => true], ["atrasadas", "Atrasadas", o => o.dias_atraso > 0],
+                   ["semana", "Llegan esta semana", o => o.entrega && !(o.dias_atraso > 0) && (new Date(o.entrega + "T00:00:00") - new Date()) / 864e5 <= 7]];
+
+  function dibujar() {
+    const cont = $("contenido");
+    if (!datos.leidas) {
+      const frag = [el("p", "aviso", datos.aviso || "No se pudieron leer las órdenes de compra.")];
+      frag.push(tecnico(datos.diagnostico));
+      cont.replaceChildren(...frag);
+      $("filtros").replaceChildren();
+      return;
+    }
+    const ts = tokens($("q").value);
+    const base = datos.ordenes.filter(o => ts.every(t => o._t.includes(t)));
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const [id, titulo, f] of FILTROS) {
+      const b = el("button", "filtro", titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(id === vista.valores.ver)); b.append(el("b", "", fmt.format(base.filter(f).length)));
+      b.addEventListener("click", () => { vista.guardar({ ver: id }); dibujar(); });
+      fs.append(b);
+    }
+    const filtro = (FILTROS.find(x => x[0] === vista.valores.ver) || FILTROS[0])[2];
+    const vis = base.filter(filtro);
+    if (!vis.length) {
+      cont.replaceChildren(el("p", "aviso", datos.ordenes.length ? "No hay órdenes con eso." : "No hay órdenes de compra con mercadería pendiente de recibir."), tecnico(datos.diagnostico));
+      return;
+    }
+    const frag = [];
+    const fila = el("div", "resumen-fila"); fila.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 10px";
+    fila.append(el("p", "resumen", `${fmt.format(vis.length)} ${vis.length === 1 ? "orden" : "órdenes"} · ${fmt.format(vis.reduce((s, o) => s + o.pendientes, 0))} renglones sin recibir`));
+    const acc = el("div"); acc.style.cssText = "display:flex;gap:6px";
+    const exp = HT.botonExportar(() => HT.exportar("Órdenes de compra pendientes",
+      [["Orden"], ["Proveedor"], ["Emitida"], ["Entrega"], ["Días de atraso", "numero"], ["Artículo"], ["Descripción"], ["Pedido", "numero"], ["Recibido", "numero"], ["Falta", "numero"], ["Precio", "numero"], ["Moneda"]],
+      vis.flatMap(o => o.renglones.filter(r => r.pendiente > 0).map(r => [o.numero, o.proveedor, fecha(o.fecha), fecha(r.entrega || o.entrega), o.dias_atraso || 0,
+        r.codigo, r.descripcion, r.pedida, r.recibida, r.pendiente, r.precio, o.moneda]))), "Exportar");
+    exp.className = "boton-texto";
+    acc.append(exp, HT.botonImprimir());
+    fila.append(acc);
+    frag.push(fila);
+    for (const o of vis) frag.push(tarjeta(o));
+    frag.push(tecnico(datos.diagnostico));
+    cont.replaceChildren(...frag);
+  }
+
+  function tarjeta(o) {
+    const t = el("article", "tarjeta oc");
+    const cab = el("div", "oc-cab");
+    cab.append(el("div", "prov", o.proveedor || o.codigo_proveedor || "Proveedor sin nombre"));
+    const der = el("div", "der");
+    if (o.dias_atraso > 0) der.append(el("span", "etiqueta-estado e-atrasado", `Atrasada ${fmt.format(o.dias_atraso)} ${o.dias_atraso === 1 ? "día" : "días"}`));
+    else if (o.entrega) der.append(el("span", "etiqueta-estado e-pendiente", "Entrega " + fecha(o.entrega)));
+    if (o.importe_pendiente > 0) der.append(el("b", "", `${o.moneda} ${fmtPrecio.format(o.importe_pendiente)}`));
+    cab.append(der);
+    cab.append(el("div", "meta", `Orden ${o.numero} · emitida ${fecha(o.fecha)}` + (o.entrega ? ` · entrega ${fecha(o.entrega)}` : "") + (o.estado.length > 1 ? ` · ${o.estado}` : "")));
+    t.append(cab);
+    const tabla = el("table", "tabla");
+    const th = el("thead"); const tr = el("tr");
+    for (const [c, cl] of [["Artículo", ""], ["Pedido", "der"], ["Recibido", "der"], ["Falta", "der"], ["Precio", "der"]]) tr.append(el("th", cl, c));
+    th.append(tr);
+    const tb = el("tbody");
+    for (const r of [...o.renglones].sort((a, b) => (b.pendiente > 0) - (a.pendiente > 0))) {
+      const f = el("tr", r.pendiente > 0 ? "" : "listo");
+      const art = el("td"); const a = el("a", "", r.codigo); a.href = "/buscar?art=" + encodeURIComponent(r.codigo);
+      art.append(a, el("span", "sub", r.descripcion + (r.entrega && r.entrega !== o.entrega ? " · entrega " + fecha(r.entrega) : "")));
+      f.append(art, el("td", "der", num(r.pedida)), el("td", "der", num(r.recibida)),
+               el("td", "der" + (r.pendiente > 0 ? " pend" : ""), r.pendiente > 0 ? num(r.pendiente) : "—"),
+               el("td", "der", r.precio != null ? fmtPrecio.format(r.precio) : ""));
+      tb.append(f);
+    }
+    tabla.append(th, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla);
+    t.append(env);
+    return t;
+  }
+
+  // Para revisar en el servidor si los nombres de columna son los esperados
+  function tecnico(d) {
+    const det = el("details", "tecnico");
+    det.append(el("summary", "", "Detalle técnico"));
+    const p = (t, v) => { const x = el("p", ""); x.append(t + ": ", el("code", "", (Array.isArray(v) ? v.join(", ") : v) || "—")); det.append(x); };
+    p("Columnas de CPA35", d?.columnas_cabecera); p("Columnas de CPA36", d?.columnas_renglon); p("Unión", d?.enlace);
+    if (d?.candidatas?.length) p("Tablas con ORDEN", d.candidatas);
+    return det;
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => datos && dibujar());
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

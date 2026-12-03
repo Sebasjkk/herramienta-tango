@@ -117,6 +117,9 @@
   .res-stock small.en-camino { color: var(--patina); font-weight: 600; }
   .mov-entra { color: var(--verde); }
   .mov-sale { color: var(--oxido); }
+  .mov-alerta { color: var(--oxido); }
+  .nota.mov-fecha { margin: 0 0 1px; font-size: .78rem; }
+  .mov-alerta b { font-weight: 700; }
   .ficha-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
   .lista-mini { list-style: none; margin: 0; padding: 0; }
   .lista-mini li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--linea-suave); font-size: .92rem; }
@@ -974,7 +977,10 @@
     const tbody = el("tbody");
     for (const l of [...st.conSaldo].sort((x, y) => (x.id_partida ?? 0) - (y.id_partida ?? 0))) {
       const tr = el("tr", l.saldo < -EPS ? "neg" : "");
-      tr.append(el("td", "", l.partida || "sin número"));
+      const tdp = el("td");
+      if (l.partida) { const lk = el("a", "", l.partida); lk.href = "/partidas?q=" + encodeURIComponent(l.partida); lk.title = "Ver a quién salió esta partida"; tdp.append(lk); }
+      else tdp.textContent = "sin número";
+      tr.append(tdp);
       if (!unDep) tr.append(el("td", "", titulo(l.deposito)));
       if (hayDesp) tr.append(el("td", "", l.despacho));
       if (hayVence) tr.append(el("td", "", fecha(l.vencimiento)));
@@ -1137,31 +1143,52 @@
     }
     if (!ms.length) { s.append(el("p", "nota", "Tango no tiene movimientos de stock de este artículo.")); return s; }
     const exp = HT.botonExportar(() => HT.exportar(`Movimientos ${a.cod}`,
-      [["Fecha"], ["Comprobante"], ["Número"], ["Cliente o proveedor"], ["Partida"], ["Depósito"], ["Cantidad", "numero"]],
-      ms.map(m => [fecha(m.fecha), m.tipo, m.numero, m.tercero, m.partida, m.deposito, m.cantidad])), "Exportar");
+      [["Fecha"], ["Comprobante"], ["Número"], ["Cliente o proveedor"], ["Partida"], ["Depósito"], ["Cantidad", "numero"], ["Saldo", "numero"]],
+      ms.map((m, i) => [fecha(m.fecha), m.tipo, m.numero, m.tercero, m.partida, m.deposito, m.cantidad, conSaldo ? saldos[i] : ""])), "Exportar");
     exp.className = "boton-texto";
     cab.append(exp);
     const conPartida = ms.some(m => m.partida);
+    // Saldo despues de cada movimiento: se parte del stock de hoy y se va para atras
+    // (los movimientos vienen del mas nuevo al mas viejo). Las transferencias suman 0.
+    const st = stockDe(a.cod);
+    const saldos = []; let sal = st.total;
+    for (const m of ms) { saldos.push(sal); sal -= m.cantidad; }
+    const conSaldo = stockArt.has(a.cod) || (stockPor.get(a.cod) || []).length > 0;
+    // La primera vez (en lo que se ve) que quedo en negativo
+    let primerNeg = -1;
+    for (let i = ms.length - 1; i >= 0; i--) if (saldos[i] < -EPS) { primerNeg = i; break; }
+    if (conSaldo && primerNeg >= 0) {
+      const m = ms[primerNeg];
+      const p = el("p", "nota mov-alerta");
+      p.append(el("b", "", "Quedó en negativo"), ` el ${fecha(m.fecha)} con ${(m.tipo || m.t_comp || "").toLowerCase()} ${m.numero || ""}${m.tercero ? " (" + m.tercero + ")" : ""}: ${num(saldos[primerNeg])} ${unidad(a.um)}.`);
+      s.append(p);
+    }
     const tabla = el("table", "tabla");
     const thead = el("thead"); const trh = el("tr");
-    for (const [c, cl] of [["Comprobante", ""], ["Fecha", ""], ["Cliente o proveedor", ""], ...(conPartida ? [["Partida", ""]] : []), ["Cantidad", "der"]]) trh.append(el("th", cl, c));
+    for (const [c, cl] of [["Fecha y comprobante", ""], ["Cliente o proveedor", ""], ...(conPartida ? [["Partida", ""]] : []), ["Cantidad", "der"], ...(conSaldo ? [["Saldo", "der"]] : [])]) trh.append(el("th", cl, c));
     thead.append(trh);
     const tbody = el("tbody");
-    for (const m of ms) {
-      const tr = el("tr");
+    for (const [i, m] of ms.entries()) {
+      const tr = el("tr", conSaldo && saldos[i] < -EPS ? "neg" : "");
       const comp = el("td"); comp.append(el("div", "", m.tipo || m.t_comp)); comp.firstChild.style.fontWeight = "600";
       const nro = el("div", "nota"); nro.style.margin = "0";
       if (m.t_comp === "REM") { const l = el("a", "", m.numero); l.href = "/remitos?q=" + encodeURIComponent(m.numero); nro.append(l); }
       else nro.append(m.numero || "");
+      nro.style.whiteSpace = "nowrap";
+      comp.prepend(el("div", "nota mov-fecha", fecha(m.fecha)));
       comp.append(nro);
       const cant = el("td", "der " + (m.cantidad < 0 ? "mov-sale" : "mov-entra"), (m.cantidad > 0 ? "+" : "") + num(m.cantidad) + " " + unidad(a.um));
-      tr.append(comp, el("td", "", fecha(m.fecha)), el("td", "", m.tercero), ...(conPartida ? [el("td", "", m.partida)] : []), cant);
+      const part = el("td");
+      if (m.partida) { const l = el("a", "", m.partida); l.href = "/partidas?q=" + encodeURIComponent(m.partida); l.title = "Ver a quién salió esta partida"; part.append(l); }
+      tr.append(comp, el("td", "", m.tercero), ...(conPartida ? [part] : []), cant,
+                ...(conSaldo ? [el("td", "der", num(saldos[i]))] : []));
       tbody.append(tr);
     }
     tabla.append(thead, tbody);
     const env = el("div", "tabla-envoltura"); env.append(tabla);
     s.append(env);
-    if (ms.length >= 60) s.append(el("p", "nota", "Se ven los últimos 60."));
+    if (conSaldo) s.append(el("p", "nota", "Saldo: el stock que quedaba después de cada movimiento, calculado para atrás desde el stock de hoy (todos los depósitos)."));
+    if (ms.length >= 300) s.append(el("p", "nota", "Se ven los últimos 300."));
     return s;
   }
 

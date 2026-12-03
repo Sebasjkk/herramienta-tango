@@ -2,6 +2,17 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "3.26",
+      "fecha": "2026-12-03",
+      "cambios": [
+        "Inicio: sin el saludo; la búsqueda quedó arriba.",
+        "Stock → Trazabilidad: escribís una partida o un despacho y ves a qué clientes salió, en qué remitos y cuánto queda.",
+        "Buscar artículo → Movimientos: ahora con el saldo después de cada movimiento y aviso de cuándo quedó en negativo (se ven los últimos 300).",
+        "Importaciones → Órdenes de compra: lo pedido a proveedores que falta recibir, con las atrasadas primero.",
+        "Historial → Cambios en Tango: precios que se cambiaron directo en Tango y facturas con descuentos altos."
+      ]
+    },
+    {
       "version": "3.25",
       "fecha": "2026-12-03",
       "cambios": [
