@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Recuento de stock | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .lista-rc { list-style: none; margin: 0; padding: 0; }
   .rc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-top: 1px solid var(--linea); }
@@ -144,7 +144,7 @@
   try { conCeros = localStorage.getItem("ht_recuento_ceros") === "1"; } catch {}
   let actualizadoTango = null;
 
-  const leerNumero = t => { t = String(t ?? "").trim(); if (!t) return NaN; return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); };
+  const leerNumero = HT.leerNumero;     // "1.234,5", "3,5" o "3.5"
   const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
   const clave = (c, p) => `${c}|${p || ""}`;
   const conteo = (c, p) => rc && rc.conteos[clave(c, p)];
@@ -419,7 +419,7 @@
     const ba = el("button", "boton primario", "Planilla de ajuste para Tango"); ba.type = "button";
     ba.addEventListener("click", descargarAjuste);
     const bm = el("button", "boton", "Más opciones"); bm.type = "button"; bm.addEventListener("click", masOpciones);
-    acc.append(ba, bx, bm);
+    acc.append(ba, bx, HT.botonImprimir("Imprimir planilla"), bm);
     frag.push(acc);
 
     $("contenido").replaceChildren(...frag);

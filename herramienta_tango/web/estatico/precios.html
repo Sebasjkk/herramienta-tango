@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Listas de precios | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
 
   /* Listas */
@@ -527,7 +527,7 @@
       actual.renglones.flatMap(r => [
         ...(r.precio > 0 || !(r.especiales || []).length ? [[r.codigo_articulo, r.descripcion, "Todos", l.moneda, r.precio, HT.fecha(r.modificado)]] : []),
         ...(r.especiales || []).map(e => [r.codigo_articulo, r.descripcion, e.razon_social || e.codigo_cliente, l.moneda, e.precio, HT.fecha(r.modificado)]),
-      ]))));
+      ]))), HT.botonImprimir());
     if (HT.esAdmin() && puedeEditar()) {
       const aj = el("button", "boton chico", "Subir o bajar precios"); aj.type = "button";
       aj.addEventListener("click", () => ventanaAjuste({ id: l.id, nombre: l.nombre, total: actual.renglones.length, filtradas: tokens(ui.q.value).length ? filasFiltradas() : null }));
@@ -726,11 +726,7 @@
   }
 
   // "1.234,56" o "1234,56" (coma decimal) o "1234.56" (punto decimal, si no hay coma)
-  const leerPrecio = t => {
-    const x = String(t).trim();
-    const n = Number(x.includes(",") ? x.replace(/\./g, "").replace(",", ".") : x);
-    return x && Number.isFinite(n) ? n : NaN;
-  };
+  const leerPrecio = HT.leerNumero;
 
   function editorPrecio(r, m, li) {
     const caja = el("div", "editor-precio");
@@ -750,9 +746,17 @@
     campo.addEventListener("keydown", e => { if (e.key === "Enter" && !guardar.disabled) guardar.click(); if (e.key === "Escape") cancelar.click(); });
     cancelar.addEventListener("click", () => { editando = null; render(); });
     guardar.addEventListener("click", async () => {
+      const nuevo = leerPrecio(campo.value);
+      // Un cambio grande (un cero de más o de menos, la coma en otro lado) se confirma antes de mandarlo a Tango
+      if (m.precio > 0 && (nuevo > m.precio * 1.5 || nuevo < m.precio * 0.5)) {
+        const pct = Math.round((nuevo / m.precio - 1) * 100);
+        const si = await HT.confirmar({ titulo: "¿El precio está bien?", texto: `Es un cambio grande: ${pct > 0 ? "+" : ""}${fmt.format(pct)} %.`,
+          filas: [["Artículo", r.codigo_articulo], ["Precio actual", fmtPrecio.format(m.precio)], ["Precio nuevo", fmtPrecio.format(nuevo)]],
+          nota: "Se guarda en Tango. Después se puede deshacer.", ok: "Sí, cambiarlo" });
+        if (!si) { campo.focus(); return; }
+      }
       guardar.disabled = true; guardar.textContent = "Guardando…";
       try {
-        const nuevo = leerPrecio(campo.value);
         await escribir("/api/precios/cambiar", { renglon: r.id, precio: nuevo, cliente: m.cliente });
         editando = null; await abrirLista(actual.lista.id, true);
         ofrecerDeshacerCambio(r, m, nuevo);
@@ -818,9 +822,19 @@
       boton.disabled = true; boton.textContent = "Agregando…";
       try {
         const cli = actual.cliente;
-        await escribir("/api/precios/agregar", { lista: actual.lista.id, articulo: codigo, precio: leerPrecio(precio.value),
+        const idLista = actual.lista.id, agregado = codigo;
+        await escribir("/api/precios/agregar", { lista: idLista, articulo: codigo, precio: leerPrecio(precio.value),
                                                  cliente: cli ? cli.id : null, codigo_cliente: cli ? cli.codigo : "" });
-        await abrirLista(actual.lista.id, true);
+        await abrirLista(idLista, true);
+        // Deshacer = quitarlo de nuevo (otro cambio normal, queda en el registro)
+        const nuevoR = actual && actual.lista.id === idLista ? actual.renglones.find(x => x.codigo_articulo === agregado) : null;
+        if (nuevoR) HT.avisar(`${agregado} agregado a la lista`, { texto: "Deshacer", alTocar: async () => {
+          try {
+            await escribir("/api/precios/quitar", { renglon: nuevoR.id });
+            if (actual && actual.lista.id === idLista) await abrirLista(idLista, true);
+            HT.avisar(`${agregado} se quitó de la lista`);
+          } catch (e) { alert("No se pudo deshacer: " + e.message); }
+        } });
       } catch (e) { alertar(t, e.message); boton.disabled = false; boton.textContent = "Agregar"; }
     });
     t.append(fila, sug, elegido);

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Importaciones | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .barra .filtros { margin-top: 10px; }
   .explica { margin: 8px 2px 0; font-size: .86rem; color: var(--plomo); max-width: 75ch; }
@@ -123,7 +123,10 @@
   const stock = new Map();           // codigo -> saldo en Central
   let elegida = params.get("ver") || null;
   let abiertaInicial = false;
-  let filtro = vista === "camino" ? "todo" : "abiertas";
+  // El filtro elegido queda recordado (uno para Carpetas y otro para En camino)
+  const claveFiltro = vista === "camino" ? "fc" : "f";
+  const recordada = HT.vista({ [claveFiltro]: vista === "camino" ? "todo" : "abiertas" });
+  let filtro = recordada.valores[claveFiltro];
 
   const conFalta = c => c.renglones.some(r => r.falta > EPS);
   const pendiente = c => !c.cerrada && !c.sin_movimiento && conFalta(c);
@@ -157,6 +160,7 @@
       { id: "sin-stock", titulo: "Sin stock hoy", f: x => !(stock.get(x.cod) > EPS), ayuda: "Artículos que hoy no tienen stock en Central y vienen en camino." },
     ],
   };
+  if (!FILTROS[vista].some(x => x.id === filtro)) filtro = FILTROS[vista][0].id;
 
   // ---------------------------------------------------------------- datos
   async function cargar(forzar) {
@@ -191,7 +195,7 @@
       if (!n && x !== FILTROS[vista][0] && x.id !== filtro) continue;   // lo que esta en cero no se muestra
       const b = el("button", "filtro", x.titulo); b.type = "button";
       b.setAttribute("aria-pressed", String(x.id === filtro)); b.append(el("b", "", fmt.format(n)));
-      b.addEventListener("click", () => { filtro = x.id; render(); });
+      b.addEventListener("click", () => { filtro = x.id; recordada.guardar({ [claveFiltro]: filtro }); render(); });
       cont.append(b);
     }
     $("explica").textContent = FILTROS[vista].find(x => x.id === filtro).ayuda;

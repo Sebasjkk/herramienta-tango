@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Clientes | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .barra .filtros { margin-top: 10px; }
   .lista-cli { list-style: none; margin: 0; padding: 0; }
@@ -120,7 +120,8 @@
   let clientes = [];
   const pedidosDe = new Map(), cotizDe = new Map(), preciosDe = new Map(), remitosDe = new Map();
   const avances = new Map();          // id de pedido -> avance de entrega (solo pendientes)   // codigo de cliente -> [...]
-  let filtro = "todos";
+  const recordada = HT.vista({ filtro: "todos" });   // el filtro elegido queda recordado
+  let filtro = recordada.valores.filtro;
   const params = new URLSearchParams(location.search);
   let elegido = params.get("ver") || null;          // codigo del cliente
   let abiertoInicial = false;
@@ -133,6 +134,7 @@
     { id: "cotiz", titulo: "Con cotizaciones en curso", f: c => (cotizDe.get(c.codigo) || []).some(enCurso) },
     { id: "precios", titulo: "Con precios especiales", f: c => (preciosDe.get(c.codigo) || []).length > 0 },
   ];
+  if (!FILTROS.some(f => f.id === filtro)) filtro = "todos";
 
   // ---------------------------------------------------------------- datos
   const agrupar = (mapa, filas, clave) => { mapa.clear(); for (const x of filas) { const k = (x[clave] || "").trim(); if (!k) continue; if (!mapa.has(k)) mapa.set(k, []); mapa.get(k).push(x); } };
@@ -177,7 +179,7 @@
       if (f.id !== "todos" && f.id !== filtro && !n) continue;
       const b = el("button", "filtro", f.titulo); b.type = "button";
       b.setAttribute("aria-pressed", String(f.id === filtro)); b.append(el("b", "", fmt.format(n)));
-      b.addEventListener("click", () => { filtro = f.id; render(); });
+      b.addEventListener("click", () => { filtro = f.id; recordada.guardar({ filtro }); render(); });
       fs.append(b);
     }
     const lista = base.filter(FILTROS.find(f => f.id === filtro).f);

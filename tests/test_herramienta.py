@@ -277,7 +277,7 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(estado, 200)
         self.assertIn(b"Stock por partida", cuerpo)
         _, inicio = self._get("/")
-        self.assertIn(b"<h1>Inicio</h1>", inicio)            # el inicio es el resumen
+        self.assertIn(b"<h1 id=\"saludo\">Inicio</h1>", inicio)   # el inicio es el resumen (el titulo pasa a ser el saludo)
         estado, buscar = self._get("/buscar")
         self.assertEqual(estado, 200)
         self.assertIn(b"/etiqueta-codigo.js", buscar)       # codigo de barras en la ficha del articulo

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Buscar artículo | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <link rel="stylesheet" href="/etiqueta-codigo.css">
 <style>
   /* Lista de resultados */
@@ -266,16 +266,18 @@
     { id: "camino", titulo: "En camino", f: a => (importDe(a.cod) || {}).en_camino > EPS },
   ];
   const params = new URLSearchParams(location.search);
-  let filtro = FILTROS.some(f => f.id === params.get("f")) ? params.get("f") : "todos";
+  // Filtro, grupo y orden quedan en la direccion y en el equipo (para la proxima vez que se abre)
+  const recordada = HT.vista({ f: "todos", g: "todos", orden: "" });
+  let filtro = FILTROS.some(f => f.id === recordada.valores.f) ? recordada.valores.f : "todos";
   // Grupos (como las hojas del inventario Excel). El grupo de cada articulo lo da la Herramienta del
   // servidor: la hoja del Excel donde esta o, si no esta, lo que se deduce del codigo y la unidad.
   const GRUPOS = ["Polvos", "Alambres", "Repuestos", "Soldadura", "Otros"];
-  let grupoSel = GRUPOS.includes(params.get("g")) ? params.get("g") : "todos";
+  let grupoSel = GRUPOS.includes(recordada.valores.g) ? recordada.valores.g : "todos";
   let gruposPor = new Map();   // codigo -> grupo
   let gruposExcel = null;      // {cargado, cargado_por, archivo, articulos} del Excel subido (null = no hay)
   const grupoDe = a => gruposPor.get(a.cod) || "Otros";
   const selOrden = $("orden");                  // se muestra junto a la cantidad de resultados
-  let orden = params.get("orden") || "";        // "" = automatico: parecidos si hay texto, A-Z si no
+  let orden = recordada.valores.orden || "";     // "" = automatico: parecidos si hay texto, A-Z si no
   const EPS = 0.0001;
   let arts = new Map();        // codigo -> articulo
   let stockPor = new Map();    // codigo -> [lotes]
@@ -294,7 +296,7 @@
     errores = [];
     let guardadoMasViejo = null;
     const consulta = (ruta, indexar, clave) => {
-      const usar = d => { indexar(d.datos); cargado[clave] = true; render(); return d; };
+      const usar = d => { indexar(d.datos); cargado[clave] = true; render(); revisarLeido(); return d; };
       const previo = d => {
         usar(d);
         if (!guardadoMasViejo || d.actualizado < guardadoMasViejo.actualizado) guardadoMasViejo = d;
@@ -417,6 +419,7 @@
 
   // Lo elegido (texto, filtro, orden, articulo) queda en la direccion: se puede recargar o mandar el link
   function guardarEnUrl() {
+    recordada.guardar({ f: filtro, g: grupoSel, orden });
     const p = new URLSearchParams();
     const q = $("q").value.trim();
     if (q) p.set("q", q);
@@ -1251,18 +1254,31 @@
     try {
       const textos = await Escaner.leerFoto(archivo);
       if (!textos.length) { aviso.className = "mensaje-error escaneo"; aviso.textContent = "No se pudo leer ningún código. Probá de nuevo, más cerca y con el código derecho y bien iluminado."; return; }
-      const r = resolverCodigo(textos);
-      if (r) {
-        aviso.textContent = `Leído: ${textos.join(" · ")}` + (r.partida ? ` (partida ${r.partida})` : "");
-        $("q").value = r.partida || r.cod; $("limpiar").hidden = false;
-        abrir(r.cod); render();
-      } else {
-        aviso.className = "mensaje-error escaneo";
-        aviso.textContent = `Leído: ${textos.join(" · ")}. No coincide con ningún artículo ni partida de Tango.`;
-        $("q").value = textos[0]; $("limpiar").hidden = false; render();
-      }
+      usarLeido(textos);
     } catch (e) { aviso.className = "mensaje-error escaneo"; aviso.textContent = e.message; }
   });
+  function usarLeido(textos) {
+    const aviso = $("escaneo");
+    aviso.hidden = false; aviso.className = "nota escaneo";
+    const r = resolverCodigo(textos);
+    if (r) {
+      aviso.textContent = `Leído: ${textos.join(" · ")}` + (r.partida ? ` (partida ${r.partida})` : "");
+      $("q").value = r.partida || r.cod; $("limpiar").hidden = false;
+      abrir(r.cod); render();
+    } else {
+      aviso.className = "mensaje-error escaneo";
+      aviso.textContent = `Leído: ${textos.join(" · ")}. No coincide con ningún artículo ni partida de Tango.`;
+      $("q").value = textos[0]; $("limpiar").hidden = false; render();
+    }
+  }
+  // /buscar?leido=...: lo escaneado desde otra pantalla (Inicio, Ctrl K). Se resuelve cuando estan los articulos y el stock.
+  let leidoPendiente = params.get("leido") ? params.get("leido").split(/\r?\n/).filter(Boolean) : null;
+  if (leidoPendiente) history.replaceState(null, "", location.pathname);
+  function revisarLeido() {
+    if (!leidoPendiente || !cargado.articulos || !cargado.stock) return;
+    const t = leidoPendiente; leidoPendiente = null;
+    usarLeido(t);
+  }
 
   if (params.get("q")) $("q").value = params.get("q");
   // /buscar?art=<codigo>: abrir directo la ficha (links desde Inicio, Cotizaciones o compartidos)

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Faltantes repuestos | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .acciones-pagina { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 2px 4px; }
   .grupos { display: grid; gap: 12px; margin-top: 12px; }
@@ -89,7 +89,8 @@
                    ["hay_stock", "Hay stock"], ["cerrado", "Cerrados"], ["sugeridos", "Sugeridos desde pedidos"]];
   const CLASE = { falta_pedir: "e-falta-pedir", en_camino: "e-en-camino", hay_stock: "e-hay-stock", cerrado: "e-cerrado" };
   const params = new URLSearchParams(location.search);
-  let datos = null, filtro = params.get("ver") || "abiertos", mostrar = POR_PAGINA;
+  const recordada = HT.vista({ ver: "abiertos" });   // el filtro elegido queda recordado
+  let datos = null, filtro = FILTROS.some(f => f[0] === recordada.valores.ver) ? recordada.valores.ver : "abiertos", mostrar = POR_PAGINA;
   if (!FILTROS.some(f => f[0] === filtro)) filtro = "abiertos";
 
   const cant = (n, u) => n === null || n === undefined ? "" : `${num(n)}${u ? " " + unidad(u) : ""}`;
@@ -129,12 +130,12 @@
       b.setAttribute("aria-pressed", String(id === filtro)); b.append(el("b", "", fmt.format(n)));
       b.addEventListener("click", () => {
         filtro = id; mostrar = POR_PAGINA;
-        history.replaceState(history.state, "", id === "abiertos" ? "/faltantes" : "/faltantes?ver=" + id);
+        recordada.guardar({ ver: id });
         render();
       });
       fs.append(b);
     }
-    $("exportar").replaceChildren(HT.botonExportar(exportar));
+    $("exportar").replaceChildren(HT.botonExportar(exportar), " ", HT.botonImprimir());
     if (filtro === "sugeridos") { renderSugeridos(sug); return; }
     const vis = base.filter(r => enFiltro(r, filtro));
     const cont = $("contenido");
@@ -303,7 +304,7 @@
         try {
           const x = (await escribir("/api/faltantes/guardar", cuerpo)).datos;
           cerrarV(); avisar(nuevo ? `${x.codigo} agregado` : `${x.codigo} guardado`);
-          if (desdeSugerido) { filtro = "abiertos"; history.replaceState(history.state, "", "/faltantes"); }
+          if (desdeSugerido) { filtro = "abiertos"; recordada.guardar({ ver: filtro }); }
           cargar(false);
         } catch (err) { error(err.message); ok.disabled = false; }
       });

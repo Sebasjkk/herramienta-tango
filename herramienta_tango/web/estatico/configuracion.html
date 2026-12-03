@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Configuración | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .conf-grilla { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 16px; align-items: start; }
   .conf-columna { display: grid; gap: 16px; }
@@ -46,7 +46,7 @@
   .interruptor span { position: absolute; inset: 0; border-radius: 999px; background: var(--linea); transition: background var(--rapido); }
   .interruptor span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
     background: #fff; transition: transform var(--rapido); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
-  .interruptor input:checked + span { background: var(--patina); }
+  .interruptor input:checked + span { background: var(--patina-fondo); }
   .interruptor input:checked + span::after { transform: translateX(20px); }
   .interruptor input:focus-visible + span { outline: 3px solid var(--patina); outline-offset: 2px; }
 
@@ -78,7 +78,7 @@
   .paso:first-of-type { border-top: 0; padding-top: 4px; }
   .paso-num { grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
               font-size: .9rem; background: var(--patina-suave); color: var(--patina); }
-  .paso.hecho .paso-num { background: var(--patina); color: var(--sobre-color); }
+  .paso.hecho .paso-num { background: var(--patina-fondo); color: var(--sobre-color); }
   .paso h3 { font-size: 1rem; margin: 3px 0 2px; }
   .encontrado { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 0; }
   .encontrado strong { font-weight: 650; }

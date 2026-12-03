@@ -3,48 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Inicio | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
-  .fecha-hoy { font-size: .9rem; color: var(--plomo); margin: 4px 0 0; }
-  .buscador-rapido { margin: 14px 0 22px; }
-  .inicio { max-width: 760px; }
-  .inicio h2 { font-size: .8rem; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--plomo); margin: 0 0 8px; }
+  /* Inicio: titulo y buscador arriba; "Para atender" a la izquierda; estado y recientes a la derecha */
+  .cab-inicio { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; padding: 22px 0 18px; }
+  @media (min-width: 960px) { .cab-inicio { padding-top: 30px; } }
+  .cab-inicio h1 { font-size: 2rem; }
+  .fecha-hoy { font: .76rem var(--mono); color: var(--plomo); margin: 4px 0 0; text-transform: lowercase; }
+  .buscador-rapido { flex: 1 1 340px; max-width: 540px; }
+  .buscador-rapido input { padding-right: 84px; }
+  .buscador-rapido kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--tenue);
+                         border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; pointer-events: none; }
+  .buscador-rapido .escanear { right: 8px; }
+  .buscador-rapido:has(.escanear) kbd { display: none; }
 
-  /* Para atender: un renglon por tema, solo los que tienen algo. Lo urgente primero y en ambar. */
-  .atender { padding: 4px 0; margin-bottom: 26px; }
-  .atender ul { list-style: none; margin: 0; padding: 0; }
+  .tablero { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  @media (max-width: 1099px) { .tablero { grid-template-columns: 1fr; } }
+  .panel-tit { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 18px 20px 6px; }
+  .panel-tit h2 { margin: 0; font-size: .72rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--plomo); }
+  .panel-tit span { font: .74rem var(--mono); color: var(--tenue); }
+
+  /* Para atender: un renglon por tema con su color, solo los que tienen algo. Lo urgente primero. */
+  .atender { padding-bottom: 8px; }
+  .atender ul { list-style: none; margin: 0; padding: 0 12px; }
   .atender li + li { border-top: 1px solid var(--linea-suave); }
-  .item { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 2px 12px; padding: 12px 18px;
-          color: inherit; text-decoration: none; }
-  .item:hover .item-tit { color: var(--patina); }
-  .item-num { grid-row: 1 / span 2; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; text-align: right;
-              font-variant-numeric: tabular-nums; color: var(--grafito); }
-  .item.urgente .item-num { color: var(--ambar); }
+  .item { --c: var(--patina); display: grid; grid-template-columns: 4px 84px minmax(0, 1fr) auto; align-items: center; gap: 2px 16px;
+          padding: 14px 8px; color: inherit; text-decoration: none; border-radius: 12px; transition: background var(--rapido); }
+  .item:hover { background: var(--papel-2); }
+  .item-barra { grid-row: 1 / span 2; align-self: stretch; min-height: 40px; border-radius: 4px; background: var(--c); }
+  .item.urgente .item-barra { box-shadow: 0 0 14px var(--c); }
+  .item-num { grid-row: 1 / span 2; font: 700 2.1rem/1 var(--mono); letter-spacing: -0.05em; color: var(--c); }
   .item-tit { font-weight: 600; }
-  .item-sub { grid-column: 2; font-size: .82rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .item-ir { grid-column: 3; grid-row: 1 / span 2; color: var(--plomo); }
-  .item-ir svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .atender .esqueleto { padding: 8px 18px; }
-  .al-dia { display: flex; align-items: center; gap: 10px; padding: 16px 18px; margin: 0; color: var(--plomo); }
-  .al-dia b { color: var(--verde); font-size: 1.2rem; }
-  .fallas { font-size: .82rem; color: var(--plomo); padding: 10px 18px 12px; margin: 0; border-top: 1px solid var(--linea-suave); }
+  .item-sub { grid-column: 3; font-size: .84rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .item-chip { grid-column: 4; grid-row: 1 / span 2; font: 600 .68rem var(--mono); letter-spacing: .06em; padding: 4px 10px; border-radius: 999px;
+               color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
+  .c-ambar { --c: var(--ambar); } .c-lima { --c: var(--lima); } .c-azul { --c: var(--azul); } .c-violeta { --c: var(--patina); } .c-rojo { --c: var(--oxido); }
+  .atender .esqueleto { padding: 8px 8px; }
+  .al-dia { display: flex; align-items: center; gap: 12px; padding: 18px 8px; margin: 0; color: var(--plomo); }
+  .al-dia b { color: var(--verde); font-size: 1.3rem; }
+  .fallas { font-size: .82rem; color: var(--plomo); padding: 10px 20px 6px; margin: 0; border-top: 1px solid var(--linea-suave); }
   .fallas[hidden] { display: none; }
 
-  /* Abiertos hace poco: accesos rapidos */
-  .recientes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
-  .recientes a { display: flex; flex-direction: column; max-width: 240px; padding: 8px 12px; border: 1px solid var(--linea);
-                 border-radius: var(--radio-chico); background: var(--papel); color: inherit; text-decoration: none; }
-  .recientes a:hover { border-color: var(--patina); }
-  .recientes b { font-size: .88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .recientes small { font-size: .75rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .consejo-app { font-size: .85rem; color: var(--plomo); margin: 0 0 20px; }
-  @media (max-width: 520px) { .item { grid-template-columns: 48px 1fr auto; padding: 12px 14px; } .item-num { font-size: 1.25rem; } }
+  .lado { display: grid; gap: 20px; }
+  .estado-tango { display: flex; align-items: center; gap: 14px; padding: 18px 20px; }
+  .estado-tango .pulso { width: 12px; height: 12px; border-radius: 50%; background: var(--tenue); flex: none; }
+  .estado-tango.ok .pulso { background: #22C55E; box-shadow: 0 0 0 6px rgba(34, 197, 94, .14), 0 0 18px rgba(34, 197, 94, .8); }
+  .estado-tango.mal .pulso { background: var(--oxido); box-shadow: 0 0 0 6px var(--oxido-suave), 0 0 18px var(--oxido); }
+  .estado-tango b { display: block; font-weight: 600; }
+  .estado-tango small { font: .74rem var(--mono); color: var(--plomo); }
+  .estado-tango .boton-texto { margin-left: auto; }
+
+  /* Abiertos hace poco */
+  .recientes { padding: 0 12px 10px; }
+  .recientes a { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 10px 8px;
+                 color: inherit; text-decoration: none; border-radius: 10px; }
+  .recientes a + a { border-top: 1px solid var(--linea-suave); }
+  .recientes a:hover { background: var(--papel-2); }
+  .recientes i { font: 500 .66rem var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--tenue); font-style: normal; }
+  .recientes b { font-size: .88rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recientes small { grid-column: 2; font-size: .74rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -8px; }
+  .sin-recientes { padding: 4px 20px 18px; margin: 0; font-size: .84rem; color: var(--tenue); }
+  .consejo-app { font-size: .85rem; color: var(--plomo); margin: 18px 0 0; }
+  @media (max-width: 599px) {
+    .item { grid-template-columns: 4px 56px minmax(0, 1fr); padding: 12px 6px; gap: 2px 12px; }
+    .item-num { font-size: 1.6rem; }
+    .item-chip { display: none; }
+    .cab-inicio h1 { font-size: 1.6rem; }
+  }
 </style>
 </head>
 <body>
@@ -52,38 +83,45 @@
   <nav class="app-nav" id="app-nav"></nav>
   <div class="app-principal">
     <div class="pagina">
-      <header class="cabecera">
-        <div class="cabecera-sup">
-          <div>
-            <h1>Inicio</h1>
-            <p class="fecha-hoy" id="hoy"></p>
-          </div>
-          <div class="datos"><span id="datos">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+      <header class="cab-inicio">
+        <div>
+          <h1 id="saludo">Inicio</h1>
+          <p class="fecha-hoy" id="hoy"></p>
         </div>
+        <form class="buscador buscador-rapido" id="form-buscar" action="/buscar" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <label for="q" style="position:absolute;left:-9999px">Buscar artículo</label>
+          <input id="q" name="q" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                 placeholder="Buscar artículo: código, descripción o partida" enterkeyhint="search">
+          <button type="button" class="escanear" id="escanear" title="Escanear una etiqueta (sacar o elegir una foto)" aria-label="Escanear una etiqueta">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7.5 9v6M10.5 9v6M13 9v6M16.5 9v6"/></svg>
+          </button>
+        </form>
       </header>
 
-      <form class="buscador buscador-rapido" id="form-buscar" action="/buscar" role="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
-        <label for="q" style="position:absolute;left:-9999px">Buscar artículo</label>
-        <input id="q" name="q" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-               placeholder="Buscar artículo: código, descripción o partida" enterkeyhint="search">
-      </form>
-
-      <div class="inicio">
-        <h2 id="titulo-atender">Para atender</h2>
+      <div class="tablero">
         <section class="tarjeta atender" aria-labelledby="titulo-atender">
+          <div class="panel-tit"><h2 id="titulo-atender">Para atender</h2><span id="cuando"></span></div>
           <ul id="atender"></ul>
           <p class="fallas" id="fallas" hidden></p>
         </section>
 
-        <div id="bloque-recientes" hidden>
-          <h2>Abiertos hace poco</h2>
-          <nav class="recientes" id="recientes" aria-label="Abiertos hace poco"></nav>
+        <div class="lado">
+          <section class="tarjeta estado-tango" id="estado-tango" aria-live="polite">
+            <span class="pulso"></span>
+            <span><b id="estado-texto">Conectando…</b><small id="datos">Consultando Tango…</small></span>
+            <button type="button" class="boton-texto" id="actualizar">Actualizar</button>
+          </section>
+          <section class="tarjeta" aria-labelledby="titulo-recientes">
+            <div class="panel-tit"><h2 id="titulo-recientes">Abiertos hace poco</h2></div>
+            <nav class="recientes" id="recientes" aria-label="Abiertos hace poco"></nav>
+            <p class="sin-recientes" id="sin-recientes" hidden>Lo que abras (artículos, clientes, pedidos) aparece acá para volver de un toque.</p>
+          </section>
         </div>
-        <p class="consejo-app" id="consejo-app" hidden></p>
       </div>
+      <p class="consejo-app" id="consejo-app" hidden></p>
 
-      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta, lo más urgente primero (en color). Lo que no tiene nada pendiente no aparece. Tocá un renglón para ver el detalle.</p>
+      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta, lo más urgente primero (con brillo). Lo que no tiene nada pendiente no aparece. Tocá un renglón para ver el detalle.</p>
     </div>
   </div>
 </div>
@@ -104,13 +142,20 @@
   const plural = (n, uno, varios) => n === 1 ? uno : varios;
   const enDias = n => n <= 0 ? "hoy" : n === 1 ? "mañana" : `en ${n} días`;
 
-  $("hoy").textContent = new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })
-    .replace(/^./, c => c.toUpperCase());
+  // Saludo segun la hora y la fecha, como en una consola: "jueves 3 de diciembre · 09:51"
+  const ahora = new Date();
+  $("saludo").textContent = ahora.getHours() < 13 ? "Buen día" : ahora.getHours() < 20 ? "Buenas tardes" : "Buenas noches";
+  if (HT.nombre()) $("saludo").textContent += ", " + HT.nombre().split(" ")[0];
+  $("hoy").textContent = ahora.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" }) + " · " + HT.hora(ahora);
+  $("escanear").addEventListener("click", () => HT.escanearYBuscar());
 
   // ---------------------------------------------------------------- para atender
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
   // El orden es fijo dentro de cada grupo (urgentes arriba) para que no salten de lugar.
   const TEMAS = ["ped", "cot", "rem", "rep", "mez", "imp", "neg"];
+  // Color y rotulo de cada tema (la barra, el numero y la etiqueta de la derecha)
+  const COLOR = { ped: "c-ambar", cot: "c-azul", rem: "c-violeta", rep: "c-lima", mez: "c-violeta", imp: "c-azul", neg: "c-rojo" };
+  const ROTULO = { ped: "PEDIDOS", cot: "VENTAS", rem: "REMITOS", rep: "STOCK", mez: "MEZCLAS", imp: "IMPORT.", neg: "STOCK" };
   const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
   const estado = new Map();       // id -> { n, tit, sub, href, urgente } | null (nada pendiente) | "falla"
   let primeraVez = true;
@@ -125,12 +170,13 @@
     }
     primeraVez = false;
     const items = TEMAS.map(id => [id, estado.get(id)]).filter(([, x]) => x && x !== "falla");
+    $("cuando").textContent = items.length ? `${items.length} ${plural(items.length, "tema", "temas")}` : "";
     items.sort((a, b) => (b[1].urgente ? 1 : 0) - (a[1].urgente ? 1 : 0));
     ul.replaceChildren();
-    for (const [, x] of items) {
-      const a = el("a", "item" + (x.urgente ? " urgente" : "")); a.href = x.href;
-      const ir = el("span", "item-ir"); ir.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-      a.append(el("span", "item-num", fmt.format(x.n)), el("span", "item-tit", x.tit), el("span", "item-sub", x.sub || ""), ir);
+    for (const [id, x] of items) {
+      const a = el("a", "item " + COLOR[id] + (x.urgente ? " urgente" : "")); a.href = x.href;
+      a.append(el("span", "item-barra"), el("span", "item-num", String(fmt.format(x.n)).padStart(2, "0")), el("span", "item-tit", x.tit),
+               el("span", "item-sub", x.sub || ""), el("span", "item-chip", x.urgente ? "URGENTE" : ROTULO[id]));
       const li = el("li"); li.append(a); ul.append(li);
     }
     if (!items.length && listos.length === TEMAS.length) {
@@ -259,19 +305,22 @@
   const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización" };
   function abiertos() {
     const r = HT.recientes(6);
-    $("bloque-recientes").hidden = !r.length;
+    $("sin-recientes").hidden = !!r.length;
+    $("recientes").hidden = !r.length;
     $("recientes").replaceChildren(...r.map(x => {
       const a = el("a"); a.href = x.href; a.title = x.titulo;
-      a.append(el("b", "", x.titulo), el("small", "", [TIPOS_REC[x.tipo], x.sub].filter(Boolean).join(" · ")));
+      a.append(el("i", "", TIPOS_REC[x.tipo] || ""), el("b", "", x.titulo));
+      if (x.sub) a.append(el("small", "", x.sub));
       return a;
     }));
   }
 
   // ---------------------------------------------------------------- carga
   let guardadoMasViejo = null, cargando = false;
+  const textoDatos = d => HT.textoDatos(d).replace("Datos de Tango de las", "datos de las");
   function anotarGuardado(d) {
     if (!guardadoMasViejo || d.actualizado < guardadoMasViejo.actualizado) guardadoMasViejo = d;
-    if (cargando) $("datos").textContent = HT.textoDatos(guardadoMasViejo);
+    if (cargando) $("datos").textContent = textoDatos(guardadoMasViejo);
   }
   async function cargar(forzar) {
     $("datos").textContent = "Consultando Tango…";
@@ -280,8 +329,8 @@
     const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(),
                                   remitosSinFacturar(forzar), importaciones(forzar)])).filter(Boolean);
     cargando = false;
-    $("datos").textContent = r.length ? HT.textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
-      : guardadoMasViejo ? HT.textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";
+    $("datos").textContent = r.length ? textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
+      : guardadoMasViejo ? textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";
   }
 
   if (HT.esCelular && !HT.instalada) {
@@ -289,6 +338,13 @@
     $("consejo-app").innerHTML = "Para tenerlo como app: en Chrome, menú ⋮ › <strong>Agregar a la pantalla principal</strong>. En iPhone, en Safari: Compartir › <strong>Agregar a inicio</strong>.";
   }
   $("actualizar").addEventListener("click", () => cargar(true));
+  const espejo = () => {
+    const c = $("conexion"); if (!c) return;
+    $("estado-texto").textContent = c.textContent;
+    $("estado-tango").className = "tarjeta estado-tango " + (c.classList.contains("ok") ? "ok" : c.classList.contains("mal") ? "mal" : "");
+  };
+  new MutationObserver(espejo).observe($("conexion"), { childList: true, characterData: true, subtree: true, attributes: true });
+  espejo();
   $("form-buscar").addEventListener("submit", e => { if (!$("q").value.trim()) e.preventDefault(); });
   dibujar();
   cargar(false);

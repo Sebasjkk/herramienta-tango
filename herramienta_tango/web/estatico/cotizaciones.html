@@ -3,21 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Cotizaciones | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .explica { margin: 8px 0 0; font-size: .86rem; max-width: 70ch; }
   .pestanas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
   .pestana { font: inherit; font-size: .88rem; font-weight: 600; min-height: 36px; padding: 4px 14px; border-radius: 999px;
     border: 1px solid var(--linea); background: var(--papel); color: var(--plomo); cursor: pointer; }
   .pestana b { font-variant-numeric: tabular-nums; margin-left: 4px; color: var(--grafito); }
-  .pestana[aria-selected="true"] { background: var(--patina); border-color: var(--patina); color: var(--sobre-color); }
-  .pestana[aria-selected="true"] b { color: var(--sobre-color); }
   @media (max-width: 599px) {   /* celular: una sola fila que se desliza */
     .pestanas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
     .pestanas::-webkit-scrollbar { display: none; }
@@ -137,7 +135,9 @@
   const textoEstado = c => claseEstado(c) === "vencida" ? "Vencida" : c.estado_texto;
 
   let cots = [];
-  let grupo = "autorizada";
+  // La pestaña elegida queda recordada (en la direccion y en el equipo)
+  const recordada = HT.vista({ grupo: "autorizada" });
+  let grupo = GRUPOS.some(g => g.id === recordada.valores.grupo) ? recordada.valores.grupo : "autorizada";
   let elegida = null;
   const renglones = new Map();   // numero -> lista | "cargando" | Error
 
@@ -250,7 +250,7 @@
       const b = el("button", "pestana", g.titulo); b.type = "button"; b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(g.id === grupo));
       b.append(el("b", "", n));
-      b.addEventListener("click", () => { grupo = g.id; elegida = null; render(); });
+      b.addEventListener("click", () => { grupo = g.id; recordada.guardar({ grupo }); elegida = null; render(); });
       p.append(b);
     }
     const g = GRUPOS.find(x => x.id === grupo);

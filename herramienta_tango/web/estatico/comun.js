@@ -87,37 +87,51 @@ window.HT = (() => {
     return (pags.find(m => m.id === ultima) || pags[0]).href;
   }
 
-  // ---------------------------------------------------------------- tema (claro / oscuro)
-  // "auto" sigue lo que tenga elegido el equipo (Windows o el celular). Cada equipo lo recuerda.
-  const TEMAS = [["auto", "Automático"], ["claro", "Claro"], ["oscuro", "Oscuro"]];
-  const leerTema = () => { try { return localStorage.getItem("ht_tema") || "auto"; } catch { return "auto"; } };
+  // ---------------------------------------------------------------- tema (oscuro / claro) y tamaño de letra
+  // El oscuro es el predeterminado. "auto" sigue lo que tenga elegido el equipo (Windows o el celular).
+  // Cada equipo lo recuerda. Cada pagina lo aplica antes de dibujarse (script en el <head>).
+  const TEMAS = [["oscuro", "Oscuro"], ["claro", "Claro"], ["auto", "Automático"]];
+  const LETRAS = [["normal", "Normal"], ["grande", "Grande"]];
+  const leerTema = () => { try { return localStorage.getItem("ht_tema") || "oscuro"; } catch { return "oscuro"; } };
+  const leerLetra = () => { try { return localStorage.getItem("ht_letra") || "normal"; } catch { return "normal"; } };
   const oscuroDelEquipo = window.matchMedia("(prefers-color-scheme: dark)");
   function aplicarTema(tema) {
     const raiz = document.documentElement;
-    if (tema === "auto") delete raiz.dataset.tema; else raiz.dataset.tema = tema;
+    raiz.dataset.tema = tema;
     const oscuro = tema === "oscuro" || (tema === "auto" && oscuroDelEquipo.matches);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = oscuro ? "#0B0E12" : "#F5F6F8";
-    for (const b of document.querySelectorAll(".tema-op")) b.setAttribute("aria-pressed", String(b.dataset.tema === tema));
+    if (meta) meta.content = oscuro ? "#08080B" : "#F3F3F7";
+    for (const b of document.querySelectorAll(".tema-op[data-tema]")) b.setAttribute("aria-pressed", String(b.dataset.tema === tema));
+  }
+  function aplicarLetra(letra) {
+    if (letra === "grande") document.documentElement.dataset.letra = "grande"; else delete document.documentElement.dataset.letra;
+    for (const b of document.querySelectorAll(".tema-op[data-letra]")) b.setAttribute("aria-pressed", String(b.dataset.letra === letra));
   }
   function elegirTema(tema) {
     try { localStorage.setItem("ht_tema", tema); } catch {}
     aplicarTema(tema);
   }
+  function elegirLetra(letra) {
+    try { localStorage.setItem("ht_letra", letra); } catch {}
+    aplicarLetra(letra);
+  }
   aplicarTema(leerTema());
+  aplicarLetra(leerLetra());
   oscuroDelEquipo.addEventListener?.("change", () => aplicarTema(leerTema()));
-  // Botonera Automatico / Claro / Oscuro
-  function selectorTema() {
+  // Botonera de opciones (tema: Oscuro / Claro / Automatico; letra: Normal / Grande)
+  function botonera(opciones, dato, actual, elegir, nombre) {
     const g = el("div", "tema");
-    g.setAttribute("role", "group"); g.setAttribute("aria-label", "Tema");
-    for (const [id, texto] of TEMAS) {
-      const b = el("button", "tema-op", texto); b.type = "button"; b.dataset.tema = id;
-      b.setAttribute("aria-pressed", String(leerTema() === id));
-      b.addEventListener("click", () => elegirTema(id));
+    g.setAttribute("role", "group"); g.setAttribute("aria-label", nombre);
+    for (const [id, texto] of opciones) {
+      const b = el("button", "tema-op", texto); b.type = "button"; b.dataset[dato] = id;
+      b.setAttribute("aria-pressed", String(actual === id));
+      b.addEventListener("click", () => elegir(id));
       g.append(b);
     }
     return g;
   }
+  const selectorTema = () => botonera(TEMAS, "tema", leerTema(), elegirTema, "Tema");
+  const selectorLetra = () => botonera(LETRAS, "letra", leerLetra(), elegirLetra, "Tamaño de letra");
 
   // ---------------------------------------------------------------- utilidades
   const $ = id => document.getElementById(id);
@@ -227,17 +241,36 @@ window.HT = (() => {
       : (e && e.message) || "Error al consultar Tango.";
   }
 
-  // texto: string o Error (con un Error se agrega el titulo segun de quien es la falla)
+  // Que hacer con cada falla, en palabras simples (va abajo del mensaje)
+  const esDeToken = e => e && /token/i.test(e.message || "");
+  function queHacer(e) {
+    if (!e) return "";
+    if (esDeToken(e)) return ES_LOCAL ? "Hay que cargar un token nuevo en Configuración." : "Avisale a quien administra la Herramienta: hay que cargar un token nuevo en la PC de la oficina.";
+    if (e.origen === "tango") return "Fijate que Tango esté abierto en la PC del servidor y volvé a intentar en un rato.";
+    if (e.origen === "config") return ES_LOCAL ? "Se arregla en Configuración." : "Se configura desde la PC de la oficina, en Configuración.";
+    if (e.origen === "programa") return "Probá de nuevo. Si se repite, avisá a quien administra la Herramienta (el error queda anotado en el registro).";
+    return "";
+  }
+
+  // texto: string o Error (con un Error se agrega el titulo segun de quien es la falla y que hacer)
   function cajaError(texto, reintentar) {
     const d = el("div", "error");
+    let err = null;
     if (texto instanceof Error) {
-      const titulo = TITULOS_ERROR[texto.origen];
+      err = texto;
+      const titulo = esDeToken(err) ? "Tango rechazó el token" : TITULOS_ERROR[err.origen];
       if (titulo) d.append(el("strong", "error-titulo", titulo));
-      texto = textoError(texto);
+      texto = textoError(err);
     }
     d.append(el("p", "", texto));
+    const hacer = queHacer(err);
+    if (hacer) d.append(el("p", "error-que-hacer", hacer));
+    if (err && ES_LOCAL && (esDeToken(err) || err.origen === "config")) {
+      const a = el("a", "boton chico", "Ir a Configuración"); a.href = "/configuracion";
+      d.append(a);
+    }
     if (reintentar) {
-      const b = el("button", "boton-texto", "Volver a intentar");
+      const b = el("button", "boton chico", "Volver a intentar");
       b.type = "button"; b.addEventListener("click", reintentar);
       d.append(b);
     }
@@ -252,6 +285,32 @@ window.HT = (() => {
   }
 
   // ---------------------------------------------------------------- marco
+  // Panel del estado (se abre desde el punto de abajo de la columna o desde la conexion del celular)
+  function panelEstado() {
+    const p = el("div", "menu-estado");
+    p.id = "menu-estado"; p.setAttribute("popover", "");
+    const con = el("div", "conexion", "Conectando…"); con.id = "conexion";
+    const ver = el("p", "version"); ver.id = "version";
+    p.append(con, ver);
+    p.append(el("h3", "", "Tema"), selectorTema(), el("h3", "", "Tamaño de letra"), selectorLetra());
+    const acc = el("div", "acciones-estado");
+    const accion = (icono, texto, alTocar, href) => {
+      const b = href ? el("a") : el("button");
+      if (href) b.href = href; else { b.type = "button"; b.addEventListener("click", () => { p.hidePopover?.(); alTocar(); }); }
+      b.innerHTML = svg(icono); b.append(el("span", "", texto));
+      acc.append(b);
+      return b;
+    };
+    const quien = accion("persona", "", () => pedirNombre(false));
+    const pintarQuien = () => { quien.lastChild.textContent = leerNombre() ? `Tu nombre: ${leerNombre()} · Cambiar` : "Poner tu nombre (para el registro de cambios)"; };
+    pintarQuien(); oyentes.push(pintarQuien);
+    accion("historial", "Novedades de esta versión", () => mostrarNovedades(true));
+    if (!instalada && !esCelular) accion("inicio", "Acceso directo para esta PC", ayudaAcceso);
+    if (ES_LOCAL) accion("ajustes", "Configuración", null, "/configuracion");
+    p.append(acc);
+    return p;
+  }
+
   function armarNav(activo) {
     const nav = $("app-nav");
     nav.setAttribute("aria-label", "Secciones");
@@ -259,15 +318,12 @@ window.HT = (() => {
     marca.href = "/";
     marca.setAttribute("aria-label", "Herramienta Sianco (inicio)");
     marca.title = "Herramienta Sianco";
-    // Logo de Sianco: «sianco» y el ovalo de circulos, dibujado para que se vea bien en claro y en oscuro
-    marca.innerHTML = '<span class="logo-sianco">sianco' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-linecap="round">' +
-      '<path d="M7.6 19.6A9.8 9.8 0 1 1 12.9 21.8"/><path d="M9.3 16.6A6.1 6.1 0 1 1 13 18.1"/>' +
-      '<path d="M10.7 14.1A2.6 2.6 0 1 1 12.6 14.6"/></g></svg></span>';
-    const atajo = el("button", "atajo");
-    atajo.type = "button";
-    atajo.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>' +
-      '<span>Buscar…</span><kbd>Ctrl K</kbd>';
+    // Logo: cuadrado con degradé y la «s»; en el celular va «sianco» al lado
+    marca.innerHTML = '<span class="logo-sianco"><span class="logo-cubo" aria-hidden="true">s</span><span class="logo-texto">sianco</span></span>';
+    // Buscar en todo (Ctrl K): arriba de la columna
+    const atajo = el("button", "boton-riel");
+    atajo.type = "button"; atajo.title = "Buscar pantalla, artículo o cliente (Ctrl K)"; atajo.setAttribute("aria-label", "Buscar (Ctrl K)");
+    atajo.innerHTML = svg("buscar");
     atajo.addEventListener("click", () => paleta());
     const ul = el("ul", "nav-lista");
     const secActiva = seccionDe(activo);
@@ -275,6 +331,7 @@ window.HT = (() => {
       const li = el("li", "nav-item" + (s.movil ? "" : " solo-pc"));
       const a = el("a");
       a.href = hrefSeccion(s);
+      a.title = s.titulo;
       if (s.id === secActiva) a.setAttribute("aria-current", "page");
       a.innerHTML = svg(s.icono);
       a.append(el("span", "largo", s.titulo), el("span", "corto", s.corto));
@@ -289,28 +346,25 @@ window.HT = (() => {
     mas.append(el("span", "corto", "Más"));
     mas.addEventListener("click", e => { e.preventDefault(); menuMas(activo); });
     liMas.append(mas); ul.append(liMas);
+    // Abajo de la columna: Configuracion (solo en la PC del programa) y el punto de conexion,
+    // que abre un panel con el estado, la version, el tema, el tamaño de letra y el nombre.
     const abajo = el("div", "nav-abajo");
-    const con = el("div", "conexion", "Conectando…");
-    con.id = "conexion";
-    const pie = el("div", "nav-pie");
-    if (!instalada && !esCelular) {
-      const a = el("a", "", "Acceso directo para esta PC");
-      a.href = "#";
-      a.addEventListener("click", e => { e.preventDefault(); ayudaAcceso(); });
-      pie.append(a, el("br"));
-    }
-    pie.append(el("span", "", ""));
-    pie.lastChild.id = "version";
     if (ES_LOCAL) {
-      const conf = el("a", "nav-config");
-      conf.href = "/configuracion";
+      const conf = el("a", "boton-riel");
+      conf.href = "/configuracion"; conf.title = "Configuración"; conf.setAttribute("aria-label", "Configuración");
       if (activo === "configuracion") conf.setAttribute("aria-current", "page");
       conf.innerHTML = svg("ajustes");
-      conf.append(el("span", "", "Configuración"));
       abajo.append(conf);
     }
-    abajo.append(selectorTema(), con, pie);
+    const panel = panelEstado();
+    const est = el("button", "boton-riel boton-estado");
+    est.type = "button"; est.setAttribute("aria-label", "Estado y preferencias");
+    est.setAttribute("popovertarget", panel.id);
+    const punto = el("span", "conexion"); punto.id = "conexion-riel";
+    est.append(punto);
+    abajo.append(est);
     nav.replaceChildren(marca, atajo, ul, abajo);
+    document.body.append(panel);
     // Si la lista no entra en la pantalla, el degradé de abajo avisa que se puede bajar
     const marcarMas = () => ul.classList.toggle("hay-mas", ul.scrollHeight - ul.scrollTop - ul.clientHeight > 4);
     // El modulo abierto siempre a la vista (por ejemplo, En camino en una notebook), por encima del degradé.
@@ -331,11 +385,12 @@ window.HT = (() => {
     window.addEventListener("resize", asegurarActivo);
     requestAnimationFrame(asegurarActivo);
 
-    // Celular: marca y conexion arriba, en una barra que se va con el scroll
+    // Celular: marca y conexion arriba, en una barra que se va con el scroll (tocar la conexion abre el panel)
     const barra = el("div", "barra-movil");
     const marca2 = marca.cloneNode(true);
-    const con2 = el("div", "conexion", "");
-    con2.id = "conexion-movil";
+    const con2 = el("button", "conexion", "");
+    con2.id = "conexion-movil"; con2.type = "button"; con2.setAttribute("popovertarget", panel.id);
+    con2.style.cssText = "background:none;border:0;font:inherit;font-size:.8rem;cursor:pointer;padding:6px 0";
     barra.append(marca2, con2);
     const principal = document.querySelector(".app-principal");
     principal.prepend(barra);
@@ -364,7 +419,12 @@ window.HT = (() => {
     caja.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
     const input = el("input");
     input.type = "search"; input.placeholder = "Buscar pantalla, artículo o cliente…"; input.setAttribute("aria-label", "Buscar");
-    caja.append(input, el("kbd", "", "Esc"));
+    // Escanear la etiqueta de un articulo (foto): abre Buscar articulo con lo leido
+    const esc = el("button", "paleta-escanear"); esc.type = "button";
+    esc.title = "Escanear un código (sacar o elegir una foto)"; esc.setAttribute("aria-label", "Escanear un código");
+    esc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7.5 9v6M10.5 9v6M13 9v6M16.5 9v6"/></svg>';
+    esc.addEventListener("click", () => { cerrar(); escanearYBuscar(); });
+    caja.append(input, esc, el("kbd", "", "Esc"));
     const lista = el("ul", "paleta-lista");
     lista.setAttribute("role", "listbox");
     d.append(caja, lista);
@@ -449,7 +509,8 @@ window.HT = (() => {
     }
     const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
     const t = el("div", "hoja-tema"); t.append(el("span", "hoja-grupo", "Tema"), selectorTema());
-    d.append(ul, t, c);
+    const l = el("div", "hoja-tema"); l.append(el("span", "hoja-grupo", "Letra"), selectorLetra());
+    d.append(ul, t, l, c);
     document.body.append(d);
     d.showModal();
   }
@@ -629,12 +690,13 @@ window.HT = (() => {
     clearTimeout(proxima);
     const aviso = $("app-aviso");
     const pintar = (clase, texto) => {
-      for (const id of ["conexion", "conexion-movil"]) {
+      for (const id of ["conexion", "conexion-movil", "conexion-riel"]) {
         const c = $(id);
         if (!c) continue;
         c.className = "conexion " + clase;
-        c.textContent = id === "conexion-movil" ? (clase === "ok" ? "" : texto) : texto;
+        c.textContent = id === "conexion" ? texto : id === "conexion-movil" && clase !== "ok" ? texto : "";
         c.title = texto;
+        if (id === "conexion-riel") c.parentElement.title = texto + " · tocá para ver más";
       }
     };
     try {
@@ -642,6 +704,7 @@ window.HT = (() => {
       const e = await r.json();
       fallasSeguidas = 0;
       if (versionInicial && e.version !== versionInicial) { location.reload(); return; }
+      if (!versionInicial) revisarNovedades(e.version);
       versionInicial = versionInicial || e.version;
       $("version").textContent = "Versión " + e.version;
       // Sin conexion configurada no hay nada que mostrar: se va a cargar el servidor y el token
@@ -937,6 +1000,162 @@ window.HT = (() => {
     try { localStorage.setItem(RECIENTES, JSON.stringify(lista)); } catch {}
   }
 
+  // ---------------------------------------------------------------- numeros escritos a mano
+  // Como se escriben en Argentina: "1.234,50" (punto de miles, coma decimal), "3,5", y tambien "3.5"
+  // (punto decimal, si no hay coma). Un punto seguido de grupos de 3 cifras es de miles: "1.500" = 1500.
+  // Devuelve NaN si no es un numero (o si esta vacio).
+  function leerNumero(t) {
+    let x = String(t ?? "").trim().replace(/\s/g, "").replace("−", "-").replace(/^\$|%$/g, "");
+    if (!x) return NaN;
+    if (x.includes(",")) x = x.replace(/\./g, "").replace(",", ".");
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(x)) return NaN;
+    return Number(x);
+  }
+
+  // ---------------------------------------------------------------- confirmar antes de mandar
+  // Ventana con el resumen de lo que se va a hacer. filas: [["Artículo", "1000092"], ...].
+  // Devuelve una promesa: true si se confirma.
+  function confirmar({ titulo, texto, filas, nota, ok = "Confirmar", peligro = false }) {
+    return new Promise(resolver => {
+      let listo = false;
+      const fin = v => { if (!listo) { listo = true; resolver(v); } };
+      ventana(titulo, (d, cerrar) => {
+        if (texto) d.append(el("p", "", texto));
+        if (filas && filas.length) {
+          const ul = el("ul", "confirmar-lista");
+          for (const [k, v] of filas) { const li = el("li"); li.append(el("span", "", k), el("span", "", v)); ul.append(li); }
+          d.append(ul);
+        }
+        if (nota) d.append(el("p", "confirmar-nota", nota));
+        const acc = el("div", "acciones");
+        const no = el("button", "boton", "Cancelar"); no.type = "button";
+        const si = el("button", "boton " + (peligro ? "peligro confirmar" : "primario"), ok); si.type = "button";
+        no.addEventListener("click", () => { cerrar(); fin(false); });
+        si.addEventListener("click", () => { cerrar(); fin(true); });
+        d.addEventListener("close", () => fin(false));
+        acc.append(no, si); d.append(acc);
+        setTimeout(() => si.focus(), 30);
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- recordar la vista
+  // Cada pantalla recuerda sus filtros, orden y pestaña: quedan en la direccion (para compartir el
+  // link o volver con Atras) y en el equipo (para la proxima vez que se abre sin nada en la direccion).
+  // vista(valoresPorDefecto) -> { valores, guardar(nuevos) }. Solo se guarda lo distinto del predeterminado.
+  function vista(porDefecto) {
+    const clave = "ht_vista_" + location.pathname;
+    const params = new URLSearchParams(location.search);
+    const enUrl = Object.keys(porDefecto).some(k => params.has(k));
+    let guardados = {};
+    if (!enUrl) { try { guardados = JSON.parse(localStorage.getItem(clave) || "{}"); } catch {} }
+    const valores = {};
+    for (const k of Object.keys(porDefecto)) valores[k] = enUrl ? (params.get(k) ?? porDefecto[k]) : (guardados[k] ?? porDefecto[k]);
+    function guardar(nuevos) {
+      Object.assign(valores, nuevos);
+      const p = new URLSearchParams(location.search);
+      const distintos = {};
+      for (const [k, v] of Object.entries(valores)) {
+        if (v == null || String(v) === String(porDefecto[k])) p.delete(k);
+        else { p.set(k, v); distintos[k] = String(v); }
+      }
+      try { localStorage.setItem(clave, JSON.stringify(distintos)); } catch {}
+      const q = p.toString();
+      history.replaceState(history.state, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    }
+    if (!enUrl && Object.keys(guardados).length) guardar({});   // que la direccion muestre lo recordado
+    return { valores, guardar };
+  }
+
+  // ---------------------------------------------------------------- imprimir
+  // Boton "Imprimir" (comun.css tiene el formato: fondo blanco, sin menu ni botones).
+  // Arriba de lo impreso va el titulo de la pantalla, la fecha y la hora.
+  function botonImprimir(texto) {
+    const b = el("button", "boton chico", texto || "Imprimir"); b.type = "button";
+    b.title = "Imprimir o guardar en PDF";
+    b.addEventListener("click", imprimir);
+    return b;
+  }
+  function imprimir() {
+    let enc = document.querySelector(".encabezado-impresion");
+    if (!enc) { enc = el("div", "encabezado-impresion solo-impresion"); document.querySelector(".pagina")?.prepend(enc); }
+    enc.textContent = `Herramienta Sianco · ${document.title.split("|")[0].trim()} · impreso el ${new Date().toLocaleDateString("es-AR")} a las ${hora(new Date())}`;
+    window.print();
+  }
+
+  // ---------------------------------------------------------------- escanear desde cualquier lado
+  // Saca una foto (o elige una) y lee los codigos con escaner.js, que se carga la primera vez.
+  // Devuelve los textos leidos ([] si no leyo nada; null si no se eligio foto).
+  let cargaEscaner = null;
+  function cargarEscaner() {
+    if (window.Escaner) return Promise.resolve();
+    if (!cargaEscaner) cargaEscaner = new Promise((ok, mal) => {
+      const s = document.createElement("script"); s.src = "/escaner.js";
+      s.onload = ok; s.onerror = () => { cargaEscaner = null; mal(new Error("No se pudo cargar el lector de códigos.")); };
+      document.head.append(s);
+    });
+    return cargaEscaner;
+  }
+  function escanearFoto() {
+    return new Promise((resolver, rechazar) => {
+      const i = el("input"); i.type = "file"; i.accept = "image/*"; i.setAttribute("capture", "environment"); i.hidden = true;
+      document.body.append(i);
+      i.addEventListener("change", async () => {
+        const f = i.files[0]; i.remove();
+        if (!f) return resolver(null);
+        try { await cargarEscaner(); resolver((await Escaner.leerFoto(f)).map(t => String(t).trim()).filter(Boolean)); }
+        catch (e) { rechazar(e); }
+      });
+      i.addEventListener("cancel", () => { i.remove(); resolver(null); });
+      i.click();
+    });
+  }
+  // Escanear y abrir lo leido en Buscar articulo (que decide si es una partida, un codigo o un codigo de barras)
+  async function escanearYBuscar() {
+    try {
+      const t = await escanearFoto();
+      if (t === null) return;
+      if (!t.length) { avisar("No se pudo leer ningún código. Probá más cerca, derecho y con buena luz.", null, 5); return; }
+      location.href = "/buscar?leido=" + encodeURIComponent(t.join("\n"));
+    } catch (e) { avisar(e.message || "No se pudo leer la foto.", null, 5); }
+  }
+
+  // ---------------------------------------------------------------- novedades de la version
+  // Despues de una actualizacion se muestra una vez lo nuevo (novedades.json: lo mas nuevo primero).
+  const compararVersion = (a, b) => {
+    const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+    return 0;
+  };
+  const esVersion = v => /^\d+(\.\d+)*$/.test(String(v || ""));
+  async function leerNovedades() {
+    try { return (await (await fetch("/novedades.json", { cache: "no-store" })).json()).versiones || []; } catch { return []; }
+  }
+  function revisarNovedades(version) {
+    if (!esVersion(version)) return;          // version de prueba (0.0-dev): nada
+    let vista = null;
+    try { vista = localStorage.getItem("ht_version_vista"); localStorage.setItem("ht_version_vista", version); } catch { return; }
+    if (!esVersion(vista) || compararVersion(version, vista) <= 0) return;   // primera vez en este equipo, o sin cambios
+    mostrarNovedades(false, vista, version);
+  }
+  async function mostrarNovedades(todas, desde, hasta) {
+    const vs = await leerNovedades();
+    const lista = todas ? vs.slice(0, 3) : vs.filter(v => compararVersion(v.version, desde) > 0 && compararVersion(v.version, hasta) <= 0);
+    if (!lista.length) { if (todas) avisar("Todavía no hay notas de las versiones."); return; }
+    ventana(todas ? "Novedades" : "Hay novedades en la Herramienta", (d, cerrar) => {
+      d.classList.add("novedades");
+      for (const v of lista) {
+        d.append(el("p", "version-nueva", "Versión " + v.version + (v.fecha ? " · " + fecha(v.fecha) : "")));
+        const ul = el("ul");
+        for (const c of v.cambios || []) ul.append(el("li", "", c));
+        d.append(ul);
+      }
+      const acc = el("div", "acciones"); const b = el("button", "boton primario", "Entendido"); b.type = "button";
+      b.addEventListener("click", cerrar); acc.append(b); d.append(acc);
+    });
+  }
+
   // Buscador con boton para borrar
   function conectarBuscador(input, botonLimpiar, alCambiar) {
     let espera;
@@ -951,5 +1170,6 @@ window.HT = (() => {
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),
            escribir, ventana, campo, botones, recientes, anotarReciente,
-           alReconectar: f => alVolver.push(f) };
+           alReconectar: f => alVolver.push(f),
+           leerNumero, confirmar, vista, botonImprimir, imprimir, escanearFoto, escanearYBuscar, paleta, queHacer };
 })();

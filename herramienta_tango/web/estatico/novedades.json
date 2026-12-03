@@ -1,0 +1,20 @@
+{
+  "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
+  "versiones": [
+    {
+      "version": "3.25",
+      "fecha": "2026-12-03",
+      "cambios": [
+        "Diseño nuevo: modo oscuro con el menú en una columna de íconos. El tema claro sigue disponible (tocá el punto de conexión, abajo a la izquierda).",
+        "Tamaño de letra Normal o Grande, en el mismo lugar.",
+        "Escanear una etiqueta desde la búsqueda global (Ctrl K) y desde Inicio.",
+        "Cada pantalla recuerda sus filtros y su orden para la próxima vez.",
+        "Los números se pueden escribir como en Argentina: 1.234,50 o 3,5.",
+        "Botón Imprimir en Recuento, Faltantes y Listas de precios.",
+        "Los errores dicen qué hacer (por ejemplo, ir a Configuración si Tango rechazó el token).",
+        "Pedidos vinculados a mano a un remito ya no quedan como pendientes.",
+        "Stock por partida muestra todos los artículos sin tener que buscar."
+      ]
+    }
+  ]
+}
