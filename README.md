@@ -143,7 +143,7 @@ Ojo: cualquiera con permiso de escritura en este repositorio puede publicar una 
 Lo que se carga en la Herramienta (recuentos, ajustes, costos, mezclas, vínculos de remitos, faltantes, historial,
 registro de precios, opciones y la plantilla de Ajustes) vive en archivos de la carpeta del programa del servidor.
 La Herramienta del servidor arma una vez por día un `.zip` con esos archivos en `C:\HerramientaTango\copias` y guarda
-las últimas 30 (`copias.py`). En el panel: Ajustes > **Copias de seguridad** muestra la última y tiene **Hacer copia ahora**;
+las últimas 30 (`copias.py`). En Configuración: Ajustes > **Copias de seguridad** muestra la última y tiene **Hacer copia ahora**;
 **Copia en otra carpeta** suma una segunda copia en otro disco, en una carpeta de OneDrive o Google Drive que se sincronice
 con la nube, o en una carpeta de la red. En modo servidor el programa corre como SYSTEM: las unidades de red con letra
 (Z:) o la unidad G: de Google Drive no existen para esa cuenta, hay que poner la ruta completa. No se copia `token.dat`.

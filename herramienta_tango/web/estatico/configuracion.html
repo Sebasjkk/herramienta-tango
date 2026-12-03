@@ -36,6 +36,11 @@
   .fila-texto strong { display: block; font-weight: 600; }
   .fila-texto span { display: block; color: var(--plomo); font-size: .86rem; }
   .fila-texto span.alerta { color: var(--oxido); }
+  #fila-copias-otra .fila-texto { flex: 1; min-width: 0; }
+  #form-copias { display: grid; gap: 8px; margin-top: 8px; }
+  #form-copias[hidden] { display: none; }
+  #form-copias .campo { width: 100%; }
+  #form-copias .nota { font-size: .82rem; }
   .interruptor { position: relative; width: 46px; height: 26px; flex: none; }
   .interruptor input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
   .interruptor span { position: absolute; inset: 0; border-radius: 999px; background: var(--linea); transition: background var(--rapido); }
@@ -210,6 +215,28 @@
                   <span id="accesos-detalle">En el escritorio y en el menú Inicio. Si lo borraste, se crea de nuevo.</span>
                 </div>
                 <button type="button" class="boton" id="accesos">Crear</button>
+              </div>
+              <div class="fila" id="fila-copias" hidden>
+                <div class="fila-texto">
+                  <strong id="copias-titulo">Copias de seguridad</strong>
+                  <span id="copias-detalle"></span>
+                </div>
+                <button type="button" class="boton" id="copia-ahora">Hacer copia ahora</button>
+              </div>
+              <div class="fila" id="fila-copias-otra" hidden>
+                <div class="fila-texto">
+                  <strong>Copia en otra carpeta</strong>
+                  <span id="copias-otra-detalle"></span>
+                  <form id="form-copias" hidden>
+                    <input type="text" id="copias-otra" class="campo" autocomplete="off" spellcheck="false" placeholder="D:\Copias Herramienta  o  C:\Users\...\OneDrive\Copias">
+                    <span class="nota">Otro disco, una carpeta de OneDrive o Google Drive que se sincronice con la nube, o una carpeta de la red con su ruta completa (\SERVIDOR\carpeta). Vacío = solo en la carpeta del programa.</span>
+                    <span>
+                      <button type="submit" class="boton primario">Guardar</button>
+                      <button type="button" class="boton" id="copias-cancelar">Cancelar</button>
+                    </span>
+                  </form>
+                </div>
+                <button type="button" class="boton" id="copias-cambiar">Elegir</button>
               </div>
               <div class="fila">
                 <div class="fila-texto">
@@ -392,6 +419,7 @@
     $("fila-accesos").hidden = !sis.inicio_automatico_disponible;
     $("inicio").checked = !!sis.inicio_automatico;
     $("servidor-actual").textContent = sis.servidor || "Sin configurar";
+    dibujarCopias();
 
     const a = sis.actualizacion;
     const det = $("act-detalle");
@@ -420,6 +448,56 @@
       boton.classList.toggle("primario", a.estado === "disponible");
     }
   }
+
+  // ------------------------------------------------------------ copias de seguridad
+  let mensajeCopias = "", editandoCopias = false;
+  function tamano(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+  function dibujarCopias() {
+    const c = sis.copias;
+    const hay = !!(c && c.carpeta);
+    $("fila-copias").hidden = !hay;
+    $("fila-copias-otra").hidden = !hay;
+    if (!hay) return;
+    const u = c.ultima;
+    let texto;
+    if (u && u.fecha) {
+      const f = new Date(u.fecha);
+      texto = `Última: ${f.toLocaleDateString("es-AR")} ${f.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })} · ${u.archivos} archivos, ${tamano(u.bytes)}. `;
+    } else texto = "Todavía no se hizo ninguna. ";
+    texto += c.activas ? `Se hace una por día y se guardan las últimas ${c.guardar}, en ${c.carpeta}.` : `Guardadas en ${c.carpeta}.`;
+    if (u && u.error_otra) texto += " " + u.error_otra;
+    if (c.error) texto += " Último error: " + c.error;
+    $("copias-detalle").textContent = mensajeCopias || texto;
+    $("copias-detalle").classList.toggle("alerta", !!(u && u.error_otra) || !!c.error);
+    $("copias-otra-detalle").textContent = c.otra_carpeta ? `También en ${c.otra_carpeta}.` : "Ninguna: si se rompe el disco de esta PC, se pierden junto con los datos.";
+    $("copias-otra-detalle").style.display = editandoCopias ? "none" : "";
+    $("form-copias").hidden = !editandoCopias;
+    $("copias-cambiar").hidden = editandoCopias;
+    $("copias-cambiar").textContent = c.otra_carpeta ? "Cambiar" : "Elegir";
+  }
+  $("copia-ahora").addEventListener("click", async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = "Copiando…";
+    try {
+      const d = await api("/api/sistema/copia", {});
+      if (d.sistema) sis = d.sistema;
+      mensajeCopias = d.mensaje || d.error || "";
+      dibujar();
+      setTimeout(() => { mensajeCopias = ""; dibujar(); }, 8000);
+    } finally { b.disabled = false; b.textContent = "Hacer copia ahora"; }
+  });
+  $("copias-cambiar").addEventListener("click", () => {
+    editandoCopias = true; $("copias-otra").value = (sis.copias && sis.copias.otra_carpeta) || ""; dibujar(); $("copias-otra").focus();
+  });
+  $("copias-cancelar").addEventListener("click", () => { editandoCopias = false; dibujar(); });
+  $("form-copias").addEventListener("submit", async e => {
+    e.preventDefault();
+    const d = await api("/api/sistema/copias-carpeta", { carpeta: $("copias-otra").value });
+    if (d.sistema) sis = d.sistema;
+    if (d.ok) editandoCopias = false;
+    mensajeCopias = d.mensaje || d.error || "";
+    dibujar();
+    setTimeout(() => { mensajeCopias = ""; dibujar(); }, 8000);
+  });
 
   // ------------------------------------------------------------ estado periodico
   async function refrescar() {
