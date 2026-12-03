@@ -107,10 +107,11 @@ Con ?refrescar=1 se saltea la cache. Las respuestas tienen la forma
 
 Panel de la PC (solo desde la misma PC donde corre el programa):
 
-    GET  /panel                       pagina del panel
+    GET  /configuracion               configuracion (solo desde esta PC; /panel redirige aca)
     GET  /api/sistema                 estado completo
     POST /api/sistema/configurar      {"servidor": "...", "token": "..."}
     POST /api/sistema/probar          vuelve a probar la conexion con Tango
+    POST /api/sistema/buscar-tango    busca el Tango de la oficina (esta PC y la red local, puerto 17000)
     POST /api/sistema/inicio-automatico   {"activo": true|false}
     POST /api/sistema/buscar-actualizacion
     POST /api/sistema/accesos-directos   crea los accesos directos de nuevo
@@ -645,6 +646,12 @@ def crear_manejador(contexto):
         ok, mensaje = contexto.configurar(str(datos.get("servidor", "")), str(datos.get("token", "")))
         return (200 if ok else 400), {"ok": ok, "mensaje": mensaje, "sistema": contexto.info()}
 
+    def accion_buscar_tango(datos: dict) -> tuple[int, dict]:
+        from .. import descubrir
+        if contexto.modo_demo:
+            return 200, {"ok": True, "encontrados": [{"servidor": "http://demo:17000", "ip": "127.0.0.1", "esta_pc": True}]}
+        return 200, {"ok": True, "encontrados": descubrir.buscar(sistema.direcciones_locales())}
+
     def accion_probar(datos: dict) -> tuple[int, dict]:
         contexto.probar_conexion()
         return 200, {"ok": True, "sistema": contexto.info()}
@@ -712,6 +719,7 @@ def crear_manejador(contexto):
         "/api/sistema/copias-carpeta": accion_copias_carpeta,
         "/api/sistema/configurar": accion_configurar,
         "/api/sistema/probar": accion_probar,
+        "/api/sistema/buscar-tango": accion_buscar_tango,
         "/api/sistema/inicio-automatico": accion_inicio,
         "/api/sistema/buscar-actualizacion": accion_actualizacion,
         "/api/sistema/accesos-directos": accion_accesos,
@@ -818,10 +826,9 @@ def crear_manejador(contexto):
                 elif url.path.startswith("/api/"):
                     self._json(404, {"ok": False, "error": "Esa consulta no existe."})
                 elif url.path in ("/panel", "/panel/"):
-                    if self._es_local():
-                        self._estatico("panel.html")
-                    else:
-                        self._responder(302, "text/plain; charset=utf-8", b"", {"Location": "/"})
+                    # El panel viejo ahora es la pagina Configuracion, dentro de la app
+                    destino = "/configuracion" if self._es_local() else "/"
+                    self._responder(302, "text/plain; charset=utf-8", b"", {"Location": destino})
                 elif url.path in ("", "/"):
                     if url.query and ("q" in qs or "art" in qs):
                         # Links viejos (Buscar estaba en el inicio): /?q=... -> /buscar?q=...

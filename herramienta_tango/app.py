@@ -1,8 +1,8 @@
 """
 Arranque de Herramienta Tango.
 
-Corre con pythonw.exe (sin consola): al iniciarse abre el panel en el navegador.
-Si ya hay una copia corriendo, solo abre su panel. La primera vez crea los
+Corre con pythonw.exe (sin consola): al iniciarse abre la Herramienta en el navegador.
+Si ya hay una copia corriendo, solo la abre. La primera vez crea los
 accesos directos. Los errores graves se muestran en una ventana de aviso de
 Windows y todo queda registrado en herramienta_tango.log.
 
@@ -99,8 +99,9 @@ def _vigilar() -> int:
         time.sleep(espera)
 
 
-def _abrir_panel(puerto: int) -> None:
-    webbrowser.open(f"http://127.0.0.1:{puerto}/panel")
+def _abrir_panel(puerto: int, configurado: bool = True) -> None:
+    """Abre la pantalla principal; si todavia no hay conexion con Tango, la Configuracion para cargarla."""
+    webbrowser.open(f"http://127.0.0.1:{puerto}/" + ("" if configurado else "configuracion"))
 
 
 def _renombrar_accesos() -> None:
@@ -147,7 +148,7 @@ def _main_demo(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     _configurar_salida()
     parser = argparse.ArgumentParser(prog="HerramientaTango", description=f"{NOMBRE} v{VERSION}")
-    parser.add_argument("--no-abrir", action="store_true", help="no abrir el panel en el navegador al iniciar")
+    parser.add_argument("--no-abrir", action="store_true", help="no abrir la Herramienta en el navegador al iniciar")
     parser.add_argument("--servicio", action="store_true", help="modo servidor (lo usa la tarea programada)")
     parser.add_argument("--hijo-servicio", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--demo", action="store_true", help="ver la Herramienta con datos inventados, sin Tango")
@@ -172,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         args.no_abrir = True
     log.info(f"=== {NOMBRE} v{VERSION}{' (modo servidor)' if como_servicio else ''} ===")
 
-    if not (CARPETA_ESTATICA / "panel.html").exists():
+    if not (CARPETA_ESTATICA / "inicio.html").exists():
         sistema.aviso(NOMBRE, "El programa está incompleto: faltan las páginas web. Volvé a descargarlo.")
         return 1
 
@@ -183,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = config.cargar()
 
     if _instancia_activa(cfg.puerto):
-        log.info("Ya hay una copia corriendo: se abre su panel.")
+        log.info("Ya hay una copia corriendo: se abre en el navegador.")
         if inst and not como_servicio:
             _renombrar_accesos()     # en el servidor el programa corre como tarea: el usuario lo abre por aca
         if not args.no_abrir:
@@ -252,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         actualizador.estado.estado = "desactivado"
 
     if not como_servicio and (not args.no_abrir or not configurado):
-        threading.Timer(0.8, lambda: _abrir_panel(cfg.puerto)).start()
+        threading.Timer(0.8, lambda: _abrir_panel(cfg.puerto, configurado)).start()
 
     log.info(f"Escuchando en el puerto {cfg.puerto}")
     try:

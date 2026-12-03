@@ -24,7 +24,7 @@ Velocidad: el servidor trae lo más usado al arrancar y renueva los datos de Tan
 
 Las pantallas muestran al instante lo último que se vio en ese equipo (guardado en el navegador, con su hora) mientras piden lo nuevo a Tango. Lo que se ve se puede exportar a Excel (`POST /api/exportar`, el .xlsx lo arma `xlsx.py` sin librerías). Precios: después de cambiar o quitar un precio queda unos segundos un botón Deshacer. Mezclas: Repetir copia una mezcla anterior y se sugiere la última partida usada de cada polvo. Buscar: filtro «En camino» y sección Importaciones en la ficha (lo que viene en carpetas abiertas y el último precio de compra; `importaciones.py`). Stock: «Comparar con inventario Excel» sube el Inventario_Metco y muestra las diferencias con Tango (`inventario.py`; los .xls viejos los lee `xls.py`, sin librerías). Pedidos: entregas parciales (etiqueta, barra de avance y filtro), y en la ficha pedido / entregado / falta por artículo con los remitos del pedido.
 
-Cada pantalla se puede abrir directo con un link: `/clientes?ver=<código>`, `/buscar?art=<código>`, `/buscar?q=zinc&f=neg`, `/pedidos?ver=<id>`, `/cotizaciones?ver=<id>`. Los links viejos `/?q=` redirigen a `/buscar`. Un módulo nuevo se agrega en `MODULOS` de `comun.js`. El panel del servidor (`panel.html`) es aparte.
+Cada pantalla se puede abrir directo con un link: `/clientes?ver=<código>`, `/buscar?art=<código>`, `/buscar?q=zinc&f=neg`, `/pedidos?ver=<id>`, `/cotizaciones?ver=<id>`. Los links viejos `/?q=` redirigen a `/buscar`. Un módulo nuevo se agrega en `MODULOS` de `comun.js`. La configuración del programa (`configuracion.html`) se abre desde **Configuración**, abajo a la izquierda, y solo funciona en la PC donde está instalado.
 
 ## Cómo está armado
 
@@ -52,12 +52,12 @@ herramienta_tango/
     modelos.py                 entidades con nombres claros (Articulo, SaldoPartida, Pedido...)
     servicio.py                puerta única hacia Tango, con caché
   web/
-    servidor.py                API propia + panel + páginas
-    estatico/                  panel de la PC, menú y módulos para el celular
+    servidor.py                API propia + páginas
+    estatico/                  menú, módulos y configuración
   config.py                    config.ini y carpetas
   credenciales.py              token de Tango cifrado (DPAPI)
   actualizador.py              actualización automática desde los Releases
-  contexto.py                  estado del programa y acciones del panel
+  contexto.py                  estado del programa y acciones de Configuración
   sistema.py                   Windows: instalación, inicio automático, accesos directos, avisos
 recursos/icono.ico             ícono de los accesos directos
 scripts/armar_paquete.ps1      arma el paquete para Windows (lo usa el workflow)
@@ -100,19 +100,19 @@ Cada vez que se sube un cambio a `main`, GitHub Actions corre las pruebas, arma 
 ## Instalarlo en la PC de la oficina
 
 1. Bajá `HerramientaTango.zip` de la última versión. Antes de descomprimirlo: clic derecho > Propiedades > tildá **Desbloquear** > Aceptar (así Windows no avisa por cada archivo).
-2. Descomprimilo en `C:\` (queda `C:\HerramientaTango`) y abrí **Herramienta Tango.exe** (o **Abrir Herramienta Tango**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre el **panel** en el navegador, y se crea el acceso directo **Herramienta Tango** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
-3. La primera vez, el panel pide dos datos y los prueba contra Tango antes de guardarlos:
+2. Descomprimilo en `C:\` (queda `C:\HerramientaTango`) y abrí **Herramienta Tango.exe** (o **Abrir Herramienta Tango**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Tango** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
+3. La primera vez se abre **Configuración**, que pide dos datos y los prueba contra Tango antes de guardarlos:
    - **Dirección del servidor de Tango**: la que se ve en el navegador al abrir el Tango web (se puede pegar entera).
    - **Token de Tango**: en el Tango web, menú de usuario > Desarrollador > Generar > **Aceptar**.
    - Dejá marcada la opción **Abrir el programa solo al prender la PC**.
 4. Si Windows pregunta si permite el acceso a la red (aparece como "Python"), elegí **Permitir**. Si la red figura como "Pública", marcá también esa opción.
-5. En el panel aparece un **código QR**: se escanea con el celular (conectado al Wi-Fi de la oficina) y abre el menú.
+5. En **Configuración** aparece un **código QR**: se escanea con el celular (conectado al Wi-Fi de la oficina) y abre el menú.
 
-Si se vuelve a abrir con el programa ya funcionando, solo abre el panel. El panel (`http://127.0.0.1:8085/panel`) solo funciona desde la misma PC.
+Si se vuelve a abrir con el programa ya funcionando, solo abre la Herramienta. **Configuración** (abajo a la izquierda, `http://127.0.0.1:8085/configuracion`) solo aparece y funciona en la misma PC; el link viejo `/panel` lleva ahí.
 
 ## Modo servidor (recomendado en la PC que queda siempre prendida)
 
-Lo ideal es instalarlo en el **servidor de Tango**, que está siempre prendido. En el panel: Ajustes > **Modo servidor** > **Activar**. Windows pide permiso de administrador una sola vez, y después:
+Lo ideal es instalarlo en el **servidor de Tango**, que está siempre prendido. En **Configuración**: Ajustes > **Modo servidor** > **Activar**. Windows pide permiso de administrador una sola vez, y después:
 
 - El programa corre como **tarea programada de Windows** con la cuenta SYSTEM: arranca al prender la PC **aunque nadie inicie sesión**.
 - Un vigilante lo vuelve a abrir si se cae, y después de cada actualización.
@@ -124,15 +124,15 @@ El token se guarda cifrado a nivel equipo (DPAPI de la máquina): lo puede leer 
 **Cómo entran los demás**
 
 - **Otras PCs:** `http://NOMBRE-DEL-SERVIDOR:8085`. Al pie del menú está **Descargar acceso directo** (un archivo `.url` que se copia al escritorio).
-- **Celulares:** el QR del panel. Después, en Chrome: menú ⋮ > **Agregar a la pantalla principal**, y queda un ícono como el de una app. Usa la IP del servidor, así que conviene reservarle una IP fija en el router.
+- **Celulares:** el QR de Configuración. Después, en Chrome: menú ⋮ > **Agregar a la pantalla principal**, y queda un ícono como el de una app. Usa la IP del servidor, así que conviene reservarle una IP fija en el router.
 
 ## Actualizaciones automáticas
 
-El programa se actualiza solo. Cada 15 minutos consulta los Releases de este repositorio (o en el momento, con **Buscar actualizaciones** en el panel) y, si hay una versión nueva:
+El programa se actualiza solo. Cada 15 minutos consulta los Releases de este repositorio (o en el momento, con **Buscar actualizaciones** en Configuración) y, si hay una versión nueva:
 
 1. Descarga `HerramientaTango-app.zip` (solo el código, unos cientos de KB) y verifica su SHA-256 contra `HerramientaTango-app.zip.sha256`. Si no coincide, no instala nada.
 2. Lo descomprime aparte, comprueba que esté completo y cambia la carpeta `app` por la nueva (la anterior queda como `app.old` hasta el próximo arranque). Si algo falla, vuelve todo como estaba.
-3. Se reinicia solo. El corte dura unos segundos y el panel y el celular se recargan solos.
+3. Se reinicia solo. El corte dura unos segundos y las pantallas se recargan solas.
 
 `config.ini`, `token.dat` y el Python embebido no se tocan. En `config.ini`, sección `[actualizaciones]`: `automatica = no` hace que solo avise, y `cada_minutos` cambia la frecuencia. La PC necesita salida a internet hacia github.com.
 
@@ -153,10 +153,10 @@ Para volver a una copia: cerrar la Herramienta, descomprimir el `.zip` en la car
 
 | Lo que se ve | Qué hacer |
 |---|---|
-| El panel dice "Tango rechazó el token" | Generá un token nuevo en Tango (Desarrollador > Generar > Aceptar) y cargalo en Ajustes > Servidor y token. |
-| El panel dice "Sin conexión con Tango" | Revisá que el servidor de Tango esté prendido y la dirección en Ajustes > Servidor y token. |
+| Configuración dice "Tango rechazó el token" | Generá un token nuevo en Tango (Desarrollador > Generar > Aceptar) y cargalo en Ajustes > Servidor y token. |
+| Configuración dice "Sin conexión con Tango" | Revisá que el servidor de Tango esté prendido y la dirección en Ajustes > Servidor y token. |
 | "Esta PC no encuentra la computadora …" o `getaddrinfo failed` | Windows no resuelve el nombre del servidor de Tango. La Herramienta reintenta sola con la última IP que anduvo (o con `127.0.0.1` si Tango está en la misma PC). Si nunca llegó a conectarse, cargá la IP en lugar del nombre en Ajustes > Servidor y token (por ejemplo `http://192.168.0.10:17000`) y reservale esa IP fija en el router. |
-| El celular no abre la página | El celular tiene que estar en el Wi-Fi de la oficina. Revisá el permiso del firewall. Si el panel muestra otras direcciones, probá con esas. |
+| El celular no abre la página | El celular tiene que estar en el Wi-Fi de la oficina. Revisá el permiso del firewall. Si Configuración muestra otras direcciones, probá con esas. |
 | Aviso "el puerto 8085 está ocupado" | Otro programa usa ese puerto: cambiá `puerto` en `config.ini`. |
 | El antivirus bloquea algo | Agregá `C:\HerramientaTango` como excepción en el antivirus. |
 | Algo no funciona y no se ve por qué | Mirá `herramienta_tango.log` en la carpeta del programa. |
@@ -190,7 +190,7 @@ Una lista nueva hay que asignársela al cliente en su ficha en Tango.
 
 ```
 python -m unittest discover -s tests      # pruebas
-python HerramientaTango.pyw               # correrlo desde el código (abre el panel)
+python HerramientaTango.pyw               # correrlo desde el código (abre la Herramienta)
 python HerramientaTango.pyw --demo        # con datos inventados, sin Tango ni base (http://127.0.0.1:8086)
 ```
 

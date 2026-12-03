@@ -31,7 +31,11 @@ window.HT = (() => {
     usuarios: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.6.7 2.6 2.2 3 4.6"/>',
     faltantes: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 8.5v4.5M12 15.8v.2"/>',
     persona: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.9 3.7-6 7.5-6s6.7 2.1 7.5 6"/>',
+    ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   };
+  // Configuracion (conexion con Tango, modo servidor, actualizaciones): solo en la PC donde corre el programa,
+  // que es la unica a la que el servidor le deja cambiar esas cosas.
+  const ES_LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
   // Secciones del menu. Las que tienen varias pantallas muestran pestañas arriba de cada una.
   // movil: va en la barra de abajo del celular; el resto queda en "Más"
   const SECCIONES = [
@@ -297,6 +301,14 @@ window.HT = (() => {
     }
     pie.append(el("span", "", ""));
     pie.lastChild.id = "version";
+    if (ES_LOCAL) {
+      const conf = el("a", "nav-config");
+      conf.href = "/configuracion";
+      if (activo === "configuracion") conf.setAttribute("aria-current", "page");
+      conf.innerHTML = svg("ajustes");
+      conf.append(el("span", "", "Configuración"));
+      abajo.append(conf);
+    }
     abajo.append(selectorTema(), con, pie);
     nav.replaceChildren(marca, atajo, ul, abajo);
     // Si la lista no entra en la pantalla, el degradé de abajo avisa que se puede bajar
@@ -424,6 +436,12 @@ window.HT = (() => {
       const a = el("a"); a.href = hrefSeccion(s);
       if (s.id === seccionDe(activo)) a.setAttribute("aria-current", "page");
       a.innerHTML = svg(s.icono); a.append(el("span", "", s.titulo));
+      const li = el("li"); li.append(a); ul.append(li);
+    }
+    if (ES_LOCAL) {
+      const a = el("a"); a.href = "/configuracion";
+      if (activo === "configuracion") a.setAttribute("aria-current", "page");
+      a.innerHTML = svg("ajustes"); a.append(el("span", "", "Configuración"));
       const li = el("li"); li.append(a); ul.append(li);
     }
     const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
@@ -570,6 +588,10 @@ window.HT = (() => {
       if (versionInicial && e.version !== versionInicial) { location.reload(); return; }
       versionInicial = versionInicial || e.version;
       $("version").textContent = "Versión " + e.version;
+      // Sin conexion configurada no hay nada que mostrar: se va a cargar el servidor y el token
+      if (!e.configurado && ES_LOCAL && !location.pathname.startsWith("/configuracion")) {
+        location.replace("/configuracion"); return;
+      }
       const [clase, texto] = ESTADOS[!e.configurado ? "sin_configurar" : e.tango] || ["", "Conectando…"];
       pintar(clase, texto);
       const a = e.actualizacion || {};

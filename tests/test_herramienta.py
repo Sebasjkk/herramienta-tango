@@ -211,10 +211,13 @@ class TestServidor(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
 
-    def test_panel_y_estado_del_sistema(self):
-        estado, cuerpo = self._get("/panel")
+    def test_configuracion_y_estado_del_sistema(self):
+        estado, cuerpo = self._get("/configuracion")
         self.assertEqual(estado, 200)
-        self.assertIn(b"Herramienta", cuerpo)
+        self.assertIn(b"Configuraci", cuerpo)
+        estado, cuerpo = self._get("/panel")          # el link viejo lleva a Configuracion
+        self.assertEqual(estado, 200)
+        self.assertIn(b"Configuraci", cuerpo)
         estado, cuerpo = self._get("/api/sistema")
         datos = json.loads(cuerpo)
         self.assertEqual(estado, 200)

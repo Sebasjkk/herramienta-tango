@@ -129,6 +129,11 @@ a { color: var(--patina); text-underline-offset: 2px; }
 .nav-pie { font-size: .76rem; color: var(--tenue); line-height: 1.6; }
 .nav-pie a { color: var(--plomo); font-weight: 500; text-decoration: none; }
 .nav-pie a:hover { color: var(--patina); }
+.nav-config { display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 0 -8px; border-radius: var(--radio-chico);
+  color: var(--plomo); font-size: .9rem; font-weight: 500; text-decoration: none; }
+.nav-config svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-config:hover { background: var(--zinc); color: var(--grafito); }
+.nav-config[aria-current="page"] { background: var(--patina-suave); color: var(--patina); font-weight: 600; }
 .cuenta-quien { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: .88rem; font-weight: 600; color: var(--grafito);
   background: none; border: 0; padding: 4px 0; cursor: pointer; }
 .cuenta-quien svg { width: 20px; height: 20px; stroke: var(--patina); fill: none; stroke-width: 1.8; }
