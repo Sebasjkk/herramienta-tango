@@ -1464,6 +1464,56 @@ def descuentos_facturas(dias: int = 90, umbral: float = 10) -> dict:
     return _remoto("descuentos", {"dias": dias, "umbral": umbral})
 
 
+# ------------------------------------------------------------------ ultimo movimiento de varios articulos
+# Para Duplicados: cual de los codigos se sigue usando. Fecha del ultimo movimiento de stock (STA14/STA20)
+# y cuantos tiene, por codigo. Los codigos se validan antes de ir al SQL.
+_ULTIMOS_MOVIMIENTOS = r"""
+$out = [ordered]@{}
+$en = "__CODIGOS__"
+try { $out.filas = Q "SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 WHERE r.COD_ARTICU IN ($en) GROUP BY RTRIM(r.COD_ARTICU)" }
+catch { $out.filas = Q "SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S WHERE r.COD_ARTICU IN ($en) GROUP BY RTRIM(r.COD_ARTICU)" }
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+MAX_CODIGOS_ULTIMOS = 2000
+
+
+def _validar_codigos(codigos) -> list[str]:
+    salida = sorted({_validar_articulo(c) for c in codigos if str(c or "").strip()})
+    if len(salida) > MAX_CODIGOS_ULTIMOS:
+        raise ValueError(f"Son demasiados artículos (más de {MAX_CODIGOS_ULTIMOS}).")
+    return salida
+
+
+def _ultimos_movimientos_local(codigos: list[str]) -> dict:
+    codigos = _validar_codigos(codigos)
+    if not codigos:
+        return {}
+    clave = ("ultimos_movimientos", tuple(codigos))
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_VALORIZACION:
+        return _cache[clave][1]
+    en = ", ".join("'" + c.replace("'", "''") + "'" for c in codigos)
+    res = {}
+    for f in _filas(_correr(_ULTIMOS_MOVIMIENTOS.replace("__CODIGOS__", en), 90)):
+        cod = str(f.get("COD") or "").strip()
+        if cod:
+            res[cod] = {"fecha": _fecha_corta(f.get("FECHA")), "cantidad": int(_num(f.get("CANT")) or 0)}
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def ultimos_movimientos(codigos) -> dict:
+    """{codigo: {"fecha": AAAA-MM-DD, "cantidad": n}} de los que tienen movimientos de stock (base, solo lectura)."""
+    codigos = _validar_codigos(codigos)
+    if not codigos:
+        return {}
+    if _es_demo():
+        from . import demo_base
+        return demo_base.ultimos_movimientos(codigos)
+    if es_servidor():
+        return _ultimos_movimientos_local(codigos)
+    return _remoto("ultimos_movimientos", {"arts": "|".join(codigos)}, 100)
+
+
 def _es_demo() -> bool:
     return os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1"
 
@@ -1601,6 +1651,8 @@ def responder_remoto(ruta: str, qs: dict):
         if p("refrescar") == "1":
             _cache.pop(("ordenes_compra",), None)
         return _ordenes_compra_local()
+    if ruta == "ultimos_movimientos":
+        return _ultimos_movimientos_local(p("arts").split("|"))
     if ruta == "descuentos":
         return _descuentos_local(*_validar_descuentos(p("dias") or 90, p("umbral") or 10))
     raise ValueError("Consulta desconocida.")

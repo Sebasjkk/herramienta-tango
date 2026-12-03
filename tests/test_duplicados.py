@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -122,7 +123,8 @@ class TestDeshabilitar(unittest.TestCase):
         orig = duplicados.registro
         duplicados.registro = lambda: self.reg
         try:
-            d, _ = duplicados.buscar(ServicioFalso(cli, {"3000200": 0}))
+            with mock.patch("herramienta_tango.base_tango.ultimos_movimientos", return_value={}):
+                d, _ = duplicados.buscar(ServicioFalso(cli, {"3000200": 0}))
         finally:
             duplicados.registro = orig
         self.assertEqual(len(d["grupos"]), 1)

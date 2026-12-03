@@ -33,6 +33,20 @@
   .deshab .art { grid-template-columns: minmax(0, 1fr) auto; }
   .ver-mas { width: 100%; margin-top: 14px; }
   .lista-cambios { margin: 8px 0 0; padding-left: 20px; font-size: .9rem; }
+  #excel:empty { display: none; }
+  .excel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; margin-top: 14px; }
+  .excel .que { font-size: .9rem; }
+  .excel .que b { font-weight: 600; }
+  .excel .que small { display: block; color: var(--plomo); font-size: .82rem; margin-top: 2px; }
+  .excel .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+  .art .fuente { font-size: .8rem; color: var(--plomo); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .art .fuente .si { color: var(--verde); font-weight: 600; }
+  .art .fuente .no { color: var(--plomo); }
+  .reco { font-size: .7rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--patina-suave); color: var(--patina); margin-left: 6px; vertical-align: 1px; }
+  .grupo-pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px 8px; border-top: 1px solid var(--linea); font-size: .84rem; color: var(--plomo); }
+  .grupo-pie b { color: var(--grafito); font-weight: 600; }
+  .resultado { margin: 8px 0 0; padding-left: 20px; font-size: .88rem; }
+  .resultado .mal { color: var(--oxido); }
 </style>
 </head>
 <body>
@@ -54,9 +68,10 @@
         </div>
         <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Motivo"></div></div>
       </div>
+      <div id="excel" class="tarjeta excel"></div>
       <div id="contenido"></div>
       <div id="deshabilitados" class="deshab"></div>
-      <p class="pie">Pares de artículos que parecen el mismo producto: el mismo código con o sin ceros adelante (03000200 y 3000200), o la misma descripción. Marcá cuál queda y deshabilitá el otro: en Tango queda con perfil <b>Inhabilitado</b> (no se puede usar en pedidos, remitos ni facturas, pero conserva su historial), la descripción empieza con <b>NO USAR</b> y la descripción adicional dice qué código usar. Un artículo con stock no se deshabilita: primero pasalo al que queda con un ajuste. Si te equivocaste, abajo podés volver a habilitarlo como estaba.</p>
+      <p class="pie">Pares de artículos que parecen el mismo producto: el mismo código con o sin ceros adelante (03000200 y 3000200), o la misma descripción. Si cargás el Excel del Inventario Metco, se recomienda que quede el código que figura ahí (columna SAP de las hojas de inventario, Ingresos y Egresos); si figuran varios, el de movimiento más nuevo, en el Excel o en Tango. Marcá cuál queda y deshabilitá los otros: en Tango queda con perfil <b>Inhabilitado</b> (no se puede usar en pedidos, remitos ni facturas, pero conserva su historial), la descripción empieza con <b>NO USAR</b> y la descripción adicional dice qué código usar. Un artículo con stock no se deshabilita: primero pasalo al que queda con un ajuste. Si te equivocaste, abajo podés volver a habilitarlo como estaba.</p>
     </div>
   </div>
 </div>
@@ -69,11 +84,13 @@
   const { $, el, norm, tokens, fmt, num, pedir, cajaError, escribir, ventana, botones, avisar, unidad } = HT;
   const POR_PAGINA = 60;
   const MOTIVOS = { codigo: "Mismo código", descripcion: "Misma descripción" };
+  const FILTROS = { ...MOTIVOS, recomendado: "Con recomendado" };
   let datos = null, motivo = "todos", mostrar = POR_PAGINA;
   const elegido = new Map();         // indice del grupo (por su primer codigo) -> codigo que queda
 
   // El que queda por defecto: el que tiene stock, despues el que esta en mas listas, despues el codigo sin ceros adelante
   function sugerido(g) {
+    if (g.recomendado) return g.recomendado;
     const orden = [...g.articulos].sort((a, b) =>
       ((b.stock || 0) > 0) - ((a.stock || 0) > 0) || (Math.abs(b.stock || 0) > 0) - (Math.abs(a.stock || 0) > 0) ||
       ((b.listas || []).length - (a.listas || []).length) ||
@@ -107,14 +124,17 @@
     const ts = tokens($("q").value);
     const base = datos.grupos.filter(g => ts.every(t => g._t.includes(t)));
     const fs = $("filtros"); fs.replaceChildren();
-    for (const [id, titulo] of [["todos", "Todos"], ...Object.entries(MOTIVOS)]) {
-      const n = id === "todos" ? base.length : base.filter(g => g.motivos.includes(id)).length;
+    const pasa = (g, id) => id === "todos" || (id === "recomendado" ? !!g.recomendado : g.motivos.includes(id));
+    for (const [id, titulo] of [["todos", "Todos"], ...Object.entries(FILTROS)]) {
+      const n = base.filter(g => pasa(g, id)).length;
+      if (id === "recomendado" && !n && motivo !== id) continue;
       const b = el("button", "filtro", titulo); b.type = "button";
       b.setAttribute("aria-pressed", String(id === motivo)); b.append(el("b", "", fmt.format(n)));
       b.addEventListener("click", () => { motivo = id; mostrar = POR_PAGINA; render(); });
       fs.append(b);
     }
-    const vis = base.filter(g => motivo === "todos" || g.motivos.includes(motivo));
+    const vis = base.filter(g => pasa(g, motivo));
+    renderExcel();
     const cont = $("contenido");
     if (!vis.length) {
       cont.replaceChildren(el("p", "aviso", datos.grupos.length ? "No hay nada con eso." : "No encontré artículos duplicados."));
@@ -154,6 +174,9 @@
       const st = el("b", "", textoStock(a)); dd.append(st);
       const ls = textoListas(a); if (ls) dd.append(" · " + ls);
       info.append(dd);
+      const fu = fuentes(a);
+      if (fu) info.append(fu);
+      if (a.codigo === g.recomendado) info.querySelector(".desc").append(el("span", "reco", "Recomendado"));
       const der = el("div", "der");
       if (a.codigo === queda) der.append(el("span", "queda-txt", "Queda"));
       else {
@@ -164,7 +187,107 @@
       fila.append(r, info, der);
       caja.append(fila);
     }
+    const otros = g.articulos.filter(a => a.codigo !== queda);
+    const pie = el("div", "grupo-pie");
+    const txt = el("span");
+    if (g.recomendado && queda === g.recomendado) txt.append("Queda ", el("b", "", queda), ": " + (g.por_que || "recomendado") + ".");
+    else if (g.recomendado) txt.append("Recomendado: ", el("b", "", g.recomendado), " (" + (g.por_que || "") + "). Elegiste otro.");
+    else txt.append(datos.excel ? "El Excel no alcanza para decidir: elegí vos cuál queda." : "Elegí cuál queda.");
+    pie.append(txt);
+    if (otros.length > 1) {
+      const b = el("button", "boton chico peligro", `Deshabilitar los demás (${otros.length})`); b.type = "button";
+      b.addEventListener("click", () => deshabilitarVarios(otros, g.articulos.find(x => x.codigo === queda)));
+      pie.append(b);
+    }
+    caja.append(pie);
     return caja;
+  }
+
+  // Que dice el Excel cargado y la base de Tango de un articulo
+  function fuentes(a) {
+    const d = el("div", "fuente");
+    if (datos.excel) {
+      const e = a.excel;
+      if (!e) d.append(el("span", "no", "No figura en el Excel"));
+      else {
+        const hojas = Object.keys(e.hojas || {});
+        const partes = [hojas.slice(0, 3).join(", ") + (hojas.length > 3 ? "…" : "")];
+        if (e.movimientos) partes.push(`${fmt.format(e.movimientos)} mov.`);
+        if (e.ultima) partes.push("último " + HT.fecha(e.ultima));
+        const s = el("span", "si", (e.exacto ? "En el Excel tal cual: " : "En el Excel (como número, sin los ceros): ") + partes.join(" · "));
+        d.append(s);
+      }
+    }
+    if (a.ultimo_tango) d.append(el("span", "", `Último movimiento en Tango: ${HT.fecha(a.ultimo_tango)}` + (a.movimientos_tango ? ` (${fmt.format(a.movimientos_tango)})` : "")));
+    else if (datos.base_tango) d.append(el("span", "no", "Sin movimientos en Tango"));
+    return d.childNodes.length ? d : null;
+  }
+
+  function deshabilitarVarios(otros, bueno) {
+    ventana(`¿Deshabilitar ${otros.length} artículos?`, (d, cerrar) => {
+      d.append(el("p", "", `Queda ${bueno.codigo} · ${bueno.descripcion}. Se deshabilitan:`));
+      const ul = el("ul", "lista-cambios");
+      for (const a of otros) ul.append(el("li", "", `${a.codigo} · ${a.descripcion}` + (Math.abs(a.stock || 0) > 0.0001 ? ` (tiene stock: no se va a poder)` : "")));
+      d.append(ul);
+      d.append(el("p", "", `A cada uno: perfil Inhabilitado, la descripción con «NO USAR» adelante y la descripción adicional «USAR ${bueno.codigo}». Se pueden volver a habilitar desde abajo.`));
+      const res = el("ul", "resultado"); d.append(res);
+      const f = el("form");
+      const { ok, error } = botones(f, "Deshabilitar", cerrar, true);
+      f.addEventListener("submit", async e => {
+        e.preventDefault();
+        ok.disabled = true; error("");
+        let bien = 0;
+        for (const a of otros) {
+          try { await escribir("/api/duplicados/deshabilitar", { id: a.id, usar: bueno.codigo }); bien++; res.append(el("li", "", `${a.codigo}: deshabilitado`)); }
+          catch (err) { res.append(el("li", "mal", `${a.codigo}: ${err.message}`)); }
+        }
+        if (bien === otros.length) { cerrar(); avisar(`${bien} deshabilitados: queda ${bueno.codigo}`); }
+        else { ok.textContent = "Listo"; ok.disabled = false; ok.onclick = ev => { ev.preventDefault(); cerrar(); }; }
+        cargar(true);
+      });
+      d.append(f);
+    });
+  }
+
+  // El Excel de inventario: se carga una vez (queda en la Herramienta del servidor)
+  function renderExcel() {
+    const caja = $("excel");
+    const x = datos && datos.excel;
+    const que = el("div", "que");
+    const acc = el("div", "acciones");
+    const bCargar = el("button", "boton chico" + (x ? "" : " primario"), x ? "Cambiar Excel" : "Cargar Excel"); bCargar.type = "button";
+    bCargar.addEventListener("click", cargarExcel);
+    acc.append(bCargar);
+    if (x) {
+      que.append(el("b", "", "Excel: " + x.nombre));
+      que.append(el("small", "", `${fmt.format(x.codigos)} códigos · cargado el ${HT.fecha(x.fecha)} ${(x.fecha || "").slice(11, 16)} por ${(x.quien || "").replace(/\s*\([^)]*\)\s*$/, "") || "alguien"}`));
+      const bQuitar = el("button", "boton-texto", "Quitar"); bQuitar.type = "button";
+      bQuitar.addEventListener("click", async () => {
+        try { await escribir("/api/duplicados/excel/quitar", {}); avisar("Excel quitado"); cargar(true); } catch (e) { avisar(e.message); }
+      });
+      acc.append(bQuitar);
+    } else {
+      que.append(el("b", "", "¿Cuál es el código que se usa?"));
+      que.append(el("small", "", "Cargá el Excel del Inventario Metco: se recomienda que quede el código que figura ahí."));
+    }
+    if (datos && !datos.base_tango && datos.aviso_base) que.append(el("small", "", "No se pudo leer la base de Tango para ver el último movimiento de cada código."));
+    caja.replaceChildren(que, acc);
+  }
+
+  function cargarExcel() {
+    const i = el("input"); i.type = "file"; i.accept = ".xls,.xlsx";
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      avisar("Leyendo el Excel…", null, 20);
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await escribir("/api/duplicados/excel", { archivo, nombre: f.name })).datos;
+        avisar(`Excel cargado: ${fmt.format(d.codigos)} códigos, ${fmt.format(d.con_movimientos)} con movimientos`, null, 6);
+        elegido.clear();
+        cargar(true);
+      } catch (e) { avisar(e.message, null, 10); }
+    });
+    i.click();
   }
 
   function confirmar(a, bueno) {

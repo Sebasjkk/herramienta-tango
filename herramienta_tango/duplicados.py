@@ -21,12 +21,13 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 import unicodedata
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import config
+from . import config, xls, xlsx
 from .precios import PedidoInvalido
 from .tango import procesos
 
@@ -107,6 +108,177 @@ def agrupar(articulos: list[dict]) -> list[dict]:
     return sorted(salida, key=lambda g: g["articulos"][0]["codigo"])
 
 
+# ------------------------------------------------------------------ el Excel de inventario
+# El Inventario Metco tiene el codigo (columna "SAP") en las hojas de inventario y en las de
+# movimientos (Ingresos, Egresos). El codigo que aparece ahi es el que se usa: sirve para elegir
+# cual de los duplicados queda. Cuando la celda es un numero se pierden los ceros de adelante
+# (1000125 en lugar de 01000125): ese caso solo dice "es alguno de los que tienen ese numero".
+def ruta_excel() -> Path:
+    return config.CARPETA / "duplicados_excel.json"
+
+
+def _norm_encabezado(v) -> str:
+    t = unicodedata.normalize("NFD", str(v or "").lower())
+    return re.sub(r"[^a-z]", "", "".join(ch for ch in t if not unicodedata.combining(ch)))
+
+
+def _fecha_excel(v) -> str | None:
+    """Numero de serie de Excel (o texto dd/mm/aaaa) -> AAAA-MM-DD; None si no parece una fecha de uso."""
+    d = None
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and 30000 < v < 80000:
+        d = date(1899, 12, 30) + timedelta(days=int(v))
+    elif isinstance(v, str):
+        m = re.fullmatch(r"\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\s*", v)
+        if m:
+            dia, mes, anio = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            try:
+                d = date(anio + 2000 if anio < 100 else anio, mes, dia)
+            except ValueError:
+                d = None
+    if not d or d.year < 2000 or d > date.today() + timedelta(days=366):
+        return None
+    return d.isoformat()
+
+
+def _numero(v) -> float | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).strip().replace(".", "").replace(",", ".")) if "," in str(v) else float(str(v).strip())
+    except ValueError:
+        return None
+
+
+def leer_excel(contenido: bytes) -> dict:
+    """Por codigo (sin ceros adelante): como aparece escrito, en que hojas, movimientos y ultima fecha."""
+    try:
+        hojas = xls.leer(contenido) if xls.es_xls(contenido) else xlsx.leer(contenido)
+    except (xls.XlsInvalido, xlsx.ExcelInvalido) as e:
+        raise PedidoInvalido(str(e)) from None
+    codigos: dict[str, dict] = {}
+    for hoja, filas in hojas.items():
+        nombre = hoja.strip()
+        es_mov = bool(re.search(r"(?i)ingreso|egreso|movimiento", nombre))
+        es_inv = nombre.lower().startswith("inv")
+        # encabezado: la primera de las primeras filas con una columna "SAP"
+        enc_i = next((i for i, f in enumerate(filas[:6]) if any(_norm_encabezado(c) == "sap" for c in f)), None)
+        if enc_i is None:
+            continue
+        enc = [_norm_encabezado(c) for c in filas[enc_i]]
+        c_sap = [i for i, h in enumerate(enc) if h == "sap"]
+        c_fecha = [i for i, h in enumerate(enc) if h.startswith("fecha")]
+        c_cant = next((i for i, h in enumerate(enc) if h == "cantidad"), None)
+        c_desc = [i for i, h in enumerate(enc) if h.startswith("descripcion")]
+        for f in filas[enc_i + 1:]:
+            val = lambda i: f[i] if i is not None and i < len(f) else None
+            for n_col, cs in enumerate(c_sap):
+                v = val(cs)
+                if isinstance(v, bool) or v in (None, ""):
+                    continue
+                if isinstance(v, float):
+                    if v != int(v) or v <= 0:
+                        continue
+                    escrito, numero = str(int(v)), True
+                else:
+                    escrito, numero = _txt(v), False
+                    if not re.fullmatch(r"[A-Za-z0-9._/\- ]{2,20}", escrito):     # "*", textos sueltos
+                        continue
+                clave = clave_codigo(escrito)
+                x = codigos.setdefault(clave, {"escritos": [], "numero": False, "hojas": {}, "movimientos": 0,
+                                               "ultima": None, "inventario": None, "descripcion": ""})
+                if numero:
+                    x["numero"] = True
+                elif escrito not in x["escritos"]:
+                    x["escritos"].append(escrito)
+                x["hojas"][nombre] = x["hojas"].get(nombre, 0) + 1
+                desc = c_desc[n_col] if n_col < len(c_desc) else (c_desc[0] if c_desc else None)
+                if not x["descripcion"] and _txt(val(desc)):
+                    x["descripcion"] = _txt(val(desc))[:60]
+                if es_mov:
+                    x["movimientos"] += 1
+                    fechas = [d for d in (_fecha_excel(val(c)) for c in c_fecha) if d]
+                    if fechas:
+                        x["ultima"] = max([x["ultima"] or ""] + fechas)
+                if es_inv and c_cant is not None:
+                    cant = _numero(val(c_cant))
+                    if cant is not None:
+                        x["inventario"] = round((x["inventario"] or 0) + cant, 4)
+    if not codigos:
+        raise PedidoInvalido("No encontré códigos en el Excel: tiene que haber una columna «SAP» con el código del artículo.")
+    return codigos
+
+
+def guardar_excel(contenido: bytes, nombre: str, quien: str) -> dict:
+    codigos = leer_excel(contenido)
+    datos = {"nombre": _txt(nombre)[:120] or "Excel", "fecha": datetime.now().isoformat(timespec="seconds"),
+             "quien": quien, "codigos": codigos}
+    ruta = ruta_excel()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(ruta)
+    con_mov = sum(1 for x in codigos.values() if x["movimientos"])
+    return {"nombre": datos["nombre"], "codigos": len(codigos), "con_movimientos": con_mov}
+
+
+def quitar_excel() -> dict:
+    try:
+        ruta_excel().unlink()
+    except FileNotFoundError:
+        pass
+    return {"ok": True}
+
+
+def _leer_guardado() -> dict | None:
+    try:
+        return json.loads(ruta_excel().read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def en_excel(codigo: str, codigos: dict) -> dict | None:
+    """Como aparece un codigo de Tango en el Excel. exacto: escrito igual (con sus ceros); si no, solo
+    coincide el numero (el Excel lo tiene como numero o escrito con otros ceros)."""
+    x = codigos.get(clave_codigo(codigo))
+    if not x:
+        return None
+    exacto = _txt(codigo) in x["escritos"]     # como numero no cuenta: no se sabe con cuantos ceros era
+    if not exacto and not x["numero"]:
+        return None                            # en el Excel esta escrito con otros ceros: es otro codigo
+    return {"exacto": exacto, "hojas": x["hojas"], "movimientos": x["movimientos"], "ultima": x["ultima"],
+            "inventario": x["inventario"], "descripcion": x["descripcion"]}
+
+
+def recomendar(grupo: list[dict]) -> str | None:
+    """El que queda segun el Excel y la base de Tango; None si ninguno de los dos ayuda a decidir.
+    Orden: escrito igual en el Excel > esta en el Excel > ultimo movimiento en el Excel > ultimo en Tango."""
+    def clave(a):
+        e = a.get("excel") or {}
+        return (bool(e.get("exacto")), bool(e), e.get("ultima") or "", a.get("ultimo_tango") or "")
+    orden = sorted(grupo, key=clave, reverse=True)
+    if len(orden) < 2 or clave(orden[0]) == clave(orden[1]) or clave(orden[0]) == (False, False, "", ""):
+        return None
+    return orden[0]["codigo"]
+
+
+def motivo_recomendado(a: dict, grupo: list[dict]) -> str:
+    e = a.get("excel") or {}
+    otros = [x for x in grupo if x is not a]
+    if e.get("exacto") and not any((x.get("excel") or {}).get("exacto") for x in otros):
+        return "es el que figura en el Excel"
+    if e and not any(x.get("excel") for x in otros):
+        return "es el que figura en el Excel"
+    if e.get("ultima") and all((x.get("excel") or {}).get("ultima", "") < e["ultima"] for x in otros):
+        return "tiene el último movimiento del Excel"
+    return "tiene el último movimiento en Tango"
+
+
+REINTENTO_BASE = 600          # segundos
+_fallo_base: tuple[float, str] | None = None
+
+
 def buscar(servicio, forzar: bool = False) -> dict:
     articulos, momento = servicio.articulos(forzar)
     stock: dict[str, float] = defaultdict(float)
@@ -127,9 +299,38 @@ def buscar(servicio, forzar: bool = False) -> dict:
               "listas": None if precios is None else sorted(precios.get(a.codigo, ()))}
              for a in articulos]
     grupos = agrupar(filas)
+    # Lo que dice el Excel cargado y la ultima vez que cada uno se movio en Tango (si se puede leer la base)
+    guardado = _leer_guardado()
+    codigos_excel = (guardado or {}).get("codigos") or {}
+    ultimos, aviso_base = {}, None
+    global _fallo_base
+    if not forzar and _fallo_base and time.time() - _fallo_base[0] < REINTENTO_BASE:
+        aviso_base = _fallo_base[1]     # fallo hace poco: no se vuelve a esperar a la base en cada consulta
+    else:
+        try:
+            from . import base_tango
+            ultimos = base_tango.ultimos_movimientos([a["codigo"] for g in grupos for a in g["articulos"]])
+            _fallo_base = None
+        except Exception as e:          # noqa: BLE001 - sin la base igual se decide con el Excel
+            aviso_base = str(e)
+            _fallo_base = (time.time(), aviso_base)
+    for g in grupos:
+        for a in g["articulos"]:
+            a["excel"] = en_excel(a["codigo"], codigos_excel) if guardado else None
+            u = ultimos.get(a["codigo"]) or {}
+            a["ultimo_tango"], a["movimientos_tango"] = u.get("fecha"), u.get("cantidad")
+        g["recomendado"] = recomendar(g["articulos"])
+        if g["recomendado"]:
+            elegido = next(a for a in g["articulos"] if a["codigo"] == g["recomendado"])
+            g["por_que"] = motivo_recomendado(elegido, g["articulos"])
+    excel = None
+    if guardado:
+        excel = {"nombre": guardado.get("nombre"), "fecha": guardado.get("fecha"), "quien": guardado.get("quien"),
+                 "codigos": len(codigos_excel)}
     return {"grupos": grupos, "articulos": len(articulos),
             "inhabilitados": sum(1 for a in articulos if inhabilitado(a.perfil, a.descripcion)),
-            "deshabilitados": registro().ultimos()}, momento
+            "deshabilitados": registro().ultimos(), "excel": excel,
+            "base_tango": aviso_base is None, "aviso_base": aviso_base}, momento
 
 
 class Registro:

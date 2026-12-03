@@ -124,3 +124,14 @@ def descuentos_facturas(dias: int, umbral: float) -> dict:
     cab = [x for x in cab if x["FECHA"] >= desde]
     ren = [x for x in ren if x["FECHA"] >= desde]
     return base_tango.armar_descuentos({"col_cab": "PORC_BONIF", "col_ren": "PORC_BONIF", "cabeceras": cab, "renglones": ren})
+
+
+def ultimos_movimientos(codigos: list[str]) -> dict:
+    """Ultimo movimiento inventado: los codigos con un 0 adelante quedaron sin usar hace mas tiempo."""
+    hoy = date.today()
+    salida = {}
+    for cod in codigos:
+        r = _semilla("ultimo", cod)
+        dias = r.randint(300, 900) if cod.startswith("0") else r.randint(1, 60)
+        salida[cod] = {"fecha": (hoy - timedelta(days=dias)).isoformat(), "cantidad": r.randint(1, 80)}
+    return salida

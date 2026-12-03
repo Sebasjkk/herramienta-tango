@@ -46,6 +46,8 @@ de la empresa consulte Tango sin conocer su API:
     GET  /api/duplicados             articulos que parecen el mismo (codigo sin ceros adelante o misma descripcion)
     POST /api/duplicados/deshabilitar {"id", "usar"}  inhabilita el duplicado y le pone "NO USAR" (ver duplicados.py)
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
+    POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
+    POST /api/duplicados/excel/quitar  olvida el Excel cargado
     POST /api/pedidos/cerrar         {"id": n}   pasa el pedido a Cerrado (si la licencia lo permite)
     POST /api/pedidos/eliminar       {"id": n, "confirmar": "31"}   copia en cambios_pedidos.jsonl
     GET /api/listas-precios
@@ -181,7 +183,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/costos/guardar", "/api/costos/vista-previa", "/api/costos/borrar", "/api/costos/importar",
              "/api/costos/inventario-fisico", "/api/costos/inventario-fisico/quitar",
              "/api/costos/costo", "/api/costos/costo/borrar",
-             "/api/duplicados/deshabilitar", "/api/duplicados/habilitar",
+             "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
              "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
@@ -509,6 +511,10 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "importaciones", "La valorización deja de usar el inventario físico", "", "/valorizacion"
     if ruta == "/api/duplicados/deshabilitar":
         return "inventario", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
+    if ruta == "/api/duplicados/excel":
+        return "inventario", "Excel cargado en Duplicados", f"«{texto('nombre')}» · {r.get('codigos', 0)} códigos", "/duplicados"
+    if ruta == "/api/duplicados/excel/quitar":
+        return "inventario", "Excel quitado de Duplicados", "", "/duplicados"
     if ruta == "/api/duplicados/habilitar":
         return "inventario", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
     if ruta == "/api/faltantes/guardar":
@@ -1020,7 +1026,8 @@ def crear_manejador(contexto):
 
         def _post_app(self, ruta: str) -> None:
             datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario",
-                                                                       "/api/costos/inventario-fisico", "/api/faltantes/importar")
+                                                                       "/api/costos/inventario-fisico", "/api/faltantes/importar",
+                                                                       "/api/duplicados/excel")
                                       else MAX_CUERPO_ARCHIVO if ruta in RUTAS_ARCHIVO else MAX_CUERPO)
             if datos is None:
                 return
@@ -1117,6 +1124,17 @@ def crear_manejador(contexto):
                     from .. import duplicados
                     r = duplicados.deshabilitar(contexto.servicio(), entero("id"), texto("usar"), quien)
                     log.info(f"Duplicados: {quien} deshabilitó {r['codigo']} (usar {r['usar']})")
+                elif ruta == "/api/duplicados/excel":
+                    from .. import duplicados
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    r = duplicados.guardar_excel(contenido, texto("nombre"), quien)
+                    log.info(f"Duplicados: {quien} cargó el Excel «{r['nombre']}» ({r['codigos']} códigos)")
+                elif ruta == "/api/duplicados/excel/quitar":
+                    from .. import duplicados
+                    r = duplicados.quitar_excel()
                 elif ruta == "/api/duplicados/habilitar":
                     from .. import duplicados
                     r = duplicados.habilitar(contexto.servicio(), entero("id"), quien)
