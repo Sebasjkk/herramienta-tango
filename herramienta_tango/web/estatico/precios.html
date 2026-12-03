@@ -11,11 +11,6 @@
 <link rel="stylesheet" href="/comun.css">
 <script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
 <style>
-  /* Barra de edicion */
-  .edicion { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    margin: 0 0 12px; font-size: .88rem; color: var(--plomo); }
-  .edicion .quien { color: var(--patina); font-weight: 600; }
-  .edicion .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
 
   /* Listas */
   .listas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
@@ -30,9 +25,20 @@
   /* Una lista */
   .detalle { max-width: 960px; }
   .cab-lista { padding: 16px 18px; margin-bottom: 12px; }
-  .cab-lista .nombre { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; }
   .cab-lista p { margin: 4px 0 0; font-size: .88rem; color: var(--plomo); }
-  .cab-lista .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .cab-lista .datos-lista { margin: 0; color: var(--grafito); font-weight: 600; }
+  .cab-lista .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+  .mas-acciones { position: relative; }
+  .mas-acciones > summary { list-style: none; cursor: pointer; }
+  .mas-acciones > summary::-webkit-details-marker { display: none; }
+  .mas-acciones > summary::after { content: " ▾"; font-size: .7rem; color: var(--plomo); }
+  .menu-mas-lista { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: grid; gap: 6px; min-width: 190px; padding: 8px;
+                    background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio-chico); box-shadow: var(--sombra); }
+  .menu-mas-lista .boton { justify-content: flex-start; }
+  .fila-acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 12px; }
+  .fila-acciones .resumen { margin: 0; color: var(--plomo); font-size: .88rem; }
+  .fila-acciones .acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+  .quien-firma { margin: 0 0 10px; }
   .agregar { padding: 14px 18px; margin-bottom: 12px; }
   .agregar h3 { font-size: .95rem; margin: 0 0 8px; }
   .agregar-fila { display: grid; grid-template-columns: 1fr 140px auto; gap: 8px; align-items: start; }
@@ -51,6 +57,13 @@
   .renglon .cod { font-size: .8rem; color: var(--plomo); font-variant-numeric: tabular-nums; }
   .renglon .desc { font-weight: 600; overflow-wrap: anywhere; line-height: 1.3; }
   .renglon .valor { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-weight: 700; font-size: 1.1rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  button.valor { font: inherit; font-weight: 700; font-size: 1.1rem; color: inherit; background: none; border: 1px solid transparent; border-radius: 8px;
+                 padding: 4px 8px; margin: -4px -8px; cursor: pointer; }
+  button.valor:hover, button.valor:focus-visible { border-color: var(--patina); background: var(--patina-suave); }
+  .valor .lapiz { margin-left: 6px; font-size: .8rem; color: var(--plomo); opacity: 0; }
+  button.valor:hover .lapiz, button.valor:focus-visible .lapiz { opacity: 1; color: var(--patina); }
+  @media (hover: none) { .valor .lapiz { opacity: .7; } }
+  .editor-precio .quitar { margin-left: auto; }
   .renglon .valor.cero { color: var(--plomo); font-weight: 500; font-size: .9rem; }
   .renglon .meta { grid-column: 1 / -1; font-size: .78rem; color: var(--plomo); }
   .renglon .botones { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 6px; }
@@ -74,8 +87,10 @@
   }
   .restaurar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
   .copia-lista { margin: 4px 0; padding-left: 18px; font-size: .85rem; font-variant-numeric: tabular-nums; }
-  .usos { padding: 10px 18px; margin-top: 10px; }
-  .usos summary { cursor: pointer; font-weight: 600; }
+  .usos { margin-top: 4px; font-size: .88rem; color: var(--plomo); }
+  .usos > summary { cursor: pointer; }
+  .usos > summary .ver-usos { color: var(--patina); font-weight: 600; }
+  .usos[open] > summary { margin-bottom: 4px; }
   .usos h4 { font-size: .9rem; margin: 10px 0 4px; }
   .usos ul { margin: 0 0 4px; padding-left: 20px; font-size: .9rem; }
   .usos .anio { margin: 2px 0 2px 4px; font-size: .9rem; }
@@ -133,7 +148,6 @@
           <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
         </div>
       </header>
-      <div class="edicion" id="edicion"></div>
       <div class="barra">
         <div class="buscador">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
@@ -158,7 +172,7 @@
   HT.iniciar("precios");
   const { $, el, norm, sinCeros, tokens, fmt, fmtPrecio, fecha, pedir, textoError, cajaError } = HT;
   const ui = { q: $("q"), limpiar: $("limpiar"), resultados: $("resultados"), estado: $("estado"),
-               titulo: $("titulo"), volver: $("volver"), edicion: $("edicion") };
+               titulo: $("titulo"), volver: $("volver") };
   const MAX_FILAS = 150;
 
   let listas = [];          // resumen de todas las listas
@@ -166,6 +180,7 @@
   let articulos = null;     // para agregar: se cargan la primera vez
   let editando = null;      // id del renglon que se esta editando
   let clientes = null;      // para asignar listas: se cargan la primera vez
+  let agregarAbierto = false;  // el formulario para agregar un articulo se abre con su boton
 
   // ---------------------------------------------------------------- modificar (sin claves)
   const puedeEditar = () => true;
@@ -173,21 +188,6 @@
   const ventana = HT.ventana;
   HT.esAdmin = () => true;   // crear y eliminar listas: cualquiera
 
-  function dibujarEdicion() {
-    const c = ui.edicion;
-    c.replaceChildren();
-    const texto = el("span");
-    const n = HT.nombre();
-    texto.append("Cada cambio queda registrado", n ? " como " : ".", ...(n ? [el("span", "quien", n), "."] : []));
-    const acc = el("div", "acciones");
-    const nombre = el("button", "boton chico", n ? "Cambiar nombre" : "Poner mi nombre"); nombre.type = "button";
-    nombre.addEventListener("click", () => HT.pedirNombre());
-    const ver = el("button", "boton chico", "Ver cambios"); ver.type = "button"; ver.addEventListener("click", verCambios);
-    const aj = el("button", "boton chico", "Subir o bajar precios"); aj.type = "button"; aj.addEventListener("click", () => ventanaAjuste(null));
-    acc.append(nombre, ver, aj);
-    c.append(texto, acc);
-  }
-  HT.alCambiarNombre(dibujarEdicion);
 
   async function verCambios() {
     ventana("Cambios hechos desde la Herramienta", async (d, cerrar) => {
@@ -197,7 +197,16 @@
       const b = el("button", "boton", "Cerrar"); b.type = "button"; b.addEventListener("click", cerrar);
       acc.append(b);
       const auto = el("details", "auto-cot");
-      d.append(auto, ul, acc);
+      // Quien firma los cambios de este equipo (antes estaba arriba de todo, siempre a la vista)
+      const yo = el("p", "nota quien-firma");
+      const pintarYo = () => {
+        const n = HT.nombre();
+        const cn = el("button", "boton-texto", n ? "Cambiar" : "Poner mi nombre"); cn.type = "button";
+        cn.addEventListener("click", async () => { await HT.pedirNombre(); pintarYo(); });
+        yo.replaceChildren(...(n ? ["Tus cambios quedan registrados como ", el("b", "", n), ". "] : ["Todavía no pusiste tu nombre. "]), cn);
+      };
+      pintarYo();
+      d.append(yo, auto, ul, acc);
       // Precios tomados de las cotizaciones (los hace la Herramienta del servidor sola)
       pedir("/api/precios/automaticos", true).then(({ datos: pa }) => {
         auto.append(el("summary", "", pa.activo ? "Precios automáticos desde las cotizaciones: activos" : "Precios automáticos desde las cotizaciones: no corren en este equipo"));
@@ -345,12 +354,17 @@
     const ts = tokens(ui.q.value);
     const frag = document.createDocumentFragment();
     const ls = listas.filter(l => ts.every(t => norm(l.nombre + " " + l.numero + " " + l.clientes_asignados.join(" ")).includes(t)));
-    const cab = el("div", "edicion");
-    cab.append(el("p", "resumen", ts.length ? `${ls.length} de ${listas.length} listas` : `${listas.length} listas`));
+    const cab = el("div", "fila-acciones");
+    const res = el("p", "resumen", ts.length ? `${ls.length} de ${listas.length} listas · ` : `${listas.length} listas · `);
+    const ver = el("button", "boton-texto", "Ver cambios"); ver.type = "button"; ver.addEventListener("click", verCambios);
+    res.append(ver);
+    cab.append(res);
     if (HT.esAdmin() && puedeEditar()) {
+      const aj = el("button", "boton chico", "Subir o bajar precios"); aj.type = "button"; aj.addEventListener("click", () => ventanaAjuste(null));
       const imp = el("button", "boton chico", "Importar Excel"); imp.type = "button"; imp.addEventListener("click", importarExcel);
       const b = el("button", "boton chico primario", "Nueva lista"); b.type = "button"; b.addEventListener("click", nuevaLista);
-      cab.append(imp, b);
+      const acc = el("div", "acciones"); acc.append(aj, imp, b);
+      cab.append(acc);
     }
     frag.append(cab);
     if (ls.length) {
@@ -385,9 +399,10 @@
   }
 
   // Donde se usa la lista: clientes y pedidos (API), cotizaciones y facturas (base de Tango, solo lectura)
-  function seccionUsos(l) {
-    const s = el("details", "tarjeta usos");
-    const sum = el("summary", "", "Dónde se usa");
+  function seccionUsos(l, resumen) {
+    const s = el("details", "usos");
+    const sum = el("summary", "");
+    sum.append(resumen, el("span", "ver-usos", " · dónde se usa"));
     const cuerpo = el("div"); cuerpo.append(el("p", "nota", "Consultando Tango…"));
     s.append(sum, cuerpo);
     let cargado = false;
@@ -495,16 +510,16 @@
     const l = actual.lista;
     const frag = document.createDocumentFragment();
     const d = el("div", "detalle");
+    // El nombre ya esta en el titulo: aca va una linea de datos, quien la usa (se abre para ver el detalle) y las acciones
     const cab = el("div", "tarjeta cab-lista");
-    cab.append(el("div", "nombre", l.nombre));
     const cli = actual.cliente;
-    cab.append(el("p", "", `Lista ${l.numero} · ${l.moneda === "$" ? "pesos" : "dólares"} · ${fmt.format(actual.renglones.length)} artículos`));
-    cab.append(el("p", "", cli ? `Precios para ${cli.razon_social || cli.codigo} (precio especial del cliente)` : "Precios de lista, iguales para todos los clientes que la usen."));
+    cab.append(el("p", "datos-lista", `Lista ${l.numero} · ${l.moneda === "$" ? "pesos" : "dólares"} · ${fmt.format(actual.renglones.length)} artículos`
+      + (cli ? ` · precios especiales de ${cli.razon_social || cli.codigo}` : "")));
     const resumen = listas.find(x => x.id === l.id);
     const asignados = resumen ? resumen.clientes_asignados : [];
-    cab.append(el("p", "", asignados.length
-      ? `La usa${asignados.length > 1 ? "n" : ""} en Tango: ${asignados.length > 3 ? asignados.slice(0, 3).join(", ") + ` y ${asignados.length - 3} más` : asignados.join(", ")}`.replace(/\.?$/, ".")
-      : "Ningún cliente la tiene asignada en Tango."));
+    cab.append(seccionUsos(l, asignados.length
+      ? `La usa${asignados.length > 1 ? "n" : ""} ${asignados.length > 2 ? asignados.slice(0, 2).join(", ") + ` y ${asignados.length - 2} más` : asignados.join(" y ")}`
+      : "Ningún cliente la tiene asignada"));
     const acc = el("div", "acciones");
     // Exportar: un renglon por precio (el de lista y cada precio especial de cliente)
     acc.append(HT.botonExportar(() => HT.exportar(`Lista ${l.numero} ${l.nombre}`,
@@ -516,15 +531,25 @@
     if (HT.esAdmin() && puedeEditar()) {
       const aj = el("button", "boton chico", "Subir o bajar precios"); aj.type = "button";
       aj.addEventListener("click", () => ventanaAjuste({ id: l.id, nombre: l.nombre, total: actual.renglones.length, filtradas: tokens(ui.q.value).length ? filasFiltradas() : null }));
+      const ag = el("button", "boton chico", "+ Agregar artículo"); ag.type = "button";
+      ag.setAttribute("aria-expanded", String(agregarAbierto));
+      ag.addEventListener("click", () => { agregarAbierto = !agregarAbierto; render(); if (agregarAbierto) setTimeout(() => { const c = document.querySelector(".agregar .campo-art"); c && c.focus(); }, 30); });
+      acc.prepend(ag);
       acc.append(aj);
+      // Lo que se usa poco va en "Más"
+      const mas = el("details", "mas-acciones");
+      mas.append(el("summary", "boton chico", "Más"));
+      const menu = el("div", "menu-mas-lista");
       const asig = el("button", "boton chico", "Asignar a un cliente"); asig.type = "button"; asig.addEventListener("click", asignarLista);
+      const ver = el("button", "boton chico", "Ver cambios"); ver.type = "button"; ver.addEventListener("click", verCambios);
       const b = el("button", "boton chico peligro", "Eliminar lista"); b.type = "button"; b.addEventListener("click", eliminarLista);
-      acc.append(asig, b);
+      menu.append(asig, ver, b);
+      mas.append(menu);
+      acc.append(mas);
     }
     cab.append(acc);
     d.append(cab);
-    d.append(seccionUsos(l));
-    if (puedeEditar()) d.append(formAgregar());
+    if (puedeEditar() && agregarAbierto) d.append(formAgregar());
 
     const filas = filasFiltradas();
     if (!filas.length) {
@@ -644,34 +669,19 @@
     const li = el("li", "renglon" + (editando === r.id ? " editando" : ""));
     li.append(el("span", "cod", r.codigo_articulo), el("span", "desc", r.descripcion || "(sin descripción)"));
     const m = precioMostrado(r);
-    const v = el("span", "valor" + (m.precio > 0 ? "" : " cero"));
+    const v = el(puedeEditar() && editando !== r.id ? "button" : "span", "valor" + (m.precio > 0 ? "" : " cero"));
     if (m.precio > 0) v.append(el("span", "moneda", actual.lista.moneda), fmtPrecio.format(m.precio));
     else v.textContent = "Sin precio";
+    if (v.tagName === "BUTTON") {
+      v.type = "button"; v.title = "Cambiar el precio o quitarlo de la lista";
+      v.setAttribute("aria-label", `${r.codigo_articulo}: ${v.textContent}. Cambiar`);
+      v.append(el("span", "lapiz", "✎"));
+      v.addEventListener("click", () => { editando = r.id; render(); setTimeout(() => { const c = document.querySelector(".editor-precio .campo"); c && c.focus(); }, 30); });
+    }
     li.append(v);
     const otros = (r.especiales || []).filter(e => e.id_cliente !== m.cliente);
     if (otros.length) li.append(el("span", "meta", "También: " + otros.map(e => `${e.codigo_cliente} ${fmtPrecio.format(e.precio)}`).join(", ")));
-    if (puedeEditar()) {
-      if (editando === r.id) li.append(editorPrecio(r, m));
-      else {
-        const b = el("div", "botones");
-        const cambiar = el("button", "boton chico", "Cambiar precio"); cambiar.type = "button";
-        cambiar.addEventListener("click", () => { editando = r.id; render(); setTimeout(() => { const c = document.querySelector(".editor-precio .campo"); c && c.focus(); }, 30); });
-        const quitar = el("button", "boton chico peligro", "Quitar"); quitar.type = "button";
-        let hasta = 0;
-        quitar.addEventListener("click", async () => {
-          if (Date.now() > hasta) { hasta = Date.now() + 4000; quitar.classList.add("confirmar"); quitar.textContent = "¿Quitar de la lista? Tocá de nuevo";
-            setTimeout(() => { quitar.classList.remove("confirmar"); quitar.textContent = "Quitar"; }, 4000); return; }
-          quitar.disabled = true; quitar.textContent = "Quitando…";
-          try {
-            await escribir("/api/precios/quitar", { renglon: r.id });
-            await abrirLista(actual.lista.id, true);
-            ofrecerDeshacerQuitar(r, m);
-          }
-          catch (e) { alertar(li, e.message); quitar.disabled = false; quitar.textContent = "Quitar"; }
-        });
-        b.append(cambiar, quitar); li.append(b);
-      }
-    }
+    if (puedeEditar() && editando === r.id) li.append(editorPrecio(r, m, li));
     return li;
   }
 
@@ -722,7 +732,7 @@
     return x && Number.isFinite(n) ? n : NaN;
   };
 
-  function editorPrecio(r, m) {
+  function editorPrecio(r, m, li) {
     const caja = el("div", "editor-precio");
     const campo = el("input", "campo"); campo.inputMode = "decimal"; campo.value = m.precio ? String(m.precio).replace(".", ",") : "";
     campo.setAttribute("aria-label", "Precio nuevo");
@@ -748,7 +758,20 @@
         ofrecerDeshacerCambio(r, m, nuevo);
       } catch (e) { alertar(caja, e.message); guardar.disabled = false; guardar.textContent = "Guardar"; }
     });
-    caja.append(campo, cambio, guardar, cancelar);
+    // Quitar el articulo de la lista: con confirmacion (segundo toque) y "Deshacer" despues
+    const quitar = el("button", "boton chico peligro quitar", "Quitar de la lista"); quitar.type = "button";
+    let hasta = 0;
+    quitar.addEventListener("click", async () => {
+      if (Date.now() > hasta) { hasta = Date.now() + 4000; quitar.classList.add("confirmar"); quitar.textContent = "¿Seguro? Tocá de nuevo";
+        setTimeout(() => { quitar.classList.remove("confirmar"); quitar.textContent = "Quitar de la lista"; }, 4000); return; }
+      quitar.disabled = true; quitar.textContent = "Quitando…";
+      try {
+        await escribir("/api/precios/quitar", { renglon: r.id });
+        editando = null; await abrirLista(actual.lista.id, true);
+        ofrecerDeshacerQuitar(r, m);
+      } catch (e) { alertar(li || caja, e.message); quitar.disabled = false; quitar.textContent = "Quitar de la lista"; }
+    });
+    caja.append(campo, cambio, guardar, cancelar, quitar);
     mostrar();
     return caja;
   }
@@ -1089,17 +1112,21 @@
 
   // ---------------------------------------------------------------- eventos
   HT.conectarBuscador(ui.q, ui.limpiar, render);
+  // El menu "Más" de una lista se cierra al tocar afuera o al elegir algo
+  document.addEventListener("click", e => {
+    for (const m of document.querySelectorAll(".mas-acciones[open]"))
+      if (!m.contains(e.target) || e.target.closest(".menu-mas-lista button")) m.open = false;
+  });
   $("actualizar").addEventListener("click", () => { const id = idDelHash(); id ? abrirLista(id, true) : cargarListas(true); });
   ui.volver.addEventListener("click", e => { e.preventDefault(); location.hash = ""; });
   window.addEventListener("hashchange", () => {
-    ui.q.value = ""; editando = null; window.scrollTo(0, 0);
+    ui.q.value = ""; editando = null; agregarAbierto = false; window.scrollTo(0, 0);
     const id = idDelHash();
     if (id) abrirLista(id); else render();
   });
 
   const inicial = new URLSearchParams(location.search).get("q");
   if (inicial) { ui.q.value = inicial; ui.limpiar.hidden = false; }
-  dibujarEdicion();
   cargarListas(false);
   if (idDelHash()) abrirLista(idDelHash());
 })();
