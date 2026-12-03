@@ -372,8 +372,8 @@ class TestServidor(unittest.TestCase):
         estado, cuerpo = self._get("/precios")
         self.assertEqual(estado, 200)
         self.assertIn(b"Listas de precios", cuerpo)
-        _, menu = self._get("/")
-        self.assertIn(b"/precios", menu)
+        _, menu = self._get("/comun.js")       # el menu lo arma comun.js en todas las pantallas
+        self.assertIn(b'href: "/precios"', menu)
 
     def test_acceso_directo_para_otras_pcs(self):
         estado, cuerpo = self._get("/acceso-directo.url")

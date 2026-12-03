@@ -12,48 +12,39 @@
 <script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
 <style>
   .fecha-hoy { font-size: .9rem; color: var(--plomo); margin: 4px 0 0; }
-  .buscador-rapido { margin: 14px 0 18px; }
+  .buscador-rapido { margin: 14px 0 22px; }
+  .inicio { max-width: 760px; }
+  .inicio h2 { font-size: .8rem; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--plomo); margin: 0 0 8px; }
 
-  /* Numeros grandes arriba: cada uno lleva a su pantalla */
-  .cifras { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 18px; }
-  .cifra { display: block; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); padding: 14px 16px 12px;
-    color: inherit; text-decoration: none; min-height: 104px; position: relative; }
-  .cifra:hover { border-color: var(--patina); }
-  .cifra .rotulo { display: block; font-size: .82rem; font-weight: 600; color: var(--plomo); }
-  .cifra .valor { display: block; font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin: 4px 0 2px;
-    font-variant-numeric: tabular-nums; }
-  .cifra .detalle { display: block; font-size: .8rem; color: var(--plomo); }
-  .cifra.atencion { border-color: var(--ambar-borde); box-shadow: inset 3px 0 0 var(--ambar-fuerte); }
-  .cifra.atencion .valor { color: var(--ambar); }
-  .cifra.mal { border-color: var(--oxido-borde); box-shadow: inset 3px 0 0 var(--oxido); }
-  .cifra.mal .valor { color: var(--oxido); }
-  .cifra.ok .valor { color: var(--verde); }
-  .cifra .esq { margin-top: 12px; }
-  .cifra .falla { display: block; font-size: .82rem; color: var(--oxido); margin-top: 10px; }
+  /* Para atender: un renglon por tema, solo los que tienen algo. Lo urgente primero y en ambar. */
+  .atender { padding: 4px 0; margin-bottom: 26px; }
+  .atender ul { list-style: none; margin: 0; padding: 0; }
+  .atender li + li { border-top: 1px solid var(--linea-suave); }
+  .item { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 2px 12px; padding: 12px 18px;
+          color: inherit; text-decoration: none; }
+  .item:hover .item-tit { color: var(--patina); }
+  .item-num { grid-row: 1 / span 2; font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; text-align: right;
+              font-variant-numeric: tabular-nums; color: var(--grafito); }
+  .item.urgente .item-num { color: var(--ambar); }
+  .item-tit { font-weight: 600; }
+  .item-sub { grid-column: 2; font-size: .82rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .item-ir { grid-column: 3; grid-row: 1 / span 2; color: var(--plomo); }
+  .item-ir svg { width: 18px; height: 18px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .atender .esqueleto { padding: 8px 18px; }
+  .al-dia { display: flex; align-items: center; gap: 10px; padding: 16px 18px; margin: 0; color: var(--plomo); }
+  .al-dia b { color: var(--verde); font-size: 1.2rem; }
+  .fallas { font-size: .82rem; color: var(--plomo); padding: 10px 18px 12px; margin: 0; border-top: 1px solid var(--linea-suave); }
+  .fallas[hidden] { display: none; }
 
-  /* Tarjetas con listas */
-  .paneles { display: grid; gap: 14px; }
-  .panel { padding: 16px 18px 10px; }
-  .panel-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-  .panel h2 { font-size: 1rem; margin: 0; }
-  .panel-cab a { font-size: .85rem; font-weight: 600; color: var(--patina); white-space: nowrap; }
-  .panel[hidden] { display: none; }
-  .sin-novedades { color: var(--plomo); font-size: .85rem; margin: 4px 2px 0; }
-  .panel .vacio { color: var(--plomo); font-size: .92rem; margin: 6px 0 10px; }
-  .filas { list-style: none; margin: 0; padding: 0; }
-  .filas li { border-top: 1px solid var(--linea-suave); }
-  .filas li:first-child { border-top: 0; }
-  .filas a { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; align-items: center; padding: 9px 0; color: inherit; text-decoration: none; }
-  .filas a:hover .fila-tit { color: var(--patina); text-decoration: underline; }
-  .fila-tit { font-weight: 600; overflow-wrap: anywhere; }
-  .fila-sub { grid-column: 1; font-size: .8rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .fila-der { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .fila-der.neg { color: var(--oxido); font-weight: 700; }
-  .mas-filas { font-size: .82rem; color: var(--plomo); margin: 4px 0 8px; }
-
-  @media (min-width: 700px) { .cifras { grid-template-columns: repeat(3, 1fr); } }
-  @media (min-width: 1150px) { .cifras { grid-template-columns: repeat(5, 1fr); } }
-  @media (min-width: 960px) { .paneles { grid-template-columns: 1fr 1fr; align-items: start; } }
+  /* Abiertos hace poco: accesos rapidos */
+  .recientes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+  .recientes a { display: flex; flex-direction: column; max-width: 240px; padding: 8px 12px; border: 1px solid var(--linea);
+                 border-radius: var(--radio-chico); background: var(--papel); color: inherit; text-decoration: none; }
+  .recientes a:hover { border-color: var(--patina); }
+  .recientes b { font-size: .88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recientes small { font-size: .75rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .consejo-app { font-size: .85rem; color: var(--plomo); margin: 0 0 20px; }
+  @media (max-width: 520px) { .item { grid-template-columns: 48px 1fr auto; padding: 12px 14px; } .item-num { font-size: 1.25rem; } }
 </style>
 </head>
 <body>
@@ -78,11 +69,21 @@
                placeholder="Buscar artículo: código, descripción o partida" enterkeyhint="search">
       </form>
 
-      <section class="cifras" id="cifras" aria-label="Resumen"></section>
-      <div class="paneles" id="paneles"></div>
-      <p class="sin-novedades" id="sin-novedades" hidden></p>
+      <div class="inicio">
+        <h2 id="titulo-atender">Para atender</h2>
+        <section class="tarjeta atender" aria-labelledby="titulo-atender">
+          <ul id="atender"></ul>
+          <p class="fallas" id="fallas" hidden></p>
+        </section>
 
-      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta. Tocá cualquier renglón para ir al detalle.</p>
+        <div id="bloque-recientes" hidden>
+          <h2>Abiertos hace poco</h2>
+          <nav class="recientes" id="recientes" aria-label="Abiertos hace poco"></nav>
+        </div>
+        <p class="consejo-app" id="consejo-app" hidden></p>
+      </div>
+
+      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta, lo más urgente primero (en color). Lo que no tiene nada pendiente no aparece. Tocá un renglón para ver el detalle.</p>
     </div>
   </div>
 </div>
@@ -91,325 +92,205 @@
 <script>
 (() => {
   "use strict";
-  const { $, el, fmt, fmtPrecio, num, fecha, unidad, pedir } = HT;
+  const { $, el, fmt, fecha, pedir } = HT;
   HT.iniciar("inicio");
 
   const EPS = 0.0001;
   const DIAS_AVISO = 15;          // cotizaciones que vencen en los proximos N dias
-  const MAX_FILAS = 6;
+  const DIAS_URGENTE = 3;         // ... y en ambar si alguna vence en N dias o menos
   const hoyIso = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const sumarDias = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const diasHasta = iso => Math.round((new Date(iso + "T00:00:00") - new Date(hoyIso() + "T00:00:00")) / 86400000);
-  const corto = n => (n || "").trim().slice(-8).replace(/^0+/, "") || "0";   // como en Pedidos: sin el prefijo de sucursal
-  const titulo = d => d ? d.charAt(0) + d.slice(1).toLowerCase() : "";
+  const plural = (n, uno, varios) => n === 1 ? uno : varios;
+  const enDias = n => n <= 0 ? "hoy" : n === 1 ? "mañana" : `en ${n} días`;
 
   $("hoy").textContent = new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" })
     .replace(/^./, c => c.toUpperCase());
 
-  // ---------------------------------------------------------------- piezas
-  // Cada cifra y cada panel cargan por separado: si una consulta falla, las demas se ven igual
-  const CIFRAS = [
-    { id: "cot", rotulo: "Cotizaciones por vencer", href: "/cotizaciones" },
-    { id: "ped", rotulo: "Pedidos pendientes", href: "/pedidos" },
-    { id: "neg", rotulo: "Artículos en negativo", href: "/buscar?f=neg" },
-    { id: "mez", rotulo: "Mezclas sin subir", href: "/mezclas" },
-    { id: "rem", rotulo: "Remitos sin facturar", href: "/remitos?pestana=sinfac" },
-  ];
-  const PANELES = [
-    { id: "rec", titulo: "Abiertos hace poco", link: ["Buscar", "/buscar"], solo: () => HT.recientes(1).length > 0 },
-    { id: "cot", titulo: "Cotizaciones que vencen pronto", link: ["Ver todas", "/cotizaciones"] },
-    { id: "ped", titulo: "Pedidos pendientes", link: ["Ver todos", "/pedidos"] },
-    { id: "stock", titulo: "Stock para revisar", link: ["Ver negativos", "/buscar?f=neg"] },
-    { id: "rem", titulo: "Remitos sin facturar", link: ["Ver todos", "/remitos?pestana=sinfac"] },
-    { id: "imp", titulo: "Llega de importación", link: ["Ver en camino", "/importaciones?vista=camino"] },
-    { id: "precios", titulo: "Últimos cambios de precios", link: ["Ir a Precios", "/precios"] },
-  ];
+  // ---------------------------------------------------------------- para atender
+  // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
+  // El orden es fijo dentro de cada grupo (urgentes arriba) para que no salten de lugar.
+  const TEMAS = ["ped", "cot", "rem", "rep", "mez", "imp", "neg"];
+  const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
+  const estado = new Map();       // id -> { n, tit, sub, href, urgente } | null (nada pendiente) | "falla"
+  let primeraVez = true;
 
-  function armar() {
-    const c = $("cifras"); c.replaceChildren();
-    for (const x of CIFRAS) {
-      const a = el("a", "cifra"); a.href = x.href; a.id = "cifra-" + x.id;
-      a.append(el("span", "rotulo", x.rotulo), el("span", "esq esq-num"));
-      c.append(a);
+  function poner(id, x) { estado.set(id, x); dibujar(); }
+  function dibujar() {
+    const ul = $("atender");
+    const listos = TEMAS.filter(id => estado.has(id));
+    if (primeraVez && listos.length < TEMAS.length && !listos.some(id => estado.get(id) && estado.get(id) !== "falla")) {
+      if (!ul.firstChild) ul.append(HT.esqueleto(4, "plano"));
+      return;
     }
-    const p = $("paneles"); p.replaceChildren();
-    for (const x of PANELES) {
-      if (x.solo && !x.solo()) continue;
-      const t = el("section", "tarjeta panel"); t.id = "panel-" + x.id;
-      const cab = el("div", "panel-cab");
-      const l = el("a", "", x.link[0]); l.href = x.link[1];
-      cab.append(el("h2", "", x.titulo), l);
-      t.append(cab, el("div", "cuerpo"));
-      t.lastChild.append(HT.esqueleto(3, "plano"));
-      p.append(t);
-    }
-    if (HT.esCelular && !HT.instalada) {
-      const t = el("section", "tarjeta panel");
-      t.append(el("div", "panel-cab"));
-      t.firstChild.append(el("h2", "", "Tenerlo como app"));
-      const txt = el("p", "vacio");
-      txt.innerHTML = "En Chrome, tocá el menú ⋮ y elegí <strong>Agregar a la pantalla principal</strong>. En iPhone, en Safari: Compartir y <strong>Agregar a inicio</strong>.";
-      t.append(txt);
-      p.append(t);
-    }
-  }
-
-  // valor: numero; tono: "ok" | "atencion" | "mal" | ""
-  function cifra(id, valor, detalle, tono) {
-    const a = $("cifra-" + id);
-    a.className = "cifra" + (tono ? " " + tono : "");
-    a.replaceChildren(el("span", "rotulo", CIFRAS.find(x => x.id === id).rotulo), el("span", "valor", fmt.format(valor)),
-                      el("span", "detalle", detalle || ""));
-  }
-  function cifraError(id, e) {
-    const a = $("cifra-" + id);
-    a.className = "cifra";
-    a.replaceChildren(el("span", "rotulo", CIFRAS.find(x => x.id === id).rotulo), el("span", "falla", e.origen === "red" ? "Sin conexión" : "No se pudo consultar"));
-  }
-
-  // Un panel sin nada para mostrar se esconde; abajo queda la lista de lo que no tiene novedades
-  function panel(id, ...contenido) {
-    const p = $("panel-" + id); if (!p) return;
-    p.querySelector(".cuerpo").replaceChildren(...contenido);
-    p.hidden = contenido.length === 1 && contenido[0] instanceof Element && contenido[0].dataset.vacio === "1";
-    const ocultos = PANELES.filter(x => { const q = $("panel-" + x.id); return q && q.hidden; }).map(x => x.titulo);
-    const nota = $("sin-novedades");
-    nota.hidden = !ocultos.length;
-    nota.textContent = "Sin novedades: " + ocultos.join(" · ") + ".";
-  }
-  function panelError(id, e, reintentar) { panel(id, HT.cajaError(e, reintentar)); }
-
-  // filas: [{ href, tit, sub, der, derClase, estado: [clase, texto] }]
-  function lista(filas, vacio, total) {
-    if (!filas.length) { const v = el("p", "vacio", vacio); v.dataset.vacio = "1"; return v; }
-    const ul = el("ul", "filas");
-    for (const f of filas.slice(0, MAX_FILAS)) {
-      const a = el("a"); a.href = f.href;
-      a.append(el("span", "fila-tit", f.tit), el("span", "fila-sub", f.sub || ""));
-      const der = el("span", "fila-der" + (f.derClase ? " " + f.derClase : ""));
-      if (f.estado) der.append(el("span", "etiqueta-estado e-" + f.estado[0], f.estado[1]));
-      if (f.der) { if (f.estado) der.append(el("br")); der.append(f.der); }
-      a.append(der);
+    primeraVez = false;
+    const items = TEMAS.map(id => [id, estado.get(id)]).filter(([, x]) => x && x !== "falla");
+    items.sort((a, b) => (b[1].urgente ? 1 : 0) - (a[1].urgente ? 1 : 0));
+    ul.replaceChildren();
+    for (const [, x] of items) {
+      const a = el("a", "item" + (x.urgente ? " urgente" : "")); a.href = x.href;
+      const ir = el("span", "item-ir"); ir.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+      a.append(el("span", "item-num", fmt.format(x.n)), el("span", "item-tit", x.tit), el("span", "item-sub", x.sub || ""), ir);
       const li = el("li"); li.append(a); ul.append(li);
     }
-    const frag = document.createDocumentFragment();
-    frag.append(ul);
-    const n = total ?? filas.length;
-    if (n > MAX_FILAS) frag.append(el("p", "mas-filas", `y ${fmt.format(n - MAX_FILAS)} más.`));
-    return frag;
+    if (!items.length && listos.length === TEMAS.length) {
+      const p = el("li", "al-dia"); p.append(el("b", "", "✓"), "Todo al día: no hay nada pendiente.");
+      ul.append(p);
+    } else if (!items.length) ul.append(HT.esqueleto(2, "plano"));
+    const fallas = [...new Set(TEMAS.filter(id => estado.get(id) === "falla").map(id => NOMBRES[id]))];
+    $("fallas").hidden = !fallas.length;
+    $("fallas").textContent = fallas.length ? `No se pudo consultar: ${fallas.join(", ")}. Tocá Actualizar para reintentar.` : "";
   }
 
   // ---------------------------------------------------------------- cotizaciones
   async function cotizaciones(forzar) {
     const pintar = d => {
       const hoy = hoyIso(), limite = sumarDias(hoy, DIAS_AVISO);
-      const vigentes = d.datos.filter(c => c.estado === 2 && c.vigencia && c.vigencia >= hoy);
-      const pronto = vigentes.filter(c => c.vigencia <= limite).sort((a, b) => a.vigencia.localeCompare(b.vigencia));
-      const vencidas = d.datos.filter(c => c.estado === 2 && c.vigencia && c.vigencia < hoy).length;
-      cifra("cot", pronto.length, `en ${DIAS_AVISO} días · ${fmt.format(vigentes.length)} en curso`, pronto.length ? "atencion" : "ok");
-      panel("cot", lista(pronto.map(c => {
-        const dias = diasHasta(c.vigencia);
-        return { href: "/cotizaciones?ver=" + c.id, tit: `${c.numero_corto} · ${c.cliente || c.codigo_cliente}`,
-                 sub: `Vence el ${fecha(c.vigencia)}${c.vendedor ? " · " + c.vendedor : ""}`,
-                 estado: dias <= 3 ? ["vencida", dias === 0 ? "Vence hoy" : dias === 1 ? "Mañana" : `En ${dias} días`] : null,
-                 der: dias > 3 ? `en ${dias} días` : "" };
-      }), `No hay cotizaciones que venzan en los próximos ${DIAS_AVISO} días.` + (vencidas ? ` Hay ${vencidas} vencidas sin procesar.` : "")));
+      const pronto = d.datos.filter(c => c.estado === 2 && c.vigencia && c.vigencia >= hoy && c.vigencia <= limite)
+        .sort((a, b) => a.vigencia.localeCompare(b.vigencia));
+      if (!pronto.length) return poner("cot", null);
+      const p = pronto[0], dias = diasHasta(p.vigencia);
+      poner("cot", { n: pronto.length, href: "/cotizaciones",
+        tit: plural(pronto.length, "Cotización vence pronto", "Cotizaciones vencen pronto"),
+        sub: `La primera ${enDias(dias)}: ${p.numero_corto} · ${p.cliente || p.codigo_cliente}`,
+        urgente: dias <= DIAS_URGENTE });
     };
     try {
       const d = await pedir("/api/cotizaciones", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
-      pintar(d);
-      return d;
-    } catch (e) {
-      cifraError("cot", e); panelError("cot", e, () => cotizaciones(true));
-    }
+      pintar(d); return d;
+    } catch { poner("cot", "falla"); }
   }
 
   // ---------------------------------------------------------------- pedidos
-  const avances = new Map();
-  let ultimosPedidos = null;
   async function pedidos(forzar) {
-    // El avance de entrega llega aparte (el servidor pide el detalle de cada pedido pendiente)
-    const conAvance = d => { avances.clear(); for (const a of d.datos) avances.set(a.id, a); if (ultimosPedidos) pintar(ultimosPedidos); };
-    pedir("/api/pedidos/avance", forzar, { previo: conAvance }).then(conAvance, () => {});
     const pintar = d => {
-      ultimosPedidos = d;
       const hoy = hoyIso();
-      const pend = d.datos.filter(p => p.estado === 1 || p.estado === 2)
-        .sort((a, b) => (a.fecha_entrega || "9").localeCompare(b.fecha_entrega || "9"));
-      const atrasados = pend.filter(p => p.fecha_entrega && p.fecha_entrega < hoy).length;
-      const parciales = pend.filter(p => (avances.get(p.id) || {}).estado_entrega === "parcial").length;
-      cifra("ped", pend.length, [atrasados && `${fmt.format(atrasados)} con la entrega pasada`, parciales && `${fmt.format(parciales)} con entrega parcial`]
-              .filter(Boolean).join(" · ") || (pend.length ? "ninguno atrasado" : ""), atrasados ? "atencion" : "");
-      panel("ped", lista(pend.map(p => {
-        const atrasado = p.fecha_entrega && p.fecha_entrega < hoy;
-        const av = avances.get(p.id);
-        const parcial = av && av.estado_entrega === "parcial";
-        return { href: "/pedidos?ver=" + p.id, tit: `Pedido ${corto(p.numero)} · ${p.cliente || p.codigo_cliente}`,
-                 sub: [p.fecha_entrega && "Entrega " + fecha(p.fecha_entrega), parcial && `faltan ${fmt.format(av.falta)} de ${fmt.format(av.pedido)}`,
-                       p.orden_compra_cliente && "OC " + p.orden_compra_cliente].filter(Boolean).join(" · "),
-                 estado: atrasado ? ["atrasado", parcial ? `Atrasado · ${av.porcentaje}%` : "Atrasado"] : parcial ? ["parcial", `Parcial · ${av.porcentaje}%`] : null,
-                 der: atrasado || parcial ? "" : fecha(p.fecha) };
-      }), "No hay pedidos pendientes."));
+      const pend = d.datos.filter(p => p.estado === 1 || p.estado === 2);
+      const atrasados = pend.filter(p => p.fecha_entrega && p.fecha_entrega < hoy);
+      if (atrasados.length) {
+        poner("ped", { n: atrasados.length, href: "/pedidos", urgente: true,
+          tit: plural(atrasados.length, "Pedido con la entrega pasada", "Pedidos con la entrega pasada"),
+          sub: `De ${fmt.format(pend.length)} ${plural(pend.length, "pendiente", "pendientes")}` });
+      } else if (pend.length) {
+        poner("ped", { n: pend.length, href: "/pedidos", tit: plural(pend.length, "Pedido pendiente", "Pedidos pendientes"), sub: "Ninguno atrasado" });
+      } else poner("ped", null);
     };
     try {
       const d = await pedir("/api/pedidos", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
-      pintar(d);
-      return d;
-    } catch (e) {
-      cifraError("ped", e); panelError("ped", e, () => pedidos(true));
-    }
+      pintar(d); return d;
+    } catch { poner("ped", "falla"); }
   }
 
   // ---------------------------------------------------------------- stock
-  // Negativos: articulos cuyo saldo (sumando lotes o depositos) da menos de cero, o con algun lote negativo.
-  // Bajo punto de pedido: articulos con punto de pedido cargado en Tango y saldo por debajo.
+  // Para reponer: articulos con punto de pedido cargado en Tango y saldo por debajo.
+  // Negativos: saldo (sumando lotes o depositos) menor que cero, o algun lote negativo.
   async function stock(forzar) {
     const RUTAS = ["/api/stock/partidas", "/api/stock/articulos", "/api/articulos"];
     const pintar = ([part, porArt, arts]) => {
       const info = new Map();
-      for (const a of arts.datos) info.set(a.codigo, { cod: a.codigo, desc: a.descripcion, um: a.unidad, usa: a.usa_partidas, pp: a.punto_pedido, total: 0, lotesNeg: 0 });
-      const dato = (cod, desc, um) => { if (!info.has(cod)) info.set(cod, { cod, desc, um, usa: true, pp: 0, total: 0, lotesNeg: 0 }); return info.get(cod); };
-      for (const l of part.datos) {
-        const x = dato(l.codigo_articulo, l.descripcion, l.unidad);
-        x.total += l.saldo; if (l.saldo < -EPS) x.lotesNeg++;
-      }
-      for (const s of porArt.datos) {        // los que no llevan partidas: saldo por deposito
-        const x = info.get(s.codigo_articulo);
-        if (x && x.usa === false) x.total += s.saldo;
-      }
+      for (const a of arts.datos) info.set(a.codigo, { usa: a.usa_partidas, pp: a.punto_pedido, total: 0, lotesNeg: 0 });
+      const dato = cod => { if (!info.has(cod)) info.set(cod, { usa: true, pp: 0, total: 0, lotesNeg: 0 }); return info.get(cod); };
+      for (const l of part.datos) { const x = dato(l.codigo_articulo); x.total += l.saldo; if (l.saldo < -EPS) x.lotesNeg++; }
+      for (const s of porArt.datos) { const x = info.get(s.codigo_articulo); if (x && x.usa === false) x.total += s.saldo; }
       const todos = [...info.values()];
-      const negs = todos.filter(x => x.total < -EPS || x.lotesNeg).sort((a, b) => a.total - b.total);
-      const bajos = todos.filter(x => x.pp > 0 && x.total >= -EPS && x.total < x.pp).sort((a, b) => a.total / a.pp - b.total / b.pp);
-      const conStock = todos.filter(x => x.total > EPS).length;
-      cifra("neg", negs.length, `${fmt.format(conStock)} artículos con stock`, negs.length ? "mal" : "ok");
-      const filas = [
-        ...bajos.map(x => ({ href: "/buscar?art=" + encodeURIComponent(x.cod), tit: x.desc || x.cod, sub: `${x.cod} · punto de pedido ${num(x.pp)}`,
-                             estado: ["vencida", "Reponer"], der: `${num(x.total)} ${unidad(x.um)}` })),
-        ...negs.map(x => ({ href: "/buscar?art=" + encodeURIComponent(x.cod), tit: x.desc || x.cod,
-                            sub: x.cod + (x.lotesNeg ? ` · ${x.lotesNeg} ${x.lotesNeg === 1 ? "lote" : "lotes"} en negativo` : ""),
-                            der: `${num(x.total)} ${unidad(x.um)}`, derClase: x.total < -EPS ? "neg" : "" })),
-      ];
-      panel("stock", lista(filas, "No hay artículos en negativo ni debajo del punto de pedido."));
+      const negs = todos.filter(x => x.total < -EPS || x.lotesNeg).length;
+      const bajos = todos.filter(x => x.pp > 0 && x.total >= -EPS && x.total < x.pp).length;
+      poner("rep", bajos ? { n: bajos, href: "/faltantes", urgente: true,
+        tit: plural(bajos, "Artículo para reponer", "Artículos para reponer"), sub: "Debajo del punto de pedido" } : null);
+      // Los negativos suelen ser muchos y de arrastre: van al final, sin color
+      poner("neg", negs ? { n: negs, href: "/buscar?f=neg",
+        tit: plural(negs, "Artículo en negativo", "Artículos en negativo"), sub: "Stock menor que cero en Tango" } : null);
     };
-    // Lo guardado se usa solo si estan las tres consultas
     let llego = false;
     if (!forzar) Promise.all(RUTAS.map(HT.guardado)).then(g => { if (!llego && g.every(Boolean)) { pintar(g); anotarGuardado(g[0]); } });
     try {
       const r = await Promise.all(RUTAS.map(x => pedir(x, forzar, { previo: () => {} })));
-      llego = true;
-      pintar(r);
-      return r[0];
-    } catch (e) {
-      cifraError("neg", e); panelError("stock", e, () => stock(true));
-    }
+      llego = true; pintar(r); return r[0];
+    } catch { poner("rep", "falla"); poner("neg", "falla"); }
   }
 
-  // ---------------------------------------------------------------- mezclas y precios (registros de la Herramienta)
+  // ---------------------------------------------------------------- mezclas (registro de la Herramienta)
   async function mezclas() {
     try {
       const d = await pedir("/api/mezclas");
       const falta = d.datos.filter(m => m.estado !== "subida");
-      const ultima = d.datos.map(m => m.fecha).sort().pop();
-      cifra("mez", falta.length, ultima ? "última: " + fecha(ultima.slice(0, 10)) : "todavía no hay mezclas", falta.length ? "atencion" : "ok");
-    } catch (e) { cifraError("mez", e); }
-  }
-
-  const ACCIONES = { "cambiar precio": "Cambio de precio", "agregar artículo": "Artículo agregado", "quitar artículo": "Artículo quitado",
-                     "crear lista": "Lista creada", "eliminar lista": "Lista eliminada", "asignar lista": "Lista asignada", "restaurar lista": "Lista restaurada" };
-  const precio = v => typeof v === "number" ? fmtPrecio.format(v) : (v ?? "");
-  async function precios() {
-    try {
-      const d = await pedir("/api/precios/cambios");
-      const cambios = d.datos.filter(c => !String(c.accion || "").startsWith("error"));
-      panel("precios", lista(cambios.map(c => {
-        const quien = String(c.quien || "").replace(/\s*\([^)]*\)$/, "") || c.quien;   // sin la IP
-        const cuando = new Date(c.fecha);
-        const det = c.accion === "cambiar precio" ? `${precio(c.antes)} → ${precio(c.despues)}`
-                  : c.accion === "asignar lista" ? (c.razon_social || c.cliente || "") : "";
-        return { href: "/precios" + (c.lista ? "?q=" + encodeURIComponent(c.lista) : ""),
-                 tit: [ACCIONES[c.accion] || c.accion, c.articulo].filter(Boolean).join(" · "),
-                 sub: [c.lista, quien].filter(Boolean).join(" · "),
-                 der: det ? det : cuando.toLocaleDateString("es-AR", { day: "numeric", month: "short" }) };
-      }), "Todavía no se cambiaron precios desde la Herramienta."));
-    } catch (e) { panelError("precios", e, precios); }
-  }
-
-  // ---------------------------------------------------------------- recientes (de este equipo)
-  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización" };
-  function abiertos() {
-    if (!$("panel-rec")) return;
-    panel("rec", lista(HT.recientes(MAX_FILAS).map(x => ({ href: x.href, tit: x.titulo, sub: x.sub,
-      der: TIPOS_REC[x.tipo] || "" })), "Todavía no abriste nada desde este equipo."));
+      const vieja = falta.map(m => m.fecha).sort()[0];
+      poner("mez", falta.length ? { n: falta.length, href: "/mezclas",
+        tit: plural(falta.length, "Mezcla sin subir a Tango", "Mezclas sin subir a Tango"),
+        sub: vieja ? "La más vieja es del " + fecha(vieja.slice(0, 10)) : "" } : null);
+    } catch { poner("mez", "falla"); }
   }
 
   // ---------------------------------------------------------------- remitos sin facturar
   async function remitosSinFacturar(forzar) {
     const pintar = d => {
-      const sin = d.datos.remitos.filter(r => r.sin_facturar === true)
-        .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
-      const leidas = d.datos.remitos.some(r => Array.isArray(r.facturas));
-      if (!leidas) {
-        const a = $("cifra-rem"); a.className = "cifra";
-        a.replaceChildren(el("span", "rotulo", "Remitos sin facturar"), el("span", "falla", "Sin datos de facturación"));
-        panel("rem", el("p", "vacio", "No se pudo leer qué remitos están facturados.")); return;
-      }
+      if (!d.datos.remitos.some(r => Array.isArray(r.facturas))) return poner("rem", "falla");
+      const sin = d.datos.remitos.filter(r => r.sin_facturar === true);
       const viejos = sin.filter(r => r.fecha && diasHasta(r.fecha) < -7).length;
-      cifra("rem", sin.length, viejos ? `${fmt.format(viejos)} de hace más de una semana` : sin.length ? "todos de esta semana" : "", viejos ? "atencion" : sin.length ? "" : "ok");
-      panel("rem", lista(sin.map(r => ({ href: "/remitos?q=" + encodeURIComponent(r.numero), tit: `${r.numero_corto} · ${r.cliente || r.codigo_cliente}`,
-        sub: [r.pedidos.length ? "Pedido " + r.pedidos.map(p => corto(p.numero)).join(", ") : "Sin pedido",
-              (r.posibles_facturas || []).length ? "posible factura " + r.posibles_facturas[0].numero : ""].filter(Boolean).join(" · "),
-        estado: r.fecha && diasHasta(r.fecha) < -7 ? ["vencida", `Hace ${-diasHasta(r.fecha)} días`] : null,
-        der: r.fecha && diasHasta(r.fecha) >= -7 ? fecha(r.fecha) : "" })), "No hay remitos sin facturar.", sin.length));
+      if (!sin.length) return poner("rem", null);
+      poner("rem", viejos
+        ? { n: viejos, href: "/remitos?pestana=sinfac", urgente: true, tit: plural(viejos, "Remito sin facturar hace más de una semana", "Remitos sin facturar hace más de una semana"),
+            sub: `${fmt.format(sin.length)} sin facturar en total` }
+        : { n: sin.length, href: "/remitos?pestana=sinfac", tit: plural(sin.length, "Remito sin facturar", "Remitos sin facturar"), sub: "Todos de esta semana" });
     };
     try {
       const d = await pedir("/api/remitos/vista", forzar, { previo: pintar });
-      pintar(d);
-      return d;
-    } catch (e) { cifraError("rem", e); panelError("rem", e, () => remitosSinFacturar(true)); }
+      pintar(d); return d;
+    } catch { poner("rem", "falla"); }
   }
 
   // ---------------------------------------------------------------- importaciones en camino
   async function importaciones(forzar) {
     const pintar = d => {
-      const abiertas = d.datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && c.renglones.some(r => r.falta > EPS))
-        .sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
-      panel("imp", lista(abiertas.map(c => {
-        const ped = c.renglones.reduce((t, r) => t + r.pedido, 0), lleg = c.renglones.reduce((t, r) => t + Math.min(r.nacionalizado, r.pedido), 0);
-        const faltan = c.renglones.filter(r => r.falta > EPS).length;
-        return { href: "/importaciones?ver=" + encodeURIComponent(c.id), tit: `Carpeta ${c.corto} · ${c.proveedor || "sin proveedor"}`,
-                 sub: `${faltan} ${faltan === 1 ? "artículo" : "artículos"} por llegar` + (ped > EPS && lleg > EPS ? ` · llegó el ${Math.round(100 * lleg / ped)}%` : ""),
-                 der: c.fecha ? fecha(c.fecha) : "" };
-      }), "No hay mercadería en camino."));
+      const abiertas = d.datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && c.renglones.some(r => r.falta > EPS));
+      if (!abiertas.length) return poner("imp", null);
+      const arts = abiertas.reduce((t, c) => t + c.renglones.filter(r => r.falta > EPS).length, 0);
+      poner("imp", { n: abiertas.length, href: "/importaciones?vista=camino",
+        tit: plural(abiertas.length, "Carpeta de importación en camino", "Carpetas de importación en camino"),
+        sub: `${fmt.format(arts)} ${plural(arts, "artículo", "artículos")} por llegar` });
     };
     try {
       const d = await pedir("/api/importaciones", forzar, { previo: pintar });
-      pintar(d);
-      return d;
-    } catch (e) { panelError("imp", e, () => importaciones(true)); }
+      pintar(d); return d;
+    } catch { poner("imp", "falla"); }
+  }
+
+  // ---------------------------------------------------------------- abiertos hace poco (de este equipo)
+  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización" };
+  function abiertos() {
+    const r = HT.recientes(6);
+    $("bloque-recientes").hidden = !r.length;
+    $("recientes").replaceChildren(...r.map(x => {
+      const a = el("a"); a.href = x.href; a.title = x.titulo;
+      a.append(el("b", "", x.titulo), el("small", "", [TIPOS_REC[x.tipo], x.sub].filter(Boolean).join(" · ")));
+      return a;
+    }));
   }
 
   // ---------------------------------------------------------------- carga
-  let guardadoMasViejo = null;
+  let guardadoMasViejo = null, cargando = false;
   function anotarGuardado(d) {
     if (!guardadoMasViejo || d.actualizado < guardadoMasViejo.actualizado) guardadoMasViejo = d;
-    if (!cargando) return;
-    $("datos").textContent = HT.textoDatos(guardadoMasViejo);
+    if (cargando) $("datos").textContent = HT.textoDatos(guardadoMasViejo);
   }
-  let cargando = false;
   async function cargar(forzar) {
     $("datos").textContent = "Consultando Tango…";
     cargando = true; guardadoMasViejo = null;
     abiertos();
-    const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(), precios(),
+    const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(),
                                   remitosSinFacturar(forzar), importaciones(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? HT.textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
       : guardadoMasViejo ? HT.textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";
   }
 
-  $("actualizar").addEventListener("click", () => { armar(); cargar(true); });
+  if (HT.esCelular && !HT.instalada) {
+    $("consejo-app").hidden = false;
+    $("consejo-app").innerHTML = "Para tenerlo como app: en Chrome, menú ⋮ › <strong>Agregar a la pantalla principal</strong>. En iPhone, en Safari: Compartir › <strong>Agregar a inicio</strong>.";
+  }
+  $("actualizar").addEventListener("click", () => cargar(true));
   $("form-buscar").addEventListener("submit", e => { if (!$("q").value.trim()) e.preventDefault(); });
-  armar();
+  dibujar();
   cargar(false);
 })();
 </script>
