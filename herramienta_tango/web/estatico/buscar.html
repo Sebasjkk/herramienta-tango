@@ -75,13 +75,18 @@
   .volver { display: none; }
 
   /* Filtros y orden debajo del buscador */
-  .barra-filtros { margin-top: 10px; }
-  .filtros-mas { margin-top: 2px; padding: 8px; border: 1px dashed var(--linea); border-radius: var(--radio); flex-wrap: wrap; }
+  .filtros-mas { margin-top: 8px; padding: 8px; border: 1px dashed var(--linea); border-radius: var(--radio); flex-wrap: wrap; }
   .mas-filtros .flecha-filtros { margin-left: 6px; font-size: .7rem; color: var(--plomo); }
   .mas-filtros[aria-expanded="true"] { border-color: var(--patina); color: var(--patina); }
   .quitar-filtro { margin-left: 6px; font-weight: 700; opacity: .8; }
   /* Grupos como las hojas del inventario Excel: Todos · Polvos · Alambres · Repuestos · Soldadura */
   .fila-grupos { display: flex; align-items: flex-end; gap: 10px; margin-top: 12px; border-bottom: 1px solid var(--linea); }
+  /* Una sola fila de controles para la lista: cuantos hay, filtros, Excel y orden */
+  .fila-lista { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 0 10px; }
+  .fila-lista .resumen { margin: 0 4px 0 2px; color: var(--plomo); font-size: .88rem; white-space: nowrap; }
+  .fila-lista .lista-acciones { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+  .fila-lista select { flex: none; min-height: 34px; font-size: .82rem; padding-top: 3px; padding-bottom: 3px; }
+  .grupos-excel { margin-left: auto; }
   .grupos { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
   .grupos::-webkit-scrollbar { display: none; }
   .grupo { flex: none; font: inherit; font-size: .92rem; font-weight: 600; border: 0; background: none; color: var(--plomo);
@@ -90,21 +95,16 @@
   .grupo[aria-selected="true"] { color: var(--patina); border-bottom-color: var(--patina); }
   .grupo:hover { color: var(--grafito); }
   .grupo:focus-visible { outline: 2px solid var(--patina); outline-offset: -2px; border-radius: 6px; }
-  .grupos-excel { flex: none; margin-bottom: 8px; white-space: nowrap; }
-  .resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 8px; }
-  .resumen-fila .resumen { margin: 0 2px; }
-  .resumen-fila select { flex: none; min-height: 34px; font-size: .82rem; padding-top: 3px; padding-bottom: 3px; }
   /* Vistos hace poco (en este equipo) */
   .recientes { margin: 4px 0 14px; }
   .recientes h2 { font-size: .78rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--plomo); margin: 0 2px 8px; }
-  .recientes-lista { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
-  .reciente { flex: none; width: 168px; text-align: left; font: inherit; color: inherit; background: var(--papel); border: 1px solid var(--linea);
-    border-radius: var(--radio); padding: 8px 11px; cursor: pointer; }
+  .recientes-lista { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+                     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .recientes-lista::-webkit-scrollbar { display: none; }
+  .reciente { flex: none; max-width: 190px; text-align: left; font: inherit; font-size: .84rem; font-weight: 600; color: inherit; background: var(--papel);
+              border: 1px solid var(--linea); border-radius: 99px; padding: 5px 12px; cursor: pointer;
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .reciente:hover, .reciente[aria-pressed="true"] { border-color: var(--patina); }
-  .reciente small { display: block; font-size: .75rem; color: var(--plomo); font-variant-numeric: tabular-nums; }
-  .reciente span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .86rem; font-weight: 600; line-height: 1.25; }
-  .reciente b { display: block; font-size: .8rem; margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .reciente b.neg { color: var(--oxido); }
   .ver-mas { display: block; width: 100%; margin: 4px 0 12px; }
   .camino { border-left: 3px solid var(--patina); background: var(--seleccion); padding: 8px 12px; border-radius: 6px; margin: 2px 0 10px; }
   .camino .lista-mini li { grid-template-columns: 1fr auto; }
@@ -129,7 +129,7 @@
     .busqueda.viendo-ficha .resultados-col { display: none; }
     .busqueda:not(.viendo-ficha) .detalle { display: none; }
     .volver { display: inline-flex; margin: 0 0 10px; }
-    body:has(.busqueda.viendo-ficha) .barra-filtros, body:has(.busqueda.viendo-ficha) .fila-grupos { display: none; }   /* en la ficha no hacen falta */
+    body:has(.busqueda.viendo-ficha) .filtros-mas, body:has(.busqueda.viendo-ficha) .fila-grupos, body:has(.busqueda.viendo-ficha) .fila-lista { display: none; }   /* en la ficha no hacen falta */
   }
   .lista-mezclas { list-style: none; margin: 0; padding: 0; }
   .fila-mezcla { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-bottom: 1px solid var(--linea-suave); font-size: .9rem; }
@@ -210,11 +210,14 @@
         <p class="nota escaneo" id="escaneo" hidden></p>
         <div class="fila-grupos" id="fila-grupos" hidden>
           <div class="grupos" id="grupos" role="tablist" aria-label="Grupos de artículos"></div>
-          <button type="button" class="boton-texto grupos-excel" id="grupos-excel" title="De dónde sale el grupo de cada artículo">Excel de inventario</button>
         </div>
-        <div class="barra-filtros">
+        <div class="fila-lista" id="fila-lista">
+          <p class="resumen" id="resumen"></p>
           <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
-          <div class="filtros filtros-mas" id="filtros-mas" role="group" aria-label="Más filtros" hidden></div>
+          <div class="lista-acciones" id="lista-acciones"></div>
+        </div>
+        <div class="filtros filtros-mas" id="filtros-mas" role="group" aria-label="Más filtros" hidden>
+          <button type="button" class="boton-texto grupos-excel" id="grupos-excel" title="De dónde sale el grupo de cada artículo (Polvos, Alambres…)">Grupos: Excel de inventario</button>
         </div>
         <div hidden>
           <select id="orden" aria-label="Ordenar">
@@ -399,7 +402,7 @@
 
   function ordenar(lista, conTexto) {
     const modo = orden || (conTexto ? "relevancia" : "desc");
-    const porDesc = (x, y) => (x.a.desc || "~").localeCompare(y.a.desc || "~", "es");
+    const porDesc = (x, y) => (!x.a.desc) - (!y.a.desc) || (x.a.desc || x.a.cod).localeCompare(y.a.desc || y.a.cod, "es");
     const cmp = {
       relevancia: (x, y) => x.exacto - y.exacto || (y.st.total > EPS) - (x.st.total > EPS) || porDesc(x, y),
       desc: porDesc,
@@ -460,18 +463,16 @@
   // El orden que se ve no cambia mientras se los toca: se toma al abrir la pagina y al buscar
   let recientesVista = leerRecientes();
   function seccionRecientes() {
-    const cods = recientesVista.filter(c => arts.has(c));
+    const cods = recientesVista.filter(c => arts.has(c)).slice(0, 6);
     if (!cods.length) return null;
     const s = el("section", "recientes");
     s.append(el("h2", "", "Vistos hace poco"));
     const l = el("div", "recientes-lista");
     for (const cod of cods) {
       const a = arts.get(cod);
-      const st = stockDe(cod);
       const b = el("button", "reciente"); b.type = "button";
       b.setAttribute("aria-pressed", String(cod === seleccion));
-      b.append(el("small", "", cod), el("span", "", a.desc || "(sin descripción)"));
-      if (st.lotes.length || st.porDeposito) b.append(el("b", st.total < -EPS ? "neg" : "", Math.abs(st.total) <= EPS ? "Sin stock" : num(st.total) + " " + unidad(a.um)));
+      b.textContent = a.desc || cod; b.title = `${cod} · ${a.desc || ""}`;
       b.addEventListener("click", () => { abrir(cod); render(); });
       l.append(b);
     }
@@ -536,7 +537,7 @@
   $("grupos-excel").addEventListener("click", dialogoExcelGrupos);
 
   // A la vista quedan Todos y Con stock; el resto va en "Filtros". El elegido siempre se ve (con × para sacarlo).
-  const FILTROS_VISIBLES = ["todos", "stock"];
+  const FILTROS_VISIBLES = ["stock"];
   let filtrosAbiertos = false;
   function dibujarFiltros(base) {
     const cont = $("filtros");
@@ -548,7 +549,7 @@
       b.append(el("b", "", fmt.format(n)));
       if (quitable) { b.append(el("span", "quitar-filtro", "×")); b.title = "Sacar este filtro"; }
       b.addEventListener("click", () => {
-        filtro = quitable ? "todos" : f.id; mostrar = PAGINA; filtrosAbiertos = false; render();
+        filtro = quitable || f.id === filtro ? "todos" : f.id; mostrar = PAGINA; filtrosAbiertos = false; render();
       });
       return b;
     };
@@ -556,12 +557,13 @@
     const otros = [];
     for (const f of FILTROS) {
       const n = cuenta(f);
-      if (FILTROS_VISIBLES.includes(f.id)) { if (f.id === "todos" || n || f.id === filtro) cont.append(boton(f, n, false)); }
+      if (f.id === "todos") continue;
+      if (FILTROS_VISIBLES.includes(f.id)) { if (n || f.id === filtro) cont.append(boton(f, n, false)); }
       else if (f.id === filtro) cont.append(boton(f, n, true));
       else if (n) otros.push([f, n]);
     }
-    if (otros.length) {
-      const mas = el("button", "filtro mas-filtros", "Filtros");
+    {
+      const mas = el("button", "filtro mas-filtros", "Más filtros");
       mas.type = "button";
       mas.setAttribute("aria-expanded", String(filtrosAbiertos));
       mas.append(el("span", "flecha-filtros", filtrosAbiertos ? "▴" : "▾"));
@@ -569,8 +571,8 @@
       cont.append(mas);
     }
     const panel = $("filtros-mas");
-    panel.replaceChildren(...otros.map(([f, n]) => boton(f, n, false)));
-    panel.hidden = !filtrosAbiertos || !otros.length;
+    panel.replaceChildren(...otros.map(([f, n]) => boton(f, n, false)), $("grupos-excel"));
+    panel.hidden = !filtrosAbiertos;
   }
 
   function render() {
@@ -580,7 +582,7 @@
     selOrden.value = orden || (tokens(texto).length ? "relevancia" : "desc");
     if (!arts.size) {
       bus.classList.remove("con-resultados");
-      $("filtros").replaceChildren();
+      $("filtros").replaceChildren(); $("resumen").textContent = ""; $("lista-acciones").replaceChildren();
       col.replaceChildren(errores.length ? cajaError(errores[0], () => cargar(true)) : HT.esqueleto(8));
       return;
     }
@@ -591,6 +593,7 @@
     const f = FILTROS.find(x => x.id === filtro);
     resultados = ordenar(base.filter(r => f.f(r.a, r.st)), tokens(texto).length).map(r => r.a);
     if (!resultados.length) {
+      $("resumen").textContent = "0 artículos"; $("lista-acciones").replaceChildren();
       bus.classList.remove("con-resultados", "viendo-ficha");
       $("detalle").replaceChildren();
       const a = el("div", "aviso");
@@ -617,14 +620,11 @@
     const frag = document.createDocumentFragment();
     if (!tokens(texto).length && filtro === "todos" && grupoSel === "todos") { const r = seccionRecientes(); if (r) frag.append(r); }
     const n = resultados.length;
-    const cab = el("div", "resumen-fila");
-    frag.append(cab);
-    cab.append(el("p", "resumen", n === 1 ? "1 artículo" : n > mostrar
-      ? `${fmt.format(n)} artículos · se ven ${fmt.format(mostrar)}` : `${fmt.format(n)} artículos`), selOrden);
+    $("resumen").textContent = n === 1 ? "1 artículo" : `${fmt.format(n)} artículos`;
+    const exp = HT.botonExportar(exportarLista, "Excel"); exp.className = "boton-texto"; exp.title = "Exportar a Excel los artículos que se ven con este filtro";
+    $("lista-acciones").replaceChildren(exp, selOrden);
     const ul = el("ul", "resultados");
     for (const a of resultados.slice(0, mostrar)) ul.append(filaResultado(a));
-    const exp = HT.botonExportar(exportarLista, "Excel"); exp.className = "boton-texto"; exp.title = "Exportar a Excel los artículos que se ven con este filtro";
-    cab.querySelector(".resumen").append(" · ", exp);
     frag.append(ul);
     if (n > mostrar) {
       const mas = el("button", "boton ver-mas", `Mostrar ${fmt.format(Math.min(100, n - mostrar))} más`);
@@ -831,7 +831,7 @@
     const datos = el("div", "datos-art");
     const dato = (et, v) => { if (!v) return; const s = el("span"); s.append(et + " ", el("b", "", v)); datos.append(s); };
     dato("Unidad", unidad(a.um));
-    dato("NCM", a.ncm);
+    dato("NCM", /\d/.test(a.ncm || "") ? a.ncm : "");
     dato("Código de barras", a.barras);
     if (a.puntoPedido) dato("Punto de pedido", num(a.puntoPedido));
     if (datos.childNodes.length) t.append(datos);
@@ -934,7 +934,8 @@
       return s;
     }
     const tot = el("div", "total" + (st.total < -EPS ? " neg" : ""));
-    tot.append(el("b", "", num(st.total)), el("span", "", unidad(a.um) + " en total"));
+    const deps = new Set(st.conSaldo.map(l => l.deposito));
+    tot.append(el("b", "", num(st.total)), el("span", "", unidad(a.um) + " en total" + (deps.size === 1 ? " · " + titulo([...deps][0]) : "")));
     s.append(tot);
 
     // Por deposito, si hay mas de uno
@@ -955,14 +956,19 @@
     }
     const tabla = el("table", "tabla");
     const thead = el("thead"); const trh = el("tr");
-    const cols = [["Lote", ""], ["Depósito", ""], ["Despacho", ""], ["Vence", ""], ["Saldo", "der"]];
+    const hayDesp = st.conSaldo.some(l => l.despacho), hayVence = st.conSaldo.some(l => l.vencimiento);
+    const unDep = deps.size === 1;
+    const cols = [["Lote", ""], !unDep && ["Depósito", ""], hayDesp && ["Despacho", ""], hayVence && ["Vence", ""], ["Saldo", "der"]].filter(Boolean);
     for (const [c, cl] of cols) trh.append(el("th", cl, c));
     thead.append(trh);
     const tbody = el("tbody");
     for (const l of [...st.conSaldo].sort((x, y) => (x.id_partida ?? 0) - (y.id_partida ?? 0))) {
       const tr = el("tr", l.saldo < -EPS ? "neg" : "");
-      tr.append(el("td", "", l.partida || "sin número"), el("td", "", titulo(l.deposito)), el("td", "", l.despacho),
-                el("td", "", fecha(l.vencimiento)), el("td", "der", num(l.saldo) + " " + unidad(l.unidad || a.um)));
+      tr.append(el("td", "", l.partida || "sin número"));
+      if (!unDep) tr.append(el("td", "", titulo(l.deposito)));
+      if (hayDesp) tr.append(el("td", "", l.despacho));
+      if (hayVence) tr.append(el("td", "", fecha(l.vencimiento)));
+      tr.append(el("td", "der", num(l.saldo) + " " + unidad(l.unidad || a.um)));
       tbody.append(tr);
     }
     tabla.append(thead, tbody);
