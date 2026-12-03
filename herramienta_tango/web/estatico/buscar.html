@@ -29,8 +29,11 @@
 
   /* Codigo de barras en la ficha */
   .codigo-art { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 8px 0 4px; }
-  .codigo-art .barras { background: #fff; border: 1px solid var(--linea); border-radius: 8px; padding: 6px 10px 4px; line-height: 0; }
-  .codigo-art .barras svg { margin-left: 0 !important; max-width: 100%; }
+  .codigo-art .barras { display: flex; flex-direction: column; gap: 4px; max-width: 280px; background: #fff; color: #000;
+                        border: 1px solid var(--linea); border-radius: 8px; padding: 8px 10px 6px; font-family: Arial, Helvetica, sans-serif; }
+  .codigo-art .barras svg { display: block; margin-left: 0 !important; max-width: 100%; }
+  .barras-des { font-weight: 700; font-size: .8rem; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .barras-cod { font-size: .75rem; font-weight: 700; letter-spacing: .02em; }
   .codigo-art .acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .tanda-linea { font-size: .82rem; color: var(--plomo); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; }
   .dlg-partidas { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow-y: auto; }
@@ -672,7 +675,11 @@
   function codigoDeBarras(a) {
     const c = el("div", "codigo-art");
     const b = el("div", "barras");
-    try { b.append(EC.barras(a.cod, 9)); } catch { b.textContent = "El código tiene caracteres que no van en un código de barras."; }
+    // Como en la etiqueta impresa: descripcion arriba, barras y el codigo abajo
+    try {
+      b.append(el("span", "barras-des", a.desc || ""), EC.barras(a.cod, 9), el("span", "barras-cod", a.cod));
+      if (!a.desc) b.firstChild.remove();
+    } catch { b.textContent = "El código tiene caracteres que no van en un código de barras."; }
     const acc = el("div", "acciones");
     const imp = el("button", "boton chico", "Imprimir etiquetas"); imp.type = "button";
     imp.addEventListener("click", () => dialogoEtiquetas(a));
