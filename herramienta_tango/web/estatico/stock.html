@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B6E69">
+<meta name="theme-color" content="#08080B">
 <title>Stock por partida | Herramienta Sianco</title>
 <link rel="icon" href="/icono-192.png">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/comun.css">
-<script>try{var t=localStorage.getItem("ht_tema");if(t==="claro"||t==="oscuro")document.documentElement.dataset.tema=t}catch(e){}</script>
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
   .chip-neg[aria-pressed="true"] { background: var(--oxido); border-color: var(--oxido); color: var(--sobre-color); }
@@ -69,6 +69,7 @@
   .grilla-art .articulo { margin-top: 0; }
   @media (min-width: 1100px) { .grilla-art { grid-template-columns: 1fr 1fr; } }
   @media (min-width: 560px) { .art-total .num { font-size: 2.3rem; } }
+  .ver-mas { display: block; margin: 16px auto 4px; }
 </style>
 </head>
 <body>
@@ -122,7 +123,8 @@
     estado: $("estado"), actualizar: $("actualizar"),
   };
   const EPS = 0.0001;
-  const MAX_ARTICULOS = 30;
+  const MAX_ARTICULOS = 30;     // tarjetas que se dibujan de entrada; "Mostrar más" suma otra tanda
+  let mostrar = MAX_ARTICULOS, ultimaVista = "";
   const fmt = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
   const fmtHora = d => d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
   const num = n => fmt.format(n).replace("-", "\u2212");
@@ -215,7 +217,7 @@
       .filter(g => g.conSaldo.length || ui.vacios.checked)
       .sort((a, b) => {
         const ea = sinCeros(norm(a.art)) === q ? 0 : 1, eb = sinCeros(norm(b.art)) === q ? 0 : 1;
-        return ea - eb || a.desc.localeCompare(b.desc, "es");
+        return ea - eb || (!a.desc) - (!b.desc) || (a.desc || a.art).localeCompare(b.desc || b.art, "es");
       });
   }
 
@@ -381,16 +383,12 @@
       frag.append(el("p", "resumen",
         `${negs} lotes en negativo en ${grupos.length} artículos (${nombreDep}). Un lote negativo quiere decir que salió más de lo que entró en ese lote.`));
     } else if (!norm(texto)) {
-      const conSaldo = filasDelDeposito().filter(f => Math.abs(f.s) > EPS);
-      visibles = conSaldo;
-      const arts = new Set(conSaldo.map(f => f.art)).size;
-      const a = el("div", "aviso");
-      const p = el("p");
-      p.append("Hay ", el("strong", "", fmt.format(conSaldo.length) + " lotes con stock"),
-        ` de ${fmt.format(arts)} artículos en ${nombreDep}.`);
-      a.append(p, el("p", "", "Buscá por código, descripción, número de lote o despacho."));
-      ui.resultados.replaceChildren(a);
-      return;
+      // Sin buscar nada: todos los articulos con stock (o con lotes vacios, si se tildo), por descripcion
+      grupos = buscar("");
+      const lotes = grupos.reduce((a, g) => a + (ui.vacios.checked ? g.lotes : g.conSaldo).length, 0);
+      const p = el("p", "resumen");
+      p.append(el("strong", "", `${fmt.format(grupos.length)} artículos`), ` · ${fmt.format(lotes)} ${ui.vacios.checked ? "lotes" : "lotes con stock"} en ${nombreDep}`);
+      frag.append(p);
     } else {
       grupos = buscar(texto);
       if (!grupos.length) {
@@ -407,11 +405,18 @@
     }
 
     visibles = grupos.flatMap(g => modoNegativos ? g.negativos : g.lotes);
+    // Al cambiar la busqueda, el deposito o el modo se vuelve a la primera tanda
+    const vista = [texto, ui.deposito.value, ui.vacios.checked, modoNegativos].join("|");
+    if (vista !== ultimaVista) { ultimaVista = vista; mostrar = MAX_ARTICULOS; }
     const grilla = el("div", "grilla-art");
-    for (const g of grupos.slice(0, MAX_ARTICULOS)) grilla.append(tarjeta(g));
+    for (const g of grupos.slice(0, mostrar)) grilla.append(tarjeta(g));
     frag.append(grilla);
-    if (grupos.length > MAX_ARTICULOS) {
-      frag.append(el("p", "mas", `Se muestran ${MAX_ARTICULOS} de ${grupos.length}. Escribí más para achicar la búsqueda.`));
+    if (grupos.length > mostrar) {
+      const n = Math.min(60, grupos.length - mostrar);
+      const b = el("button", "boton ver-mas", `Mostrar ${fmt.format(n)} más · se ven ${fmt.format(mostrar)} de ${fmt.format(grupos.length)}`);
+      b.type = "button";
+      b.addEventListener("click", () => { mostrar += 60; render(); });
+      frag.append(b);
     }
     ui.resultados.replaceChildren(frag);
   }
@@ -480,6 +485,13 @@
   });
   ui.limpiar.addEventListener("click", () => { ui.q.value = ""; render(); ui.q.focus(); });
   ui.deposito.addEventListener("change", render);
+  // Deposito y "lotes vacios" quedan recordados (en la direccion y en el equipo)
+  const recordada = HT.vista({ dep: "CENTRAL", vacios: "" });
+  if ([...ui.deposito.options].some(o => o.value === recordada.valores.dep)) ui.deposito.value = recordada.valores.dep;
+  ui.vacios.checked = recordada.valores.vacios === "1";
+  const recordar = () => recordada.guardar({ dep: ui.deposito.value, vacios: ui.vacios.checked ? "1" : "" });
+  ui.deposito.addEventListener("change", recordar);
+  ui.vacios.addEventListener("change", recordar);
   ui.vacios.addEventListener("change", render);
   ui.negativos.addEventListener("click", () => {
     modoNegativos = !modoNegativos;
