@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manteniendo apretado el icono: "Cambiar PC", por si la PC de la Herramienta cambia de direccion -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="cambiar_pc"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/cambiar_pc">
+        <intent
+            android:action="com.sianco.herramienta.CONFIGURAR"
+            android:targetPackage="com.sianco.herramienta"
+            android:targetClass="com.sianco.herramienta.MainActivity" />
+    </shortcut>
+</shortcuts>

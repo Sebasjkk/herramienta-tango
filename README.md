@@ -126,6 +126,15 @@ El token se guarda cifrado a nivel equipo (DPAPI de la máquina): lo puede leer 
 - **Otras PCs:** `http://NOMBRE-DEL-SERVIDOR:8085`. Al pie del menú está **Descargar acceso directo** (un archivo `.url` que se copia al escritorio).
 - **Celulares:** el QR de Configuración. Después, en Chrome: menú ⋮ > **Agregar a la pantalla principal**, y queda un ícono como el de una app. Usa la IP del servidor, así que conviene reservarle una IP fija en el router.
 
+## App de Android
+
+`android/` es una app chica (Java, sin librerías) que abre las páginas de la Herramienta que sirve la PC de la oficina, en pantalla completa y con su ícono. No guarda datos propios: el celular tiene que estar en el WiFi de la oficina y la PC, prendida (conviene el modo servidor).
+
+- **Primera vez:** pide la dirección de la PC (`192.168.0.20:8085`) o la busca sola en el WiFi («Buscar la PC en la red»). Si la PC cambia de dirección, aparece el aviso de que no conecta, con la misma búsqueda; también se puede cambiar manteniendo apretado el ícono y eligiendo «Cambiar PC».
+- **Lo que suma a las páginas** (`Puente.java`, sin cambiarlas): «Exportar a Excel» y las planillas se guardan en Descargas › Herramienta Sianco y se abren; «Imprimir» usa la impresión de Android (para la Zebra hace falta su servicio de impresión); compartir links va directo a WhatsApp o mail; copiar funciona aunque la página sea http; el escáner abre la cámara.
+- **Cómo se genera:** `.github/workflows/app-android.yml` arma el APK cuando cambia algo en `android/` y lo publica como Release `android-N`. No es el release *latest*, que sigue siendo el de la PC. Para que el APK salga firmado y se publique, el repositorio necesita los secretos `ANDROID_FIRMA_JKS` (la clave `.jks` en base64) y `ANDROID_FIRMA_CLAVE`. **Siempre la misma clave:** si se pierde, los celulares tienen que desinstalar la app para poner la nueva.
+- **Instalar:** abrir el Release desde el celular, bajar `HerramientaSianco.apk` y tocarlo (Android pide permitir «instalar apps desconocidas» la primera vez).
+
 ## Actualizaciones automáticas
 
 El programa se actualiza solo. Cada 15 minutos consulta los Releases de este repositorio (o en el momento, con **Buscar actualizaciones** en Configuración) y, si hay una versión nueva:

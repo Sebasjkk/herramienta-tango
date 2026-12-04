@@ -1,0 +1,55 @@
+// App Android de la Herramienta Sianco: una ventana (WebView) que abre las paginas
+// del servidor que corre en la PC de la oficina, mas lo que el navegador del
+// telefono no hace solo dentro de una app: descargar Excel/PDF, imprimir,
+// compartir por WhatsApp, copiar y sacar fotos para el escaner.
+// No usa librerias: solo el SDK de Android.
+plugins {
+    id "com.android.application"
+}
+
+// Firma: android/firma.properties (no se sube al repositorio) con
+//   storeFile=C:/ruta/herramienta-sianco.jks
+//   storePassword=...
+//   keyAlias=herramienta-sianco
+//   keyPassword=...
+// Sin ese archivo el APK sale firmado con la clave de depuracion (sirve para probar,
+// pero un telefono no lo puede actualizar con uno firmado con la clave de verdad).
+def firma = new Properties()
+def archivoFirma = rootProject.file("firma.properties")
+if (archivoFirma.exists()) archivoFirma.withInputStream { firma.load(it) }
+
+android {
+    namespace "com.sianco.herramienta"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.sianco.herramienta"
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv("VERSION_CODE") ?: "1").toInteger())
+        versionName(System.getenv("VERSION_NAME") ?: "1.0")
+    }
+
+    signingConfigs {
+        if (firma.getProperty("storeFile")) {
+            release {
+                storeFile file(firma.getProperty("storeFile"))
+                storePassword firma.getProperty("storePassword")
+                keyAlias firma.getProperty("keyAlias")
+                keyPassword firma.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig firma.getProperty("storeFile") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

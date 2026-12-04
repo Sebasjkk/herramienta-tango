@@ -14,6 +14,9 @@ name: Generar paquete
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/app-android.yml"
   workflow_dispatch:
 
 permissions:

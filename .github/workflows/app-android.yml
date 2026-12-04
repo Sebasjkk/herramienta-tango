@@ -1,0 +1,84 @@
+# Arma la app de Android (android/) y la publica como Release "android-N".
+# No es el release "latest": ese lo usa el actualizador de la PC (generar-paquete.yml).
+#
+# Firma: el APK tiene que salir siempre firmado con la misma clave, si no los
+# telefonos no lo pueden actualizar. La clave va en dos secretos del repositorio:
+#   ANDROID_FIRMA_JKS     el archivo herramienta-sianco.jks en base64
+#   ANDROID_FIRMA_CLAVE   su contrasena
+# Sin esos secretos se arma igual (firmado con una clave de prueba) y queda solo
+# como artefacto de la corrida, sin publicar.
+name: App Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/app-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Clave de firma
+        id: firma
+        env:
+          JKS: ${{ secrets.ANDROID_FIRMA_JKS }}
+          CLAVE: ${{ secrets.ANDROID_FIRMA_CLAVE }}
+        run: |
+          if [ -z "$JKS" ] || [ -z "$CLAVE" ]; then
+            echo "::warning::Faltan los secretos ANDROID_FIRMA_JKS / ANDROID_FIRMA_CLAVE: el APK sale con clave de prueba y no se publica."
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$JKS" | base64 -d > "$RUNNER_TEMP/herramienta-sianco.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/herramienta-sianco.jks"
+            echo "storePassword=$CLAVE"
+            echo "keyAlias=herramienta-sianco"
+            echo "keyPassword=$CLAVE"
+          } > android/firma.properties
+          echo "publicar=true" >> "$GITHUB_OUTPUT"
+
+      - name: Armar APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: "1.${{ github.run_number }}"
+        run: |
+          gradle -p android assembleRelease --no-daemon
+          cp android/app/build/outputs/apk/release/app-release.apk HerramientaSianco.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HerramientaSianco-apk
+          path: HerramientaSianco.apk
+
+      - name: Publicar
+        if: steps.firma.outputs.publicar == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: App Android 1.${{ github.run_number }}
+          body: |
+            App de Android de la Herramienta Sianco (generada desde ${{ github.sha }}).
+
+            Instalar: abrir este link desde el celular, bajar HerramientaSianco.apk y tocarlo
+            (la primera vez Android pide permitir "instalar apps desconocidas" para el navegador).
+            El celular tiene que estar en el WiFi de la oficina; la PC con la Herramienta, prendida.
+          files: HerramientaSianco.apk
+          make_latest: false

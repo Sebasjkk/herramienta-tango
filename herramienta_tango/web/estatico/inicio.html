@@ -30,21 +30,20 @@
   .panel-tit h2 { margin: 0; font-size: .72rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--plomo); }
   .panel-tit span { font: .74rem var(--mono); color: var(--tenue); }
 
-  /* Para atender: un renglon por tema con su color, solo los que tienen algo. Lo urgente primero. */
+  /* Para atender: un renglon por tema, solo los que tienen algo. Un solo color de aviso: rojo si es urgente. */
   .atender { padding-bottom: 8px; }
   .atender ul { list-style: none; margin: 0; padding: 0 12px; }
   .atender li + li { border-top: 1px solid var(--linea-suave); }
-  .item { --c: var(--patina); display: grid; grid-template-columns: 4px 84px minmax(0, 1fr) auto; align-items: center; gap: 2px 16px;
+  .item { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 2px 14px;
           padding: 14px 8px; color: inherit; text-decoration: none; border-radius: 12px; transition: background var(--rapido); }
   .item:hover { background: var(--papel-2); }
-  .item-barra { grid-row: 1 / span 2; align-self: stretch; min-height: 40px; border-radius: 4px; background: var(--c); }
-  .item.urgente .item-barra { box-shadow: 0 0 14px var(--c); }
-  .item-num { grid-row: 1 / span 2; font: 700 2.1rem/1 var(--mono); letter-spacing: -0.05em; color: var(--c); }
+  .item-num { grid-row: 1 / span 2; font: 600 1.7rem/1 var(--mono); letter-spacing: -0.04em; color: var(--grafito); text-align: right; }
+  .item.urgente .item-num { color: var(--oxido); }
   .item-tit { font-weight: 600; }
-  .item-sub { grid-column: 3; font-size: .84rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .item-chip { grid-column: 4; grid-row: 1 / span 2; font: 600 .68rem var(--mono); letter-spacing: .06em; padding: 4px 10px; border-radius: 999px;
-               color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
-  .c-ambar { --c: var(--ambar); } .c-lima { --c: var(--lima); } .c-azul { --c: var(--azul); } .c-violeta { --c: var(--patina); } .c-rojo { --c: var(--oxido); }
+  .item-sub { grid-column: 2; font-size: .84rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .item.urgente .item-sub::before { content: "Urgente · "; color: var(--oxido); font-weight: 600; }
+  .item-ir { grid-column: 3; grid-row: 1 / span 2; color: var(--tenue); font-size: 1.4rem; line-height: 1; transition: color var(--rapido), transform var(--rapido); }
+  .item:hover .item-ir { color: var(--grafito); transform: translateX(2px); }
   .atender .esqueleto { padding: 8px 8px; }
   .al-dia { display: flex; align-items: center; gap: 12px; padding: 18px 8px; margin: 0; color: var(--plomo); }
   .al-dia b { color: var(--verde); font-size: 1.3rem; }
@@ -54,27 +53,24 @@
   .lado { display: grid; gap: 20px; }
   .estado-tango { display: flex; align-items: center; gap: 14px; padding: 18px 20px; }
   .estado-tango .pulso { width: 12px; height: 12px; border-radius: 50%; background: var(--tenue); flex: none; }
-  .estado-tango.ok .pulso { background: #22C55E; box-shadow: 0 0 0 6px rgba(34, 197, 94, .14), 0 0 18px rgba(34, 197, 94, .8); }
-  .estado-tango.mal .pulso { background: var(--oxido); box-shadow: 0 0 0 6px var(--oxido-suave), 0 0 18px var(--oxido); }
+  .estado-tango.ok .pulso { background: #22C55E; box-shadow: 0 0 0 5px rgba(34, 197, 94, .14); }
+  .estado-tango.mal .pulso { background: var(--oxido); box-shadow: 0 0 0 5px var(--oxido-suave); }
   .estado-tango b { display: block; font-weight: 600; }
   .estado-tango small { font: .74rem var(--mono); color: var(--plomo); }
   .estado-tango .boton-texto { margin-left: auto; }
 
   /* Abiertos hace poco */
   .recientes { padding: 0 12px 10px; }
-  .recientes a { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 10px 8px;
-                 color: inherit; text-decoration: none; border-radius: 10px; }
+  .recientes a { display: block; padding: 10px 8px; color: inherit; text-decoration: none; border-radius: 10px; }
   .recientes a + a { border-top: 1px solid var(--linea-suave); }
   .recientes a:hover { background: var(--papel-2); }
-  .recientes i { font: 500 .66rem var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--tenue); font-style: normal; }
-  .recientes b { font-size: .88rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .recientes small { grid-column: 2; font-size: .74rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -8px; }
+  .recientes b { display: block; font-size: .88rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recientes small { display: block; font-size: .76rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   .sin-recientes { padding: 4px 20px 18px; margin: 0; font-size: .84rem; color: var(--tenue); }
   .consejo-app { font-size: .85rem; color: var(--plomo); margin: 18px 0 0; }
   @media (max-width: 599px) {
-    .item { grid-template-columns: 4px 56px minmax(0, 1fr); padding: 12px 6px; gap: 2px 12px; }
-    .item-num { font-size: 1.6rem; }
-    .item-chip { display: none; }
+    .item { grid-template-columns: 52px minmax(0, 1fr) auto; padding: 12px 6px; gap: 2px 12px; }
+    .item-num { font-size: 1.45rem; }
   }
 </style>
 </head>
@@ -118,7 +114,7 @@
       </div>
       <p class="consejo-app" id="consejo-app" hidden></p>
 
-      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta, lo más urgente primero (con brillo). Lo que no tiene nada pendiente no aparece. Tocá un renglón para ver el detalle.</p>
+      <p class="pie">Esta pantalla solo consulta: junta lo que requiere atención en Tango y en la Herramienta, lo urgente primero (con el número en rojo). Lo que no tiene nada pendiente no aparece. Tocá un renglón para ver el detalle.</p>
     </div>
   </div>
 </div>
@@ -145,9 +141,6 @@
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
   // El orden es fijo dentro de cada grupo (urgentes arriba) para que no salten de lugar.
   const TEMAS = ["ped", "cot", "rem", "rep", "mez", "imp", "neg"];
-  // Color y rotulo de cada tema (la barra, el numero y la etiqueta de la derecha)
-  const COLOR = { ped: "c-ambar", cot: "c-azul", rem: "c-violeta", rep: "c-lima", mez: "c-violeta", imp: "c-azul", neg: "c-rojo" };
-  const ROTULO = { ped: "PEDIDOS", cot: "VENTAS", rem: "REMITOS", rep: "STOCK", mez: "MEZCLAS", imp: "IMPORT.", neg: "STOCK" };
   const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
   const estado = new Map();       // id -> { n, tit, sub, href, urgente } | null (nada pendiente) | "falla"
   let primeraVez = true;
@@ -166,9 +159,9 @@
     items.sort((a, b) => (b[1].urgente ? 1 : 0) - (a[1].urgente ? 1 : 0));
     ul.replaceChildren();
     for (const [id, x] of items) {
-      const a = el("a", "item " + COLOR[id] + (x.urgente ? " urgente" : "")); a.href = x.href;
-      a.append(el("span", "item-barra"), el("span", "item-num", String(fmt.format(x.n)).padStart(2, "0")), el("span", "item-tit", x.tit),
-               el("span", "item-sub", x.sub || ""), el("span", "item-chip", x.urgente ? "URGENTE" : ROTULO[id]));
+      const a = el("a", "item" + (x.urgente ? " urgente" : "")); a.href = x.href;
+      const ir = el("span", "item-ir", "›"); ir.setAttribute("aria-hidden", "true");
+      a.append(el("span", "item-num", fmt.format(x.n)), el("span", "item-tit", x.tit), el("span", "item-sub", x.sub || ""), ir);
       const li = el("li"); li.append(a); ul.append(li);
     }
     if (!items.length && listos.length === TEMAS.length) {
@@ -294,15 +287,16 @@
   }
 
   // ---------------------------------------------------------------- abiertos hace poco (de este equipo)
-  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización", partida: "Partida" };
+  const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización", partida: "Partida", traza: "Trazabilidad" };
   function abiertos() {
     const r = HT.recientes(6);
     $("sin-recientes").hidden = !!r.length;
     $("recientes").hidden = !r.length;
     $("recientes").replaceChildren(...r.map(x => {
       const a = el("a"); a.href = x.href; a.title = x.titulo;
-      a.append(el("i", "", TIPOS_REC[x.tipo] || ""), el("b", "", x.titulo));
-      if (x.sub) a.append(el("small", "", x.sub));
+      a.append(el("b", "", x.titulo));
+      const sub = [TIPOS_REC[x.tipo], x.sub].filter(Boolean).filter((v, i, l) => l.indexOf(v) === i).join(" · ");
+      if (sub) a.append(el("small", "", sub));
       return a;
     }));
   }
