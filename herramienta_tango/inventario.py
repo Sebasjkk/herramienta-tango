@@ -33,6 +33,15 @@ UNIDADES_KG = {"KG", "KGR", "KGS", "KILO", "KILOS", "KILOGRAMO", "KILOGRAMOS"}
 UNIDADES_LB = {"LB", "LBS", "LIBRA", "LIBRAS"}
 
 
+# Hoja que arma Duplicados (los codigos con stock que no quedan, en 0): ahi el codigo esta escrito tal cual
+# esta en Tango, asi que se compara exacto y no junto con los que solo cambian en los ceros de adelante.
+HOJA_EXACTA = "inv. duplicados"
+
+
+def _es_exacta(hoja: str) -> bool:
+    return hoja.strip().lower() == HOJA_EXACTA
+
+
 class InventarioInvalido(ValueError):
     pass
 
@@ -171,13 +180,16 @@ def comparar(contenido: bytes, servicio, nombre_archivo: str = "") -> dict:
     # El mismo codigo puede aparecer mas de una vez en el Excel: se suma y se avisa
     grupos: dict[str, list[dict]] = defaultdict(list)
     for r in renglones:
-        grupos[_norm_codigo(r["codigo"] or r["descripcion"])].append(r)
+        if _es_exacta(r["hoja"]) and r["codigo"] in arts:
+            grupos["=" + r["codigo"]].append(r)
+        else:
+            grupos[_norm_codigo(r["codigo"] or r["descripcion"])].append(r)
 
     vistos_tango: set[str] = set()
     filas = []
     for clave, rs in grupos.items():
         r0 = rs[0]
-        candidatos = por_norm.get(clave, []) if clave else []
+        candidatos = [r0["codigo"]] if clave.startswith("=") else por_norm.get(clave, []) if clave else []
         if r0["codigo"] and r0["codigo"] in arts:
             candidatos = sorted(set(candidatos) | {r0["codigo"]})
         codigos = sorted(set(candidatos), key=lambda c: (c != r0["codigo"], -abs(sum(saldo[c].values())), c))
@@ -234,8 +246,9 @@ def comparar(contenido: bytes, servicio, nombre_archivo: str = "") -> dict:
             "notas": "; ".join(notas),
         })
 
-    # Lo que Tango tiene con saldo y el Excel no menciona
-    for cod, deps in saldo.items():
+    # Lo que Tango tiene con saldo y el Excel no menciona (no si es solo la hoja de Duplicados: no es un inventario)
+    solo_duplicados = all(_es_exacta(r["hoja"]) for r in renglones)
+    for cod, deps in ({} if solo_duplicados else saldo).items():
         if cod in vistos_tango:
             continue
         central = deps.get(DEPOSITO_PRINCIPAL, 0.0)

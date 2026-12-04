@@ -80,5 +80,55 @@ class Recomendar(unittest.TestCase):
         self.assertIsNone(duplicados.recomendar(g))
 
 
+class ExcelAjuste(unittest.TestCase):
+    def grupos(self):
+        a = lambda c, s: {"codigo": c, "descripcion": "Contact nozzle " + c, "stock": s, "unidad": "UNI"}
+        return [{"recomendado": "1056129", "articulos": [a("1056129", 6), a("01056129", 6), a("001056129", 0), a("1PAR00081", -34)]},
+                {"recomendado": None, "articulos": [a("AA1", 2), a("0AA1", 3)]}]
+
+    def test_lo_lee_el_ajuste_de_stock(self):
+        from herramienta_tango import inventario
+        contenido, n = duplicados.excel_ajuste(self.grupos(), set())
+        self.assertEqual(n, 2)                                   # el grupo sin recomendado no va
+        renglones, _ = inventario.leer_excel(contenido)
+        self.assertEqual([(r["codigo"], r["cantidad"]) for r in renglones], [("01056129", 0.0), ("1PAR00081", 0.0)])
+
+    def test_elegido_a_mano(self):
+        from herramienta_tango import inventario
+        contenido, _ = duplicados.excel_ajuste(self.grupos(), {"01056129", "0AA1"})
+        codigos = [r["codigo"] for r in inventario.leer_excel(contenido)[0]]
+        self.assertEqual(codigos, ["1056129", "1PAR00081", "AA1"])
+
+    def test_el_ajuste_compara_cada_codigo_exacto(self):
+        # 01056129 y 001056129 se tienen que ajustar cada uno, no juntos con 1056129 (que queda)
+        import time
+        from herramienta_tango import inventario
+        from herramienta_tango.tango.modelos import Articulo, SaldoArticulo
+
+        class Serv:
+            def articulos(self, forzar=False):
+                return [Articulo(None, c, "Contact nozzle", "", "", "", False, True, "", "UNI", "", 0, 0, 0)
+                        for c in ("1056129", "01056129", "001056129", "OTRO")], time.time()
+
+            def saldos_por_partida(self, forzar=False):
+                return [], time.time()
+
+            def saldos_por_articulo(self, forzar=False):
+                return [SaldoArticulo(None, c, "", "CENTRAL", "UNI", v, 0, 0)
+                        for c, v in (("1056129", -6), ("01056129", 6), ("001056129", 2), ("OTRO", 9))], time.time()
+
+        a = lambda c, s: {"codigo": c, "descripcion": "x", "stock": s}
+        g = [{"recomendado": "1056129", "articulos": [a("1056129", -6), a("01056129", 6), a("001056129", 2)]}]
+        contenido, _ = duplicados.excel_ajuste(g, set())
+        filas = inventario.comparar(contenido, Serv())["filas"]
+        self.assertEqual(sorted((f["codigo_tango"], f["tango_central"], f["estado"]) for f in filas),
+                         [("001056129", 2, "Tango tiene más"), ("01056129", 6, "Tango tiene más")])   # OTRO no: no es un inventario
+
+    def test_nada_con_stock(self):
+        g = [{"recomendado": "X1", "articulos": [{"codigo": "X1", "descripcion": "x", "stock": 5}, {"codigo": "0X1", "descripcion": "x", "stock": 0}]}]
+        with self.assertRaises(duplicados.PedidoInvalido):
+            duplicados.excel_ajuste(g, set())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -48,6 +48,7 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
+    GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
     POST /api/pedidos/cerrar         {"id": n}   pasa el pedido a Cerrado (si la licencia lo permite)
     POST /api/pedidos/eliminar       {"id": n, "confirmar": "31"}   copia en cambios_pedidos.jsonl
     GET /api/listas-precios
@@ -939,6 +940,14 @@ def crear_manejador(contexto):
                     r = ajustes.registro().uno(int(id_texto))
                     nombre = f"Ajuste de stock {r['id']} {r['creado'][:10]}.xlsx"
                     contenido = ajustes.registro().planilla(int(id_texto), partidas_despacho=partidas_de_despacho(contexto))
+                    self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
+                                    {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
+                elif url.path == "/duplicados/ajuste.xlsx":
+                    from .. import duplicados
+                    quedan = {c.strip() for c in (qs.get("quedan") or [""])[0].split("|") if c.strip()}
+                    d, _ = duplicados.buscar(contexto.servicio())
+                    contenido, _ = duplicados.excel_ajuste(d["grupos"], quedan)
+                    nombre = f"Duplicados con stock {time.strftime('%d-%m-%Y')}.xlsx"
                     self._responder(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido,
                                     {"Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/costos/") and url.path.endswith(".xlsx"):

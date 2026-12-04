@@ -279,6 +279,32 @@ REINTENTO_BASE = 600          # segundos
 _fallo_base: tuple[float, str] | None = None
 
 
+HOJA_AJUSTE = "Inv. Duplicados"     # empieza con "Inv." para que el Ajuste de stock la lea como inventario
+
+
+def excel_ajuste(grupos: list[dict], quedan: set[str]) -> tuple[bytes, int]:
+    """Los que no quedan y tienen stock, con cantidad 0: se sube en Ajuste de stock (Subir Inventario Metco)
+    y sale la planilla que los deja en 0. En cada grupo queda el codigo de `quedan`; si no hay, el recomendado."""
+    filas = []
+    for g in grupos:
+        arts = g["articulos"]
+        queda = next((a for a in arts if a["codigo"] in quedan), None) or \
+            next((a for a in arts if a["codigo"] == g.get("recomendado")), None)
+        if queda is None:
+            continue
+        for a in arts:
+            if a is queda or a["stock"] is None or abs(a["stock"]) <= EPS:
+                continue
+            filas.append(["Duplicado", a["codigo"], a["descripcion"], 0, a["stock"], a.get("unidad") or "",
+                          queda["codigo"], queda["descripcion"], queda["stock"]])
+    if not filas:
+        raise PedidoInvalido("No hay artículos con stock para sacar: en los grupos con uno que queda, los demás están en 0.")
+    columnas = [("Tipo", "texto"), ("SAP", "texto"), ("Descripción", "texto"), ("Cantidad", "numero"),
+                ("Stock en Tango", "numero"), ("Unidad Tango", "texto"), ("Queda", "texto"),
+                ("Descripción del que queda", "texto"), ("Stock del que queda", "numero")]
+    return xlsx.escribir_libro([(HOJA_AJUSTE, columnas, filas)]), len(filas)
+
+
 def buscar(servicio, forzar: bool = False) -> dict:
     articulos, momento = servicio.articulos(forzar)
     stock: dict[str, float] = defaultdict(float)
