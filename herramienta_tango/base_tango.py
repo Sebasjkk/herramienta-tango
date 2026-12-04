@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import date, timedelta
 
 SERVIDOR_SQL = os.environ.get("HERRAMIENTA_TANGO_SQL", "")       # vacio: se prueba solo (ver _FUNCION)
 INSTANCIA = os.environ.get("HERRAMIENTA_TANGO_INSTANCIA", "AXSQLEXPRESS")
@@ -1255,6 +1256,158 @@ def traza_partida(texto: str) -> dict:
     return _remoto("traza_partida", {"p": texto})
 
 
+# ------------------------------------------------------------------ trazabilidad de un articulo
+# Cuanto entro y salio de un articulo en un periodo, agrupado por comprobante y por cliente o
+# proveedor (todo el periodo, sumado en SQL), y el detalle de los ultimos movimientos. Mismas uniones
+# que _MOVIMIENTOS, de la mas completa a la mas simple. Solo lectura.
+_TRAZA_ARTICULO = r"""
+$out = [ordered]@{}
+$fil = "r.COD_ARTICU = '__COD__' AND c.FECHA_MOV >= '__DESDE__' AND c.FECHA_MOV < '__HASTA__'"
+$uniones = @(
+  @{ de = "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PRO_CL"; nombres = "MAX(g.RAZON_SOCI) AS CLIENTE, MAX(p.NOM_PROVEE) AS PROVEEDOR"; nom1 = "g.RAZON_SOCI AS CLIENTE, p.NOM_PROVEE AS PROVEEDOR" },
+  @{ de = "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL"; nombres = "MAX(g.RAZON_SOCI) AS CLIENTE"; nom1 = "g.RAZON_SOCI AS CLIENTE" },
+  @{ de = "FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S"; nombres = "MAX(c.COD_PRO_CL) AS COD2"; nom1 = "c.COD_PRO_CL AS COD2" }
+)
+$ultimo = ''
+foreach ($u in $uniones) {
+  try {
+    $out.grupos = Q ("SELECT c.T_COMP AS T_COMP, r.TIPO_MOV AS TIPO_MOV, c.COD_PRO_CL AS COD, " + $u.nombres + ", SUM(ABS(r.CANTIDAD)) AS CANTIDAD, COUNT(DISTINCT c.N_COMP) AS COMPROBANTES, COUNT(*) AS RENGLONES, MIN(c.FECHA_MOV) AS PRIMERA, MAX(c.FECHA_MOV) AS ULTIMA " + $u.de + " WHERE $fil GROUP BY c.T_COMP, r.TIPO_MOV, c.COD_PRO_CL")
+    $out.movimientos = Q ("SELECT TOP __N__ c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, " + $u.nom1 + ", r.* " + $u.de + " WHERE $fil ORDER BY c.FECHA_MOV DESC, c.N_COMP DESC")
+    $out.consulta = [array]::IndexOf($uniones, $u)
+    break
+  } catch { $ultimo = $_.Exception.Message }
+}
+if (-not $out.Contains('consulta')) { throw "Trazabilidad: $ultimo" }
+$out | ConvertTo-Json -Depth 4 -Compress
+"""
+MAX_MOVIMIENTOS_TRAZA = 500
+_TRANSFERENCIAS = {"TRA", "TRF"}
+_AJUSTES = {"AJU", "TIN"}
+_FECHA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _validar_periodo(desde: str, hasta: str) -> tuple[str, str]:
+    """desde inclusive, hasta inclusive (aaaa-mm-dd). Vacios: desde el principio / hasta hoy."""
+    desde = (desde or "").strip() or "1900-01-01"
+    hasta = (hasta or "").strip() or date.today().isoformat()
+    for v in (desde, hasta):
+        if not _FECHA_ISO.fullmatch(v):
+            raise ValueError("Fecha inválida: usá aaaa-mm-dd.")
+        date.fromisoformat(v)
+    if desde > hasta:
+        raise ValueError("La fecha desde es posterior a la fecha hasta.")
+    return desde, hasta
+
+
+def _sale(tipo_mov, t_comp: str) -> bool:
+    tipo = str(tipo_mov or "").strip().upper()
+    return tipo == "S" if tipo in ("S", "E") else t_comp in _SALIDAS
+
+
+def _clase(t_comp: str, sale: bool) -> str:
+    """En que columna cae un movimiento: transferencia (entre depositos), ajuste, o entrada/salida real."""
+    if t_comp in _TRANSFERENCIAS:
+        return "transferencia"
+    if t_comp in _AJUSTES:
+        return "ajuste"
+    return "salida" if sale else "entrada"
+
+
+def armar_traza_articulo(datos: dict, codigo: str, desde: str, hasta: str) -> dict:
+    """Ordena lo que devuelve _TRAZA_ARTICULO: totales, por comprobante, por cliente y por proveedor."""
+    tot = {"entro": 0.0, "salio": 0.0, "ajustes": 0.0, "transferencias": 0.0, "comprobantes": 0}
+    por_tipo: dict[tuple, dict] = {}
+    terceros: dict[tuple, dict] = {}
+    for f in _como_lista(datos.get("grupos")):
+        t = str(f.get("T_COMP") or "").strip()
+        sale = _sale(f.get("TIPO_MOV"), t)
+        cant = abs(_num(f.get("CANTIDAD")) or 0)
+        n = int(_num(f.get("COMPROBANTES")) or 0)
+        clase = _clase(t, sale)
+        if clase == "entrada":
+            tot["entro"] += cant
+        elif clase == "salida":
+            tot["salio"] += cant
+        elif clase == "ajuste":
+            tot["ajustes"] += -cant if sale else cant
+        else:
+            tot["transferencias"] += cant
+        tot["comprobantes"] += n
+        k = (t, "S" if sale else "E")
+        x = por_tipo.setdefault(k, {"t_comp": t, "tipo": _TIPOS.get(t, t), "sale": sale, "clase": clase,
+                                    "cantidad": 0.0, "comprobantes": 0, "ultima": None})
+        x["cantidad"] += cant
+        x["comprobantes"] += n
+        x["ultima"] = max(x["ultima"] or "", _fecha_corta(f.get("ULTIMA")) or "") or None
+        if clase in ("transferencia", "ajuste"):
+            continue
+        cod = str(f.get("COD") or f.get("COD2") or "").strip()
+        cliente, proveedor = str(f.get("CLIENTE") or "").strip(), str(f.get("PROVEEDOR") or "").strip()
+        # el mismo codigo puede ser de un cliente y de un proveedor: lo que sale va a un cliente, lo que entra viene de un proveedor
+        if sale:
+            lado, nombre = ("cliente", cliente) if cliente or not proveedor else ("proveedor", proveedor)
+        else:
+            lado, nombre = ("proveedor", proveedor) if proveedor else ("cliente", cliente)
+        if not cod and not nombre:
+            lado, nombre = ("cliente" if sale else "proveedor"), ""
+        y = terceros.setdefault((lado, cod or nombre), {"lado": lado, "codigo": cod, "nombre": nombre or cod or "Sin cliente ni proveedor",
+                                                        "salio": 0.0, "entro": 0.0, "comprobantes": 0, "primera": None, "ultima": None})
+        y["salio" if sale else "entro"] += cant
+        y["comprobantes"] += n
+        y["primera"] = min(filter(None, [y["primera"], _fecha_corta(f.get("PRIMERA"))]), default=None)
+        y["ultima"] = max(filter(None, [y["ultima"], _fecha_corta(f.get("ULTIMA"))]), default=None)
+    redondear = lambda d: {k: round(v, 4) if isinstance(v, float) else v for k, v in d.items()}
+    clientes = sorted((redondear(y) for y in terceros.values() if y["lado"] == "cliente"), key=lambda y: (-(y["salio"] - y["entro"]), y["nombre"]))
+    proveedores = sorted((redondear(y) for y in terceros.values() if y["lado"] == "proveedor"), key=lambda y: (-(y["entro"] - y["salio"]), y["nombre"]))
+    movimientos = []
+    for f in _como_lista(datos.get("movimientos")):
+        t = str(f.get("C_T_COMP") or "").strip()
+        sale = _sale(f.get("TIPO_MOV"), t)
+        cant = abs(_num(f.get("CANTIDAD")) or 0)
+        cod = str(f.get("C_COD") or "").strip()
+        partida = next((str(v).strip() for k, v in f.items() if "PARTIDA" in k.upper() and v not in (None, "")), "")
+        movimientos.append({
+            "fecha": _fecha_corta(f.get("C_FECHA")), "t_comp": t, "tipo": _TIPOS.get(t, t), "clase": _clase(t, sale),
+            "numero": _numero_comprobante(str(f.get("C_N_COMP") or "")),
+            "cantidad": round(-cant if sale else cant, 4),
+            "deposito": str(f.get("COD_DEPOSI") or "").strip(),
+            "tercero": "" if _clase(t, sale) == "transferencia" else
+                       str((f.get("PROVEEDOR") if not sale and f.get("PROVEEDOR") else f.get("CLIENTE")) or f.get("PROVEEDOR") or cod).strip(),
+            "partida": partida,
+        })
+    return {"codigo": codigo, "desde": None if desde <= "1900-01-01" else desde, "hasta": hasta,
+            "totales": redondear(tot), "por_tipo": sorted((redondear(x) for x in por_tipo.values()), key=lambda x: (x["clase"], -x["cantidad"])),
+            "clientes": clientes, "proveedores": proveedores, "movimientos": movimientos,
+            "movimientos_total": sum(int(_num(f.get("RENGLONES")) or 0) for f in _como_lista(datos.get("grupos"))),
+            "con_nombres": datos.get("consulta") in (0, 1)}
+
+
+def _traza_articulo_local(codigo: str, desde: str, hasta: str) -> dict:
+    codigo = _validar_articulo(codigo)
+    desde, hasta = _validar_periodo(desde, hasta)
+    clave = ("traza_art", codigo, desde, hasta)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
+        return _cache[clave][1]
+    hasta_excl = (date.fromisoformat(hasta) + timedelta(days=1)).isoformat()
+    sql = (_TRAZA_ARTICULO.replace("__COD__", codigo).replace("__DESDE__", desde).replace("__HASTA__", hasta_excl)
+           .replace("__N__", str(MAX_MOVIMIENTOS_TRAZA)))
+    res = armar_traza_articulo(_correr(sql, 90), codigo, desde, hasta)
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def traza_articulo(codigo: str, desde: str = "", hasta: str = "") -> dict:
+    """Trazabilidad de un articulo: cuanto entro y salio, a que clientes y de que proveedores (base, solo lectura)."""
+    codigo = _validar_articulo(codigo)
+    desde, hasta = _validar_periodo(desde, hasta)
+    if _es_demo():
+        from . import demo_base
+        return demo_base.traza_articulo(codigo, desde, hasta)
+    if es_servidor():
+        return _traza_articulo_local(codigo, desde, hasta)
+    return _remoto("traza_articulo", {"art": codigo, "desde": desde, "hasta": hasta}, 100)
+
+
 # ------------------------------------------------------------------ ordenes de compra
 # Cabeceras (CPA35) y renglones (CPA36) de las ordenes de compra a proveedores. Los nombres de
 # columna no estan documentados y cambian entre versiones: se traen todas y se eligen en Python.
@@ -1645,6 +1798,8 @@ def responder_remoto(ruta: str, qs: dict):
         return _renglones_remito_local(int(p("id")))
     if ruta == "remitos_pedido":
         return _remitos_pedido_local(int(p("id")))
+    if ruta == "traza_articulo":
+        return _traza_articulo_local(p("art"), p("desde"), p("hasta"))
     if ruta == "traza_partida":
         return _traza_partida_local(p("p"))
     if ruta == "ordenes_compra":

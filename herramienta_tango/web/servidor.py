@@ -68,6 +68,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones           carpetas de importacion y, por articulo, en camino y precio de compra (base, solo lectura)
     GET /api/articulos/<codigo>/movimientos    ultimos movimientos de stock (base, solo lectura)
+    GET /api/articulos/traza?art=&desde=&hasta=  cuanto entro y salio, a que clientes y de que proveedores
     POST /api/inventario/comparar    {"nombre", "archivo": base64 del .xls/.xlsx de inventario} -> diferencias con Tango + Excel
     POST /api/exportar               {"nombre", "columnas": [{"titulo", "tipo"}], "filas": [[...]]} -> .xlsx
     GET /api/cotizaciones            todas las cotizaciones (consulta 17948)
@@ -356,6 +357,28 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
             base_tango._cache.pop(("traza", q.upper()), None)
         return _base(base_tango.traza_partida, q)
 
+    def traza_articulo(qs: dict, forzar: bool):
+        from .. import base_tango
+        p = lambda k: (qs.get(k) or [""])[0].strip()
+        codigo = p("art")
+        if not codigo:
+            raise PedidoInvalido("Elegí un artículo.")
+        if forzar:
+            for k in [k for k in base_tango._cache if k[:2] == ("traza_art", codigo)]:
+                base_tango._cache.pop(k, None)
+        r, momento = _base(base_tango.traza_articulo, codigo, p("desde"), p("hasta"))
+        # stock de hoy por deposito (API de Tango), para ver contra lo que entro y salio
+        try:
+            depositos: dict[str, float] = {}
+            for x in s().saldos_por_articulo(forzar)[0]:
+                if x.codigo_articulo == codigo:
+                    d = (x.deposito or "").strip() or "?"
+                    depositos[d] = round(depositos.get(d, 0.0) + x.saldo, 4)
+            r = {**r, "stock": {"total": round(sum(depositos.values()), 4), "depositos": depositos}}
+        except Exception:                   # noqa: BLE001 - sin stock igual se ve la trazabilidad
+            r = {**r, "stock": None}
+        return r, momento
+
     def ordenes_compra(qs: dict, forzar: bool):
         from .. import base_tango
         return _base(base_tango.ordenes_compra, forzar)
@@ -415,6 +438,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
         "/api/partidas/traza": traza_partida,
+        "/api/articulos/traza": traza_articulo,
         "/api/compras/ordenes": ordenes_compra,
         "/api/tango/descuentos": descuentos,
         "/api/tango/precios-fuera": precios_fuera,

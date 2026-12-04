@@ -1122,6 +1122,9 @@
     const s = el("section", "seccion");
     const cab = el("div", "seccion-cab");
     cab.append(el("h3", "", "Movimientos"));
+    const tz = el("a", "boton-texto", "Trazabilidad"); tz.href = "/partidas?art=" + encodeURIComponent(a.cod);
+    tz.title = "Cuánto entró, cuánto salió y a qué clientes se le dio"; tz.style.marginLeft = "auto";
+    cab.append(tz);
     s.append(cab);
     const ms = movsArt.get(a.cod);
     const pedirMovs = () => {

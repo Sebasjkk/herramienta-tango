@@ -47,6 +47,29 @@ def movimientos(codigo: str) -> list[dict]:
     return salida
 
 
+def traza_articulo(codigo: str, desde: str, hasta: str) -> dict:
+    """Arma, con los movimientos de demo, lo mismo que devuelve la consulta SQL."""
+    movs = [m for m in movimientos(codigo) if desde <= m["fecha"] <= hasta]
+    grupos: dict[tuple, dict] = {}
+    filas = []
+    for m in movs:
+        sale = m["cantidad"] < 0
+        es_prov = m["t_comp"] == "RCO"
+        cod = ("P" if es_prov else "C") + str(sum(map(ord, m["tercero"])) % 1000).zfill(3) if m["tercero"] else ""
+        g = grupos.setdefault((m["t_comp"], sale, cod), {
+            "T_COMP": m["t_comp"], "TIPO_MOV": "S" if sale else "E", "COD": cod,
+            "CLIENTE": None if es_prov else (m["tercero"] or None), "PROVEEDOR": m["tercero"] if es_prov else None,
+            "CANTIDAD": 0.0, "COMPROBANTES": 0, "RENGLONES": 0, "PRIMERA": m["fecha"], "ULTIMA": m["fecha"]})
+        g["CANTIDAD"] += abs(m["cantidad"]); g["COMPROBANTES"] += 1; g["RENGLONES"] += 1
+        g["PRIMERA"], g["ULTIMA"] = min(g["PRIMERA"], m["fecha"]), max(g["ULTIMA"], m["fecha"])
+        filas.append({"C_T_COMP": m["t_comp"], "C_N_COMP": m["numero"].replace(" ", "").replace("-", ""), "C_FECHA": m["fecha"],
+                      "C_COD": cod, "CLIENTE": None if es_prov else (m["tercero"] or None),
+                      "PROVEEDOR": m["tercero"] if es_prov else None, "TIPO_MOV": "S" if sale else "E",
+                      "CANTIDAD": abs(m["cantidad"]), "COD_DEPOSI": m["deposito"], "N_PARTIDA": m["partida"]})
+    return base_tango.armar_traza_articulo({"grupos": list(grupos.values()), "movimientos": filas, "consulta": 0},
+                                           codigo, desde, hasta)
+
+
 def traza_partida(texto: str) -> dict:
     c = _cliente()
     t = texto.strip().upper()

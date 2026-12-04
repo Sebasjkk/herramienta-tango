@@ -36,6 +36,41 @@ class Trazabilidad(unittest.TestCase):
         self.assertNotIn("P1", clientes)                                         # el proveedor no es cliente
         self.assertEqual(r["partidas"][0]["despacho"], "26001IC04")
 
+    def test_articulo_entro_salio_y_a_quien(self):
+        g = lambda t, mov, cod, cant, n, ult, **k: {"T_COMP": t, "TIPO_MOV": mov, "COD": cod, "CANTIDAD": cant, "COMPROBANTES": n,
+                                                     "RENGLONES": n, "PRIMERA": "2026-01-05", "ULTIMA": ult, **k}
+        datos = {"consulta": 0, "grupos": [
+            g("REM", "S", "C1", 10, 2, "2026-06-01", CLIENTE="ACME"),
+            g("FAC", None, "C1", 5, 1, "2026-07-01", CLIENTE="ACME"),              # sin TIPO_MOV: factura sale
+            g("DEV", "E", "C1", 3, 1, "2026-07-10", CLIENTE="ACME"),
+            g("REM", "S", "C2", 4, 1, "2026-05-01", CLIENTE="OTRA"),
+            g("RCO", "E", "P1", 30, 2, "2026-04-01", PROVEEDOR="ZINC LTD", CLIENTE="ZINC CLIENTE"),
+            g("AJU", "S", "", 2, 1, "2026-03-01"), g("AJU", "E", "", 1, 1, "2026-03-02"),
+            g("TRA", "S", "", 7, 1, "2026-02-01"), g("TRA", "E", "", 7, 1, "2026-02-01"),
+        ], "movimientos": [
+            {"C_T_COMP": "REM", "C_N_COMP": "R000800000123", "C_FECHA": "2026-06-01", "C_COD": "C1", "CLIENTE": "ACME",
+             "TIPO_MOV": "S", "CANTIDAD": 6, "COD_DEPOSI": "1", "N_PARTIDA": "761"},
+            {"C_T_COMP": "TRA", "C_N_COMP": "X1", "C_FECHA": "2026-02-01", "C_COD": "", "TIPO_MOV": "E", "CANTIDAD": 7, "COD_DEPOSI": "2"},
+        ]}
+        r = base_tango.armar_traza_articulo(datos, "PZ1", "1900-01-01", "2026-12-03")
+        self.assertIsNone(r["desde"])
+        self.assertEqual((r["totales"]["entro"], r["totales"]["salio"], r["totales"]["ajustes"]), (33, 19, -1))   # DEV entra; TRA no cuenta
+        cli = {c["codigo"]: c for c in r["clientes"]}
+        self.assertEqual((cli["C1"]["salio"], cli["C1"]["entro"], cli["C1"]["comprobantes"]), (15, 3, 4))
+        self.assertEqual(r["clientes"][0]["codigo"], "C1")
+        self.assertEqual([(p["nombre"], p["entro"]) for p in r["proveedores"]], [("ZINC LTD", 30)])         # entra: es proveedor
+        self.assertEqual(r["movimientos_total"], 11)
+        self.assertEqual([(m["cantidad"], m["tercero"], m["partida"]) for m in r["movimientos"]], [(-6, "ACME", "761"), (7, "", "")])
+        self.assertEqual(r["movimientos"][0]["numero"], "R 0008-00000123")
+
+    def test_articulo_valida_fechas(self):
+        with self.assertRaises(ValueError):
+            base_tango.traza_articulo("PZ1", "2026-13-01", "")
+        with self.assertRaises(ValueError):
+            base_tango.traza_articulo("PZ1", "2026-06-01", "2026-01-01")
+        with self.assertRaises(ValueError):
+            base_tango.traza_articulo("PZ1'--", "", "")
+
     def test_sin_tabla_de_partidas(self):
         r = base_tango.armar_traza({"tabla": None, "partidas": [], "saldos": [], "movimientos": []}, "1")
         self.assertFalse(r["movimientos_leidos"])

@@ -5,7 +5,9 @@
       "version": "3.28",
       "fecha": "2026-12-03",
       "cambios": [
-        "Ahora se llama Herramienta Sianco en todos lados y usa el logo de Sianco (en la pestaña del navegador, el menú y los accesos directos)."
+        "Ahora se llama Herramienta Sianco en todos lados y usa el logo de Sianco (en la pestaña del navegador, el menú y los accesos directos).",
+        "Trazabilidad por artículo: cuánto entró, cuánto salió, a qué clientes se le dio y de qué proveedores vino, por período. La búsqueda por partida sigue en la otra pestaña.",
+        "Duplicados: cargando el Excel del Inventario Metco recomienda cuál código queda, y los que tienen stock salen en un Excel para dejarlos en 0 desde Ajuste de stock."
       ]
     },
     {

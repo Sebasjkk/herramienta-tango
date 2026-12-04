@@ -29,6 +29,25 @@
   .mov-sale { color: var(--oxido); }
   .comps { color: var(--plomo); font-size: .82rem; }
   .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+  .modos { margin: 10px 0 4px; }
+  .cabecera .datos:has(#estado:empty):has(#actualizar[hidden]) { display: none; }
+  .buscar-art { position: relative; }
+  .sugerencias { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); padding: 4px; max-height: 340px; overflow-y: auto; }
+  .sugerencias button { display: block; width: 100%; text-align: left; font: inherit; background: none; border: 0; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--grafito); }
+  .sugerencias button:hover, .sugerencias button.activa { background: var(--patina-suave); }
+  .sugerencias .cod { font: 600 .8rem var(--mono); color: var(--plomo); display: block; }
+  .periodo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }
+  .periodo .fechas { display: flex; gap: 6px; align-items: center; font-size: .86rem; color: var(--plomo); }
+  .periodo input[type=date] { font: inherit; font-size: .86rem; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--linea); background: var(--papel); color: var(--grafito); }
+  .art-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 18px 2px 0; }
+  .art-cab .cod { font: 600 .9rem var(--mono); color: var(--plomo); }
+  .art-cab h2 { margin: 0; font-size: 1.15rem; }
+  .art-cab a { font-size: .86rem; }
+  .cifra.entra b { color: var(--verde); }
+  .cifra.sale b { color: var(--oxido); }
+  .filtro-movs { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
+  .filtro-movs input { flex: 1; max-width: 340px; font: inherit; font-size: .88rem; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--linea); background: var(--papel); color: var(--grafito); }
+  .tabla button.ver { font: inherit; font-size: .8rem; background: none; border: 0; color: var(--patina); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -41,9 +60,26 @@
           <h1>Trazabilidad</h1>
           <div class="datos"><span id="estado"></span><button type="button" class="boton-texto" id="actualizar" hidden>Actualizar</button></div>
         </div>
-        <p class="explica">Escribí una partida o un número de despacho: se ve a qué clientes salió, en qué remitos, y cuánto queda.</p>
+        <p class="explica" id="explica"></p>
       </header>
-      <div class="barra">
+      <div class="filtros modos" id="modos" role="group" aria-label="Buscar por"></div>
+      <div class="barra" id="barra-art">
+        <div class="buscar-art">
+          <div class="buscador">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            <input id="art" type="search" autocomplete="off" spellcheck="false" placeholder="Artículo: código o descripción" aria-label="Artículo" role="combobox" aria-expanded="false" aria-controls="sugerencias">
+          </div>
+          <div class="sugerencias tarjeta" id="sugerencias" role="listbox" hidden></div>
+        </div>
+        <div class="periodo">
+          <div class="filtros" id="periodos" role="group" aria-label="Período"></div>
+          <div class="fechas" id="fechas" hidden>
+            <label>Desde <input type="date" id="desde"></label>
+            <label>Hasta <input type="date" id="hasta"></label>
+          </div>
+        </div>
+      </div>
+      <div class="barra" id="barra-partida" hidden>
         <form class="buscar-partida" id="form">
           <div class="buscador">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
@@ -53,7 +89,7 @@
         </form>
       </div>
       <div id="contenido"></div>
-      <p class="pie">Esta pantalla solo consulta la base de Tango; no se modifica nada. Las salidas a clientes se suman por cliente y las devoluciones restan.</p>
+      <p class="pie">Esta pantalla solo consulta la base de Tango; no se modifica nada. Entró: remitos de compra, ingresos y demás entradas que no son ajustes. Salió: remitos, facturas y demás salidas que no son ajustes. Las transferencias entre depósitos no cuentan (no entra ni sale nada de la empresa). Por cliente, las devoluciones restan.</p>
     </div>
   </div>
 </div>
@@ -62,9 +98,10 @@
 (() => {
   "use strict";
   HT.iniciar("partidas");
-  const { $, el, num, fecha, pedir, cajaError, fmt } = HT;
+  const { $, el, num, fecha, pedir, cajaError, fmt, norm, tokens, unidad } = HT;
   const cont = $("contenido");
   let datos = null;
+  let modo = "articulo";              // "articulo" | "partida"
 
   function tabla(columnas, filas) {
     const t = el("table", "tabla tarjeta");
@@ -95,6 +132,7 @@
 
   async function buscar(texto, forzar) {
     texto = texto.trim();
+    ponerModo("partida");
     $("q").value = texto;
     history.replaceState(null, "", texto ? "/partidas?q=" + encodeURIComponent(texto) : "/partidas");
     if (!texto) { cont.replaceChildren(el("p", "aviso", "Escribí una partida o un despacho para ver su recorrido.")); $("actualizar").hidden = true; return; }
@@ -102,6 +140,7 @@
     cont.replaceChildren(HT.esqueleto(5));
     try {
       datos = (await pedir("/api/partidas/traza?q=" + encodeURIComponent(texto), forzar)).datos;
+      if (modo !== "partida") return;
       $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
       $("actualizar").hidden = false;
       HT.anotarReciente({ tipo: "partida", clave: texto, titulo: "Partida " + texto, sub: "Trazabilidad", href: "/partidas?q=" + encodeURIComponent(texto) });
@@ -191,9 +230,310 @@
     cont.replaceChildren(...frag);
   }
 
+  // ---------------------------------------------------------------- modos: articulo o partida
+  const EXPLICA = {
+    articulo: "Elegí un artículo: cuánto entró, cuánto salió, a qué clientes se le dio, de qué proveedores vino y cada movimiento.",
+    partida: "Escribí una partida o un número de despacho: se ve a qué clientes salió, en qué remitos, y cuánto queda."
+  };
+  function ponerModo(m) {
+    modo = m;
+    $("explica").textContent = EXPLICA[m];
+    $("barra-art").hidden = m !== "articulo";
+    $("barra-partida").hidden = m !== "partida";
+    const ms = $("modos"); ms.replaceChildren();
+    for (const [id, t] of [["articulo", "Artículo"], ["partida", "Partida o despacho"]]) {
+      const b = el("button", "filtro", t); b.type = "button"; b.setAttribute("aria-pressed", String(id === m));
+      b.addEventListener("click", () => {
+        if (id === modo) return;
+        $("estado").textContent = ""; $("actualizar").hidden = true;
+        if (id === "partida") buscar($("q").value, false); else buscarArticulo(codigoArt, false);
+      });
+      ms.append(b);
+    }
+  }
+
+  // ---------------------------------------------------------------- articulo: elegirlo
+  let articulos = null;              // [{codigo, descripcion, unidad, _t}]
+  let codigoArt = "", trz = null, periodo = "todo", filtroMov = "", pedidoN = 0;
+  async function cargarArticulos() {
+    if (!articulos) {
+      const d = (await pedir("/api/articulos")).datos;
+      articulos = d.map(a => ({ codigo: a.codigo, descripcion: a.descripcion, unidad: a.unidad,
+                                _t: norm(a.codigo + " " + a.descripcion + " " + (a.sinonimo || "")) }));
+    }
+    return articulos;
+  }
+  const artDe = c => (articulos || []).find(a => a.codigo === c);
+  const textoArt = a => a.codigo + " · " + a.descripcion;
+
+  let sugs = [], sugActiva = -1;
+  async function sugerir() {
+    const q = $("art").value;
+    const ts = tokens(q);
+    if (!ts.length) { cerrarSug(); return; }
+    try { await cargarArticulos(); } catch { cerrarSug(); return; }
+    if ($("art").value !== q) return;
+    const exacto = q.trim().toUpperCase();
+    sugs = articulos.filter(a => ts.every(t => a._t.includes(t)))
+      .sort((a, b) => (b.codigo.toUpperCase() === exacto) - (a.codigo.toUpperCase() === exacto) || a.codigo.length - b.codigo.length || a.codigo.localeCompare(b.codigo))
+      .slice(0, 12);
+    sugActiva = sugs.length ? 0 : -1;
+    pintarSug();
+  }
+  function pintarSug() {
+    const caja = $("sugerencias");
+    if (!sugs.length) caja.replaceChildren(el("p", "nota", "No hay artículos con eso."));
+    else caja.replaceChildren(...sugs.map((a, i) => {
+      const b = el("button", i === sugActiva ? "activa" : ""); b.type = "button"; b.setAttribute("role", "option");
+      b.append(el("span", "cod", a.codigo), a.descripcion);
+      b.addEventListener("mousedown", e => e.preventDefault());
+      b.addEventListener("click", () => elegir(a));
+      return b;
+    }));
+    caja.hidden = false; $("art").setAttribute("aria-expanded", "true");
+    const act = caja.querySelector(".activa"); if (act) act.scrollIntoView({ block: "nearest" });
+  }
+  function cerrarSug() { $("sugerencias").hidden = true; $("art").setAttribute("aria-expanded", "false"); sugs = []; }
+  function elegir(a) { cerrarSug(); $("art").value = textoArt(a); buscarArticulo(a.codigo, false); }
+  $("art").addEventListener("input", sugerir);
+  $("art").addEventListener("blur", () => setTimeout(cerrarSug, 120));
+  $("art").addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!sugs.length) return;
+      e.preventDefault();
+      sugActiva = (sugActiva + (e.key === "ArrowDown" ? 1 : -1) + sugs.length) % sugs.length;
+      pintarSug();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (sugs[sugActiva]) elegir(sugs[sugActiva]);
+      else { const c = $("art").value.split(" · ")[0].trim(); if (c) { cerrarSug(); buscarArticulo(c, false); } }
+    } else if (e.key === "Escape") cerrarSug();
+  });
+
+  // ---------------------------------------------------------------- articulo: periodo
+  const PERIODOS = [["todo", "Todo"], ["12m", "Últimos 12 meses"], ["anio", "Este año"], ["mes", "Este mes"], ["otro", "Elegir fechas"]];
+  const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  function rango(p) {
+    const hoy = new Date();
+    if (p === "12m") { const d = new Date(hoy); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1); return [iso(d), iso(hoy)]; }
+    if (p === "anio") return [hoy.getFullYear() + "-01-01", iso(hoy)];
+    if (p === "mes") return [iso(hoy).slice(0, 8) + "01", iso(hoy)];
+    if (p === "otro") return [$("desde").value, $("hasta").value];
+    return ["", ""];
+  }
+  function pintarPeriodos() {
+    const c = $("periodos"); c.replaceChildren();
+    for (const [id, t] of PERIODOS) {
+      const b = el("button", "filtro", t); b.type = "button"; b.setAttribute("aria-pressed", String(id === periodo));
+      b.addEventListener("click", () => {
+        if (id === "otro" && !$("desde").value) { const [d, h] = rango(periodo === "todo" ? "12m" : periodo); $("desde").value = d; $("hasta").value = h; }
+        periodo = id; pintarPeriodos();
+        if (codigoArt) buscarArticulo(codigoArt, false);
+      });
+      c.append(b);
+    }
+    $("fechas").hidden = periodo !== "otro";
+  }
+  for (const id of ["desde", "hasta"]) $(id).addEventListener("change", () => { if (codigoArt) buscarArticulo(codigoArt, false); });
+
+  // ---------------------------------------------------------------- articulo: consultar y dibujar
+  async function buscarArticulo(codigo, forzar) {
+    ponerModo("articulo");
+    codigoArt = (codigo || "").trim();
+    const [desde, hasta] = rango(periodo);
+    const qs = new URLSearchParams();
+    if (codigoArt) qs.set("art", codigoArt);
+    if (periodo !== "todo") qs.set("periodo", periodo);
+    if (periodo === "otro") { if (desde) qs.set("desde", desde); if (hasta) qs.set("hasta", hasta); }
+    history.replaceState(null, "", "/partidas" + (qs.toString() ? "?" + qs : ""));
+    if (!codigoArt) {
+      $("estado").textContent = ""; $("actualizar").hidden = true;
+      cont.replaceChildren(el("p", "aviso", "Elegí un artículo para ver por dónde pasó: cuánto entró, cuánto salió y a quién se le dio."));
+      return;
+    }
+    const n = ++pedidoN;
+    $("estado").textContent = "Consultando…";
+    cont.replaceChildren(HT.esqueleto(5));
+    try {
+      const d = (await pedir("/api/articulos/traza?" + new URLSearchParams({ art: codigoArt, desde, hasta }), forzar)).datos;
+      if (n !== pedidoN || modo !== "articulo") return;
+      try { await cargarArticulos(); } catch {}
+      trz = d; filtroMov = "";
+      const a = artDe(codigoArt);
+      if (a && !$("art").value.trim()) $("art").value = textoArt(a);
+      $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+      $("actualizar").hidden = false;
+      HT.anotarReciente({ tipo: "traza", clave: codigoArt, titulo: a ? textoArt(a) : codigoArt, sub: "Trazabilidad",
+                          href: "/partidas?art=" + encodeURIComponent(codigoArt) });
+      dibujarArticulo();
+    } catch (e) {
+      if (n !== pedidoN) return;
+      $("estado").textContent = "";
+      cont.replaceChildren(cajaError(e, () => buscarArticulo(codigoArt, true)));
+    }
+  }
+
+  function dibujarArticulo() {
+    const d = trz;
+    const a = artDe(d.codigo);
+    const u = a ? unidad(a.unidad) : "";
+    const cant = v => (num(v) + (u ? " " + u : "")).trim();
+    const frag = [];
+    const cab = el("div", "art-cab");
+    cab.append(el("span", "cod", d.codigo), el("h2", "", a ? a.descripcion : ""));
+    const ficha = el("a", "", "Ver ficha del artículo"); ficha.href = "/buscar?art=" + encodeURIComponent(d.codigo);
+    cab.append(ficha);
+    frag.push(cab);
+    const per = d.desde ? `del ${fecha(d.desde)} al ${fecha(d.hasta)}` : `hasta el ${fecha(d.hasta)}`;
+    frag.push(el("p", "nota", (d.movimientos_total ? `${fmt.format(d.movimientos_total)} ${d.movimientos_total === 1 ? "movimiento" : "movimientos"} ${per}` : `Sin movimientos ${per}`) + "."));
+
+    // Resumen
+    const T = d.totales;
+    const res = el("div", "resumen-traza");
+    const cifra = (t, v, sub, cl) => { const c = el("div", "tarjeta cifra " + (cl || "")); c.append(el("span", "", t), el("b", "", v)); if (sub) c.append(el("small", "", sub)); return c; };
+    const clientes = d.clientes.filter(c => c.salio > 1e-6 || c.entro > 1e-6);
+    if (d.stock) res.append(cifra("Stock hoy", cant(d.stock.total),
+      Object.entries(d.stock.depositos).filter(([, v]) => Math.abs(v) > 1e-6).map(([k, v]) => `${k} ${num(v)}`).join(" · ")));
+    res.append(cifra("Entró", cant(T.entro), `de ${fmt.format(d.proveedores.length)} ${d.proveedores.length === 1 ? "proveedor" : "proveedores"}`, "entra"));
+    res.append(cifra("Salió", cant(T.salio), `a ${fmt.format(clientes.length)} ${clientes.length === 1 ? "cliente" : "clientes"}`, "sale"));
+    if (Math.abs(T.ajustes) > 1e-6) res.append(cifra("Ajustes", (T.ajustes > 0 ? "+" : "") + cant(T.ajustes), "entradas menos salidas por ajuste"));
+    frag.push(res);
+    if (!d.con_nombres) frag.push(el("p", "nota", "Esta base no deja unir los movimientos con los nombres: se ven los códigos de cliente y proveedor."));
+
+    // A quien se le dio
+    if (clientes.length) {
+      const hayDev = clientes.some(c => c.entro > 1e-6);
+      const filas = clientes.map(c => {
+        const tr = el("tr");
+        const cli = el("td"); cli.append(c.codigo ? HT.linkCliente(c.codigo, c.nombre) : c.nombre);
+        const ver = el("button", "ver", "ver movimientos"); ver.type = "button";
+        ver.addEventListener("click", () => filtrarMovs(c.nombre));
+        cli.append(el("span", "sub"));
+        cli.lastChild.append(ver);
+        tr.append(cli, el("td", "der", cant(c.salio)), ...(hayDev ? [el("td", "der", c.entro > 1e-6 ? cant(c.entro) : "")] : []),
+                  el("td", "der", fmt.format(c.comprobantes)), el("td", "", rangoFechas(c)));
+        return tr;
+      });
+      const b = bloque("A quién se le dio", tabla([["Cliente"], ["Se le dio", "der"], ...(hayDev ? [["Devolvió", "der"]] : []), ["Comprobantes", "der"], ["Cuándo"]], filas));
+      const exp = HT.botonExportar(() => HT.exportar(`Trazabilidad ${d.codigo} - clientes`,
+        [["Cliente"], ["Código"], ["Se le dio", "numero"], ["Devolvió", "numero"], ["Comprobantes", "numero"], ["Primera"], ["Última"]],
+        clientes.map(c => [c.nombre, c.codigo, c.salio, c.entro, c.comprobantes, fecha(c.primera), fecha(c.ultima)])), "Exportar");
+      exp.className = "boton-texto"; b.cab.append(exp);
+      frag.push(b.s);
+    }
+
+    // De donde vino
+    if (d.proveedores.length) {
+      const filas = d.proveedores.map(p => {
+        const tr = el("tr");
+        const pr = el("td", "", p.nombre);
+        if (p.codigo && p.codigo !== p.nombre) pr.append(el("span", "sub", p.codigo));
+        const ver = el("button", "ver", "ver movimientos"); ver.type = "button";
+        ver.addEventListener("click", () => filtrarMovs(p.nombre));
+        const sub = el("span", "sub"); sub.append(ver); pr.append(sub);
+        tr.append(pr, el("td", "der", cant(p.entro)), el("td", "der", fmt.format(p.comprobantes)), el("td", "", rangoFechas(p)));
+        return tr;
+      });
+      const b = bloque("De dónde vino", tabla([["Proveedor"], ["Entró", "der"], ["Comprobantes", "der"], ["Cuándo"]], filas));
+      const exp = HT.botonExportar(() => HT.exportar(`Trazabilidad ${d.codigo} - proveedores`,
+        [["Proveedor"], ["Código"], ["Entró", "numero"], ["Comprobantes", "numero"], ["Primera"], ["Última"]],
+        d.proveedores.map(p => [p.nombre, p.codigo, p.entro, p.comprobantes, fecha(p.primera), fecha(p.ultima)])), "Exportar");
+      exp.className = "boton-texto"; b.cab.append(exp);
+      frag.push(b.s);
+    }
+
+    // Por comprobante
+    if (d.por_tipo.length) {
+      const NOMBRE = { entrada: "Entra", salida: "Sale", ajuste: "Ajuste", transferencia: "Entre depósitos" };
+      const filas = d.por_tipo.map(x => {
+        const tr = el("tr");
+        tr.append(el("td", "", x.tipo || x.t_comp), el("td", "", NOMBRE[x.clase] + (x.clase === "ajuste" || x.clase === "transferencia" ? (x.sale ? " (sale)" : " (entra)") : "")),
+                  el("td", "der " + (x.sale ? "mov-sale" : "mov-entra"), (x.sale ? "−" : "+") + cant(x.cantidad)),
+                  el("td", "der", fmt.format(x.comprobantes)), el("td", "", fecha(x.ultima)));
+        return tr;
+      });
+      frag.push(bloque("Por tipo de comprobante", tabla([["Comprobante"], ["Qué es"], ["Cantidad", "der"], ["Comprobantes", "der"], ["Último"]], filas)).s);
+    }
+
+    // Movimientos
+    if (d.movimientos.length) {
+      const b = bloque("Movimientos");
+      const exp = HT.botonExportar(() => HT.exportar(`Trazabilidad ${d.codigo} - movimientos`,
+        [["Fecha"], ["Comprobante"], ["Número"], ["Cliente o proveedor"], ["Depósito"], ["Partida"], ["Cantidad", "numero"]],
+        movsFiltrados().map(m => [fecha(m.fecha), m.tipo, m.numero, m.tercero, m.deposito, m.partida, m.cantidad])), "Exportar");
+      exp.className = "boton-texto"; b.cab.append(exp);
+      const fm = el("div", "filtro-movs");
+      const inp = el("input"); inp.type = "search"; inp.id = "filtro-movs"; inp.placeholder = "Filtrar: cliente, comprobante, partida…"; inp.value = filtroMov;
+      inp.setAttribute("aria-label", "Filtrar movimientos");
+      inp.addEventListener("input", () => { filtroMov = inp.value; pintarMovs(); });
+      fm.append(inp);
+      const conPartida = d.movimientos.some(m => m.partida);
+      const tb = el("tbody"); tb.id = "movs";
+      const t = el("table", "tabla tarjeta");
+      const th = el("thead"); const tr = el("tr");
+      for (const [c, cl] of [["Fecha"], ["Comprobante"], ["Cliente o proveedor"], ["Depósito"], ...(conPartida ? [["Partida"]] : []), ["Cantidad", "der"]]) tr.append(el("th", cl || "", c));
+      th.append(tr); t.append(th, tb);
+      const env = el("div", "tabla-envoltura"); env.append(t);
+      b.s.append(fm, env);
+      const pie = el("p", "nota"); pie.id = "movs-pie"; b.s.append(pie);
+      b.s.id = "bloque-movs";
+      b.s.dataset.partida = conPartida ? "1" : "";
+      frag.push(b.s);
+    }
+    const imp = HT.botonImprimir(); imp.style.marginTop = "18px"; frag.push(imp);
+    cont.replaceChildren(...frag);
+    if (d.movimientos.length) pintarMovs();
+  }
+
+  function rangoFechas(x) {
+    if (!x.ultima) return "";
+    return x.primera && x.primera !== x.ultima ? `${fecha(x.primera)} a ${fecha(x.ultima)}` : fecha(x.ultima);
+  }
+  function movsFiltrados() {
+    const ts = tokens(filtroMov);
+    if (!ts.length) return trz.movimientos;
+    return trz.movimientos.filter(m => { const t = norm([m.tipo, m.t_comp, m.numero, m.tercero, m.deposito, m.partida, fecha(m.fecha)].join(" ")); return ts.every(x => t.includes(x)); });
+  }
+  function filtrarMovs(texto) {
+    filtroMov = texto;
+    const i = $("filtro-movs"); if (!i) return;
+    i.value = texto; pintarMovs();
+    $("bloque-movs").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function pintarMovs() {
+    const tb = $("movs"); if (!tb) return;
+    const conPartida = !!$("bloque-movs").dataset.partida;
+    const a = artDe(trz.codigo); const u = a ? unidad(a.unidad) : "";
+    const ms = movsFiltrados();
+    tb.replaceChildren(...ms.map(m => {
+      const tr = el("tr");
+      const part = el("td");
+      if (m.partida) { const l = el("a", "", m.partida); l.href = "/partidas?q=" + encodeURIComponent(m.partida); l.title = "Ver a quién salió esta partida"; part.append(l); }
+      tr.append(el("td", "", fecha(m.fecha)), (() => { const c = el("td"); c.append(linkComprobante(m)); return c; })(),
+                el("td", "", m.clase === "transferencia" ? "Entre depósitos" : m.tercero), el("td", "", m.deposito),
+                ...(conPartida ? [part] : []),
+                el("td", "der " + (m.cantidad < 0 ? "mov-sale" : "mov-entra"), (m.cantidad > 0 ? "+" : "") + num(m.cantidad) + (u ? " " + u : "")));
+      return tr;
+    }));
+    const pie = $("movs-pie");
+    const partes = [];
+    if (filtroMov.trim()) {
+      const suma = ms.reduce((s, m) => s + m.cantidad, 0);
+      partes.push(`${fmt.format(ms.length)} de ${fmt.format(trz.movimientos.length)} con “${filtroMov.trim()}” · neto ${suma > 0 ? "+" : ""}${num(suma)}${u ? " " + u : ""}.`);
+    }
+    if (trz.movimientos.length < trz.movimientos_total) partes.push(`Se ven los últimos ${fmt.format(trz.movimientos.length)} de ${fmt.format(trz.movimientos_total)}: para ver los anteriores, elegí fechas. Los totales de arriba son de todo el período.`);
+    pie.textContent = partes.join(" ");
+    pie.hidden = !partes.length;
+  }
+
   $("form").addEventListener("submit", e => { e.preventDefault(); buscar($("q").value, false); });
-  $("actualizar").addEventListener("click", () => buscar($("q").value, true));
-  buscar(new URLSearchParams(location.search).get("q") || "", false);
+  $("actualizar").addEventListener("click", () => modo === "partida" ? buscar($("q").value, true) : buscarArticulo(codigoArt, true));
+  const qp = new URLSearchParams(location.search);
+  periodo = PERIODOS.some(p => p[0] === qp.get("periodo")) ? qp.get("periodo") : "todo";
+  if (periodo === "otro") { $("desde").value = qp.get("desde") || ""; $("hasta").value = qp.get("hasta") || ""; }
+  pintarPeriodos();
+  if (qp.get("q")) buscar(qp.get("q"), false);
+  else buscarArticulo(qp.get("art") || "", false);
 })();
 </script>
 </body>
