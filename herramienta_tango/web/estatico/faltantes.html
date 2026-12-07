@@ -11,7 +11,12 @@
 <link rel="stylesheet" href="/comun.css">
 <script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
-  .acciones-pagina { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 2px 4px; }
+  .acciones-pagina { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
+  .acciones-pagina #exportar { display: contents; }
+  .acciones-pagina .boton { min-height: 34px; padding: 4px 14px; font-size: .84rem; }
+  .vacio { padding: 36px 24px; margin-top: 12px; text-align: center; color: var(--plomo); }
+  .vacio p { margin: 0 auto; max-width: 52ch; }
+  .vacio strong { display: block; color: var(--grafito); font-size: 1rem; margin-bottom: 6px; }
   .grupos { display: grid; gap: 12px; margin-top: 12px; }
   .grupo-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 12px 16px 8px; }
   .grupo-cab .quien { font-weight: 650; }
@@ -112,6 +117,13 @@
     } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
   }
 
+  // Lista vacia: una tarjeta del ancho de la pagina, como los renglones
+  function vacio(titulo, texto) {
+    const c = el("div", "tarjeta vacio");
+    c.append(el("strong", "", titulo), el("p", "", texto));
+    return c;
+  }
+
   function enFiltro(r, f) {
     if (f === "abiertos") return !r.cerrado;
     if (f === "cerrado") return !!r.cerrado;
@@ -135,13 +147,13 @@
       });
       fs.append(b);
     }
-    $("exportar").replaceChildren(HT.botonExportar(exportar), " ", HT.botonImprimir());
+    $("exportar").replaceChildren(HT.botonExportar(exportar), HT.botonImprimir());
     if (filtro === "sugeridos") { renderSugeridos(sug); return; }
     const vis = base.filter(r => enFiltro(r, filtro));
     const cont = $("contenido");
     if (!vis.length) {
-      cont.replaceChildren(el("p", "aviso", datos.renglones.length ? "No hay faltantes con eso."
-        : "Todavía no hay faltantes cargados. Agregalos a mano o importá la hoja «Faltantes Repuestos» del Inventario Metco."));
+      cont.replaceChildren(datos.renglones.length ? vacio("No hay faltantes con eso.", "Probá con otro filtro o borrá la búsqueda.")
+        : vacio("Todavía no hay faltantes cargados", "Agregalos a mano o importá la hoja «Faltantes Repuestos» del Inventario Metco."));
       return;
     }
     // Agrupados como en el Excel: un bloque por pedido del cliente (cliente + cotización u OC)
@@ -317,7 +329,7 @@
   function renderSugeridos(sug) {
     const cont = $("contenido");
     if (!sug.length) {
-      cont.replaceChildren(el("p", "aviso", "No hay pedidos pendientes que el stock no alcance a cubrir (o ya están todos en la lista)."));
+      cont.replaceChildren(vacio("Nada para sugerir", "No hay pedidos pendientes que el stock no alcance a cubrir (o ya están todos en la lista)."));
       return;
     }
     const caja = el("section", "tarjeta");
