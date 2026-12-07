@@ -424,6 +424,7 @@
 
     $("contenido").replaceChildren(...frag);
     HT.conectarBuscador(q, limpiar, () => { mostrar = POR_PAGINA; dibujarArticulos(); });
+    HT.autocompletar(q, () => items.map(x => ({ c: x.codigo, t: x.descripcion || x.codigo, v: x.codigo })));
     if (params.get("q")) { q.value = params.get("q"); limpiar.hidden = false; }
     dibujarArticulos();
   }

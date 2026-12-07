@@ -494,6 +494,12 @@
 
   // ---------------------------------------------------------------- eventos
   let espera;
+  // Autocompletar: articulos, lotes y despachos
+  HT.autocompletar(ui.q, () => filas.flatMap(f => [
+    { g: "Artículos", c: f.art, t: f.desc || f.art, v: f.art },
+    f.part && { g: "Lotes", t: "Lote " + f.part, s: f.art, v: f.part, claves: f.part },
+    f.desp && { g: "Despachos", t: f.desp, s: f.art },
+  ]).filter(Boolean));
   ui.q.addEventListener("input", () => {
     if (modoNegativos && ui.q.value) modoNegativos = false;
     clearTimeout(espera); espera = setTimeout(render, 120);

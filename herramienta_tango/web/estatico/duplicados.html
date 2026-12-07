@@ -382,6 +382,8 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  // Autocompletar: los articulos de los grupos de duplicados
+  HT.autocompletar($("q"), () => !datos ? [] : datos.grupos.flatMap(g => g.articulos.map(a => ({ c: a.codigo, t: a.descripcion || a.codigo, v: a.codigo }))));
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

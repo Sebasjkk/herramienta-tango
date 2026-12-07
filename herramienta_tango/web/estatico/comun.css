@@ -367,6 +367,26 @@ table.tabla.tarjeta thead th:last-child, .tabla.lista-cs thead th:last-child { b
 /* Codigos (articulo, cliente, despacho, lote): siempre en letra monoespaciada; el texto comun, no */
 .cod, .res-cod, .ficha-cod, .art-cod, .codigo, .mono-cod { font-family: var(--mono); font-size: .92em; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 
+/* Autocompletar (comun.js: autocompletar): la lista que aparece debajo de cualquier buscador */
+.autocompletar { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 40; overflow: hidden;
+  background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio-chico); box-shadow: var(--sombra-alta);
+  animation: auto-entra var(--medio) var(--curva); text-align: left; }
+.autocompletar[hidden] { display: none; }
+@keyframes auto-entra { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .autocompletar { animation: none; } }
+.auto-cab { padding: 8px 14px 2px; font-size: .72rem; color: var(--tenue); }
+.auto-lista { list-style: none; margin: 0; padding: 6px; max-height: min(360px, 50vh); overflow-y: auto; overscroll-behavior: contain; }
+.auto-grupo { padding: 8px 10px 4px; font-size: .68rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--tenue); }
+.auto-op { position: relative; width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; text-align: left;
+  font: inherit; font-size: .9rem; color: var(--grafito); background: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.auto-op.activa { background: var(--seleccion); }
+.auto-op.activa::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--patina); }
+.auto-txt { min-width: 0; display: flex; align-items: baseline; gap: 10px; overflow: hidden; }
+.auto-c { flex: none; font: 500 .8rem var(--mono); color: var(--plomo); }
+.auto-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auto-s { flex: none; font-size: .78rem; color: var(--plomo); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.autocompletar mark { background: none; color: var(--patina); font-weight: 700; }
+
 /* Celular: cada fila de la tabla pasa a ser un renglon de dos lineas */
 @media (max-width: 599px) {
   .tabla thead { display: none; }

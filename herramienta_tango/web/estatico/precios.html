@@ -1126,6 +1126,11 @@
 
   // ---------------------------------------------------------------- eventos
   HT.conectarBuscador(ui.q, ui.limpiar, render);
+  // Autocompletar: con una lista abierta, sus articulos; si no, las listas y sus clientes
+  HT.autocompletar(ui.q, () => actual
+    ? actual.renglones.map(r => ({ c: r.codigo_articulo, t: r.descripcion || r.codigo_articulo, v: r.codigo_articulo }))
+    : listas.flatMap(l => [{ g: "Listas", t: l.nombre, c: String(l.numero), v: l.nombre },
+                           ...l.clientes_asignados.map(c => ({ g: "Clientes", t: c }))]));
   // El menu "Más" de una lista se cierra al tocar afuera o al elegir algo
   document.addEventListener("click", e => {
     for (const m of document.querySelectorAll(".mas-acciones[open]"))

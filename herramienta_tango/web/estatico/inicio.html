@@ -130,6 +130,16 @@
   const haceDias = n => n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`;
 
   $("escanear").addEventListener("click", () => HT.escanearYBuscar());
+  // Autocompletar: articulos por codigo o descripcion; al elegir uno se abre su ficha.
+  // La lista de articulos se pide la primera vez que se toca el buscador.
+  let articulos = [], pidiendoArts = null;
+  const traerArticulos = () => pidiendoArts || (pidiendoArts = pedir("/api/articulos")
+    .then(d => { articulos = d.datos; auto.actualizar(); }).catch(() => { pidiendoArts = null; }));
+  const auto = HT.autocompletar($("q"), () => articulos.map(a => ({ c: a.codigo, t: a.descripcion || a.codigo,
+      claves: [a.sinonimo, a.codigo_barras].filter(Boolean).join(" "),
+      abrir: () => { location.href = "/buscar?art=" + encodeURIComponent(a.codigo); } })), { max: 10 });
+  $("q").addEventListener("focus", traerArticulos);
+  $("q").addEventListener("input", traerArticulos);
 
   // ---------------------------------------------------------------- pendientes
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.

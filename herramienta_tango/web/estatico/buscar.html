@@ -164,7 +164,7 @@
   .sug-lista button.activa { background: var(--seleccion); }
   .sug-lista button.activa::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--patina); }
   .sug-lista .c { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--plomo); letter-spacing: .01em; }
-  .sug-lista .c mark { background: none; color: var(--patina); font-weight: 700; }
+  .sug-lista .c mark, .sug-lista .d mark { background: none; color: var(--patina); font-weight: 700; }
   .sug-lista .d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grafito); }
   .sug-lista .exacto { margin-left: 6px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
     color: var(--patina); background: var(--patina-suave); border-radius: 999px; padding: 2px 7px; vertical-align: 1px; }
@@ -1340,7 +1340,10 @@
   // Devuelve { q, total, lista }: q es lo escrito sin ceros adelante
   function sugerenciasCodigo(texto) {
     const t = norm(texto);
-    if (!t || /\s/.test(t)) return { q: "", total: 0, lista: [] };
+    if (!t) return { q: "", total: 0, lista: [] };
+    // Con numeros o espacios se piensa como codigo / descripcion; solo letras ("a", "alu"): primero descripciones
+    if (/\s/.test(t)) return sugerenciasDescripcion(t);
+    if (!/\d/.test(t)) { const r = sugerenciasDescripcion(t); if (r.lista.length) return r; }
     const q = sinCeros(t) || t;
     const out = [];
     for (const a of arts.values()) {
@@ -1351,7 +1354,22 @@
     // primero el exacto, despues lo que esta "en el camino" (10, 100) y luego los que siguen, por largo y numero
     out.sort((x, y) => (x._cod !== q) - (y._cod !== q) || x._cod.length - y._cod.length
                       || x.cod.localeCompare(y.cod, "es", { numeric: true }));
+    if (!out.length) return sugerenciasDescripcion(t);
     return { q, total: out.length, lista: out.slice(0, MAX_SUG) };
+  }
+  // Si no es un codigo: por descripcion. Primero las que empiezan con lo escrito, despues las que
+  // tienen palabras que empiezan asi ("alu 1.6" -> ALAMBRE ALUMINIO 1.6 MM) y al final las que lo contienen.
+  function sugerenciasDescripcion(t) {
+    const ts = t.split(/\s+/).filter(Boolean);
+    const inicioPalabra = (d, x) => d.startsWith(x) || d.includes(" " + x);
+    const out = [];
+    for (const a of arts.values()) {
+      const d = norm(a.desc || "");
+      const r = d.startsWith(t) ? 0 : ts.every(x => inicioPalabra(d, x)) ? 1 : ts.every(x => d.includes(x)) ? 2 : -1;
+      if (r >= 0) out.push([r, a]);
+    }
+    out.sort((x, y) => x[0] - y[0] || (x[1].desc || "").localeCompare(y[1].desc || "", "es", { numeric: true }));
+    return { q: t, total: out.length, lista: out.slice(0, MAX_SUG).map(x => x[1]), desc: true };
   }
   // El codigo con la parte que coincide con lo escrito resaltada
   function codigoResaltado(cod, q) {
@@ -1378,12 +1396,12 @@
     if (sugActiva >= 0) { items[sugActiva].scrollIntoView({ block: "nearest" }); $("q").setAttribute("aria-activedescendant", items[sugActiva].id); }
   }
   function dibujarSug() {
-    const { q, total, lista } = document.activeElement === $("q") ? sugerenciasCodigo($("q").value) : { lista: [] };
+    const { q, total, lista, desc } = document.activeElement === $("q") ? sugerenciasCodigo($("q").value) : { lista: [] };
     sugActiva = -1;
     if (!lista.length) { cerrarSug(); return; }
     const cab = $("sug-cab");
-    cab.replaceChildren(el("span", "", "Códigos "), el("span", "", total > lista.length ? `${fmt.format(total)} en total` : ""));
-    cab.firstChild.append(el("b", "", q), "…");
+    cab.replaceChildren(el("span", "", desc ? "Artículos con " : "Códigos "), el("span", "", total > lista.length ? `${fmt.format(total)} en total` : ""));
+    cab.firstChild.append(el("b", "", desc ? "«" + $("q").value.trim() + "»" : q), desc ? "" : "…");
     sugLista.replaceChildren(...lista.map((a, i) => {
       const li = el("li");
       const b = el("button"); b.type = "button"; b.id = "sug-" + i; b.setAttribute("role", "option"); b.tabIndex = -1;
@@ -1392,9 +1410,10 @@
       const stock = !conStock ? el("span", "s", "")
         : Math.abs(st.total) <= EPS ? el("span", "s nada", "Sin stock")
         : el("span", "s" + (st.total < -EPS ? " neg" : ""), num(st.total) + " " + unidad(a.um));
-      const d = el("span", "d", a.desc || "(sin descripción)");
-      const c = codigoResaltado(a.cod, q);
-      if (a._cod === q) c.append(el("span", "exacto", "exacto"));
+      const d = el("span", "d");
+      if (desc) d.append(HT.resaltar(a.desc || "(sin descripción)", q.split(/\s+/)[0])); else d.append(a.desc || "(sin descripción)");
+      const c = desc ? el("span", "c", a.cod.trim()) : codigoResaltado(a.cod, q);
+      if (!desc && a._cod === q) c.append(el("span", "exacto", "exacto"));
       b.append(c, d, stock);
       b.title = `${a.cod.trim()} · ${a.desc || ""}`;
       // pointerdown para que no se pierda el foco del buscador antes del click

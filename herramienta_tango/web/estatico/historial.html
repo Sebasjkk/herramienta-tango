@@ -141,6 +141,8 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  // Autocompletar: personas y tipos de cambio
+  HT.autocompletar($("q"), () => entradas.flatMap(e => [e.quien && { g: "Personas", t: e.quien }, e.accion && { g: "Qué se hizo", t: e.accion }]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

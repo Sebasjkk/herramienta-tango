@@ -475,6 +475,11 @@
 
   window.addEventListener("resize", vista);
   HT.conectarBuscador($("q"), $("limpiar"), dibujarLista);
+  // Autocompletar: clientes y remitos
+  HT.autocompletar($("q"), () => remitos.flatMap(r => [
+    { g: "Clientes", t: r.cliente || r.codigo_cliente, c: r.codigo_cliente },
+    { g: "Remitos", c: r.numero_corto, t: r.cliente || r.codigo_cliente, s: HT.fecha(r.fecha), v: r.numero_corto },
+  ]));
   $("actualizar").addEventListener("click", () => cargar(true));
   aplicarTamano();
   cargar(false);

@@ -562,6 +562,12 @@
 
   if (params.get("q")) $("q").value = params.get("q");
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = MAX; render(); });
+  // Autocompletar: clientes, remitos, pedidos y ordenes de compra
+  HT.autocompletar($("q"), () => remitos.flatMap(r => [
+    { g: "Clientes", t: r.cliente || r.codigo_cliente, c: r.codigo_cliente },
+    { g: "Remitos", c: r.numero_corto, t: r.cliente || r.codigo_cliente, s: fecha(r.fecha), v: r.numero_corto },
+    ...r.pedidos.filter(p => p.orden_compra).map(p => ({ g: "Órdenes de compra", t: p.orden_compra, s: r.cliente })),
+  ]));
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

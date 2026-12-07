@@ -437,6 +437,13 @@
   });
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = PAGINA; if (datos) renderLista(); });
+  // Autocompletar: articulos, partidas, despachos y carpetas
+  HT.autocompletar($("q"), () => !datos ? [] : datos.filas.flatMap(f => [
+    { g: "Artículos", c: f.codigo, t: f.descripcion || f.codigo, v: f.codigo },
+    f.partida && { g: "Partidas", t: "Partida " + f.partida, s: f.codigo, v: f.partida, claves: f.partida },
+    f.despacho && { g: "Despachos", t: f.despacho, s: f.codigo },
+    f.carpeta && { g: "Carpetas", t: "Carpeta " + f.carpeta, v: String(f.carpeta), claves: String(f.carpeta) },
+  ]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   render();
   cargar(false);

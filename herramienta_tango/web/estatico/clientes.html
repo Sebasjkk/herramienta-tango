@@ -418,6 +418,8 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { elegido = null; $("contenido").classList.remove("viendo"); render(); });
+  // Autocompletar: razon social (o codigo / CUIT) mientras se escribe
+  HT.autocompletar($("q"), () => clientes.map(c => ({ t: c.razon_social || c.codigo, c: c.codigo, s: c.cuit || "", claves: c.lista_precios })));
   $("actualizar").addEventListener("click", () => { envios.clear(); cargar(true); });
   window.addEventListener("popstate", () => { if (location.hash !== "#cli") $("contenido").classList.remove("viendo"); });
   if (location.hash === "#cli") history.replaceState(null, "", location.pathname + location.search);

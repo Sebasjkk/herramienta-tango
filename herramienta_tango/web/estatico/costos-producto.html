@@ -203,6 +203,11 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = PAGINA; render(); });
+  // Autocompletar: articulos (SAP o descripcion) y proveedores
+  HT.autocompletar($("q"), () => (filas || []).flatMap(f => [
+    { g: "Artículos", c: f.codigo, t: f.descripcion || f.codigo, v: f.codigo },
+    f.v && f.v.proveedor && { g: "Proveedores", t: f.v.proveedor },
+  ]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

@@ -394,6 +394,13 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { mostrar = POR_PAGINA; render(); });
+  // Autocompletar: articulos, clientes, referencias (cotizacion / OC) y PO
+  HT.autocompletar($("q"), () => !datos ? [] : [...datos.renglones, ...(datos.sugeridos || [])].flatMap(r => [
+    { g: "Artículos", c: r.codigo, t: desc(r) || r.codigo, v: r.codigo },
+    r.cliente && { g: "Clientes", t: r.cliente },
+    r.referencia && { g: "Cotización u OC", t: r.referencia, s: r.cliente },
+    r.po && { g: "PO", t: r.po },
+  ]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   $("agregar").addEventListener("click", () => formulario(null));
   $("importar").addEventListener("click", importar);

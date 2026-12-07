@@ -192,6 +192,14 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => dibujar());
+  // Autocompletar: segun la vista, articulos y listas, o clientes, facturas y articulos
+  HT.autocompletar($("q"), () => {
+    const d = cache[(VISTAS[vista.valores.ver] || VISTAS.precios).url()];
+    if (!d) return [];
+    if (d.cambios) return d.cambios.flatMap(c => [{ g: "Artículos", c: c.codigo, t: c.descripcion || c.codigo, v: c.codigo }, c.lista && { g: "Listas", t: c.lista }]).filter(Boolean);
+    return (d.facturas || []).flatMap(f => [{ g: "Clientes", t: f.cliente || f.codigo_cliente, c: f.codigo_cliente },
+      { g: "Facturas", t: f.numero, s: f.cliente }, ...f.renglones.map(r => ({ g: "Artículos", c: r.codigo, t: r.descripcion || r.codigo, v: r.codigo }))]);
+  });
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

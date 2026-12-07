@@ -518,6 +518,12 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { elegido = null; render(); });
+  // Autocompletar: clientes, pedidos y ordenes de compra que coinciden con lo escrito
+  HT.autocompletar($("q"), () => peds.flatMap(p => [
+    { g: "Clientes", t: p.cliente || p.codigo_cliente, c: p.codigo_cliente },
+    { g: "Pedidos", c: corto(p.numero), t: p.cliente || p.codigo_cliente, s: fecha(p.fecha), v: corto(p.numero) },
+    p.orden_compra_cliente && { g: "Órdenes de compra", t: p.orden_compra_cliente, s: p.cliente },
+  ]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   window.addEventListener("popstate", () => { if (!location.hash.startsWith("#ped=")) $("contenido").classList.remove("viendo"); });
   if (location.hash.startsWith("#ped=")) history.replaceState(null, "", location.pathname);

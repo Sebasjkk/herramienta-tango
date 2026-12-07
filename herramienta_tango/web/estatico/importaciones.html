@@ -548,6 +548,12 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { if (vista === "carpetas") { elegida = null; $("contenido").classList.remove("viendo"); } render(); });
+  // Autocompletar: proveedores, carpetas y articulos
+  HT.autocompletar($("q"), () => !datos ? [] : datos.carpetas.flatMap(c => [
+    { g: "Proveedores", t: c.proveedor },
+    { g: "Carpetas", c: c.corto, t: c.proveedor, s: c.referencia || "", v: c.corto },
+    ...c.renglones.map(r => ({ g: "Artículos", c: r.codigo, t: desc(r.codigo) || r.codigo, v: r.codigo })),
+  ]));
   $("actualizar").addEventListener("click", () => cargar(true));
   window.addEventListener("popstate", () => {
     if (location.hash === "#car") return;

@@ -159,6 +159,12 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => datos && dibujar());
+  // Autocompletar: proveedores, ordenes y articulos
+  HT.autocompletar($("q"), () => !datos ? [] : datos.ordenes.flatMap(o => [
+    { g: "Proveedores", t: o.proveedor, c: o.codigo_proveedor },
+    { g: "Órdenes de compra", c: String(o.numero), t: o.proveedor, v: String(o.numero) },
+    ...o.renglones.map(r => ({ g: "Artículos", c: r.codigo, t: r.descripcion || r.codigo, v: r.codigo })),
+  ]));
   $("actualizar").addEventListener("click", () => cargar(true));
   cargar(false);
 })();

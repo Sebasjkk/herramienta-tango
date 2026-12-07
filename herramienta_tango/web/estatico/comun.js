@@ -417,6 +417,144 @@ window.HT = (() => {
     principal.prepend(franja);
   }
 
+
+  // ---------------------------------------------------------------- autocompletar (todos los buscadores)
+  // Mientras se escribe aparece una lista con lo que coincide: primero lo que EMPIEZA con lo escrito
+  // (el codigo o el nombre), despues lo que tiene una palabra que empieza asi, y al final lo que
+  // lo contiene en cualquier lado. Con "a" salen los que empiezan con A; cada letra afina la lista.
+  //   fuente(): [{ t: texto, c?: codigo, s?: dato a la derecha, g?: grupo, v?: valor a poner,
+  //               claves?: mas texto para buscar, abrir?: funcion al elegir }]
+  //   opciones: { alElegir(item, input), max, minimo }  (por defecto pone el valor y filtra)
+  // Flechas para moverse, Enter elige (si se marco una con las flechas o el mouse), Esc cierra.
+  // Ojo: norm saca tildes; para resaltar se arma el texto normalizado letra por letra.
+  function normConMapa(texto) {
+    let out = "", mapa = [];
+    for (let i = 0; i < texto.length; i++) {
+      const n = texto[i].normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+      for (const ch of n) { out += ch; mapa.push(i); }
+    }
+    return { out, mapa };
+  }
+  function resaltar(texto, q) {
+    const frag = document.createDocumentFragment();
+    texto = String(texto || "");
+    if (!q) { frag.append(texto); return frag; }
+    const { out, mapa } = normConMapa(texto);
+    // preferir donde empieza una palabra
+    let i = -1;
+    for (let k = out.indexOf(q); k >= 0; k = out.indexOf(q, k + 1)) { if (k === 0 || /[^a-z0-9ñ]/.test(out[k - 1])) { i = k; break; } }
+    if (i < 0) i = out.indexOf(q);
+    if (i < 0) { frag.append(texto); return frag; }
+    const a = mapa[i], b = (mapa[i + q.length - 1] ?? texto.length - 1) + 1;
+    frag.append(texto.slice(0, a), el("mark", "", texto.slice(a, b)), texto.slice(b));
+    return frag;
+  }
+  const empiezaPalabra = (txt, t) => txt.startsWith(t) || txt.includes(" " + t) || new RegExp("[^a-z0-9ñ]" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(txt);
+  function puntaje(it, q, ts) {
+    if (!it._n) {
+      it._c = norm(it.c || ""); it._t = norm(it.t || "");
+      it._n = [it._c, it._t, norm(it.s || ""), norm(it.claves || "")].join(" ");
+    }
+    const qc = sinCeros(q);
+    if ((it._c && (it._c.startsWith(q) || (qc && sinCeros(it._c).startsWith(qc)))) || it._t.startsWith(q)) return 0;
+    if (ts.every(t => empiezaPalabra(it._n, t))) return 1;
+    if (ts.every(t => it._n.includes(t))) return 2;
+    return -1;
+  }
+  let idAuto = 0;
+  function autocompletar(input, fuente, opciones = {}) {
+    const max = opciones.max || 8, minimo = opciones.minimo || 1;
+    const caja = input.closest(".buscador") || input.parentElement;
+    if (getComputedStyle(caja).position === "static") caja.style.position = "relative";
+    const lista = el("div", "autocompletar"); lista.hidden = true;
+    const ul = el("ul", "auto-lista"); ul.id = "auto-" + (++idAuto); ul.setAttribute("role", "listbox");
+    const cab = el("div", "auto-cab");
+    lista.append(cab, ul);
+    caja.append(lista);
+    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", ul.id); input.setAttribute("aria-expanded", "false");
+    let items = [], activa = -1, recienElegido = false;
+    const cerrar = () => { lista.hidden = true; activa = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+    const marcar = i => {
+      const bs = ul.querySelectorAll(".auto-op");
+      activa = bs.length ? (i + bs.length) % bs.length : -1;
+      bs.forEach((b, j) => { b.classList.toggle("activa", j === activa); b.setAttribute("aria-selected", String(j === activa)); });
+      if (activa >= 0) { bs[activa].scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", bs[activa].id); }
+    };
+    const elegir = it => {
+      cerrar(); recienElegido = true;
+      if (opciones.alElegir) opciones.alElegir(it, input);
+      else if (it.abrir) it.abrir(it, input);
+      else {
+        input.value = it.v != null ? it.v : it.t;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      setTimeout(() => { recienElegido = false; }, 0);
+    };
+    function dibujar() {
+      if (recienElegido) return;
+      const q = norm(input.value), ts = tokens(input.value);
+      if (q.length < minimo || document.activeElement !== input) { cerrar(); return; }
+      let todos;
+      try { todos = fuente() || []; } catch { todos = []; }
+      const vistos = new Set(), cand = [];
+      for (const it of todos) {
+        if (!it || !it.t) continue;
+        const clave = (it.g || "") + "|" + (it.c || "") + "|" + it.t;
+        if (vistos.has(clave)) continue;
+        const p = puntaje(it, q, ts);
+        if (p >= 0) { vistos.add(clave); cand.push([p, it]); }
+      }
+      // mejor coincidencia primero; a igual coincidencia, por orden alfabetico (y por codigo)
+      cand.sort((a, b) => a[0] - b[0] || a[1]._t.localeCompare(b[1]._t, "es", { numeric: true })
+                       || (a[1]._c || "").localeCompare(b[1]._c || "", "es", { numeric: true }));
+      // nada que sugerir, o solo lo mismo que ya esta escrito
+      if (!cand.length || (cand.length === 1 && norm(cand[0][1].v != null ? cand[0][1].v : cand[0][1].t) === q)) { cerrar(); return; }
+      // Por grupo (Clientes, Pedidos...), en el orden de su mejor coincidencia
+      const grupos = new Map();
+      for (const [, it] of cand) { const g = it.g || ""; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(it); }
+      const porGrupo = grupos.size > 1 ? Math.max(3, Math.floor(max / grupos.size) + 1) : max;
+      items = [];
+      ul.replaceChildren();
+      for (const [g, its] of grupos) {
+        if (items.length >= max + 2) break;
+        if (g) ul.append(el("li", "auto-grupo", g));
+        for (const it of its.slice(0, porGrupo)) {
+          const n = items.length;
+          const li = el("li"); const b = el("button", "auto-op"); b.type = "button"; b.tabIndex = -1;
+          b.id = ul.id + "-" + n; b.setAttribute("role", "option");
+          const izq = el("span", "auto-txt");
+          const span = (clase, frag) => { const x = el("span", clase); x.append(frag); return x; };
+          if (it.c) izq.append(span("auto-c", resaltar(it.c, norm(it.c).startsWith(q) ? q : "")));
+          izq.append(span("auto-t", resaltar(it.t, ts[0] || q)));
+          b.append(izq);
+          if (it.s) b.append(el("span", "auto-s", it.s));
+          b.title = [it.c, it.t, it.s].filter(Boolean).join(" · ");
+          b.addEventListener("pointerdown", e => e.preventDefault());     // que no se pierda el foco
+          b.addEventListener("pointermove", () => { if (activa !== n) marcar(n); });
+          b.addEventListener("click", () => elegir(it));
+          li.append(b); ul.append(li); items.push(it);
+        }
+      }
+      cab.textContent = cand.length > items.length ? `${fmt.format(cand.length)} coincidencias · se muestran las primeras` : "";
+      cab.hidden = !cab.textContent;
+      lista.hidden = false; input.setAttribute("aria-expanded", "true");
+      activa = -1;
+    }
+    input.addEventListener("input", dibujar);
+    input.addEventListener("focus", dibujar);
+    input.addEventListener("blur", () => setTimeout(cerrar, 0));
+    input.addEventListener("keydown", e => {
+      if (lista.hidden) { if (e.key === "ArrowDown" && input.value) { dibujar(); if (!lista.hidden) { marcar(0); e.preventDefault(); } } return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); marcar(activa + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); marcar(activa - 1); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrar(); }
+      else if (e.key === "Enter" && activa >= 0) { e.preventDefault(); e.stopImmediatePropagation(); elegir(items[activa]); }
+      else if (e.key === "Tab") cerrar();
+    }, true);   // antes que los atajos propios de cada pantalla (Enter abre, Esc borra)
+    return { cerrar, actualizar: dibujar };
+  }
+
   // ---------------------------------------------------------------- busqueda global (Ctrl+K)
   // Pantallas, articulos y clientes desde cualquier lado. Los datos se piden la primera vez que se abre.
   let datosPaleta = null;
@@ -1225,7 +1363,7 @@ window.HT = (() => {
   }
 
   return { MODULOS, SECCIONES, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, fechaHora, unidad, pedir, textoError,
-           cajaError, esCelular, instalada, iniciar, conectarBuscador, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
+           cajaError, esCelular, instalada, iniciar, conectarBuscador, autocompletar, resaltar, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),
            escribir, ventana, campo, botones, recientes, anotarReciente,

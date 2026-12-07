@@ -603,6 +603,12 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { elegida = null; render(); });
+  // Autocompletar: clientes, cotizaciones y vendedores
+  HT.autocompletar($("q"), () => cots.flatMap(c => [
+    { g: "Clientes", t: c.cliente || c.codigo_cliente, c: c.codigo_cliente },
+    { g: "Cotizaciones", c: c.numero_corto, t: c.cliente || c.codigo_cliente, s: fecha(c.fecha), v: c.numero_corto },
+    c.vendedor && { g: "Vendedores", t: c.vendedor },
+  ]).filter(Boolean));
   $("actualizar").addEventListener("click", () => cargar(true));
   window.addEventListener("popstate", () => { if (!location.hash.startsWith("#cot=")) $("contenido").classList.remove("viendo"); });
   // /cotizaciones?ver=<id>: abrir esa cotizacion (enlace desde Precios > Donde se usa)
