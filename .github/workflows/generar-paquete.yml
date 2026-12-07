@@ -17,6 +17,12 @@ on:
     paths-ignore:
       - "android/**"
       - ".github/workflows/app-android.yml"
+  # En los pull requests se prueba y se arma igual, pero no se publica nada
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/app-android.yml"
   workflow_dispatch:
 
 permissions:
@@ -77,6 +83,25 @@ jobs:
           if ($salida -ne $env:VERSION) { throw "Version incorrecta desde el .exe: $salida" }
           Write-Output "El .exe abre la version $salida"
 
+      - name: Probar el lector de la base (ConsultasSql.exe)
+        shell: pwsh
+        run: |
+          # En el runner no hay SQL Server de Tango: tiene que arrancar sin ventana, intentar conectarse y avisar que no pudo
+          $exe = 'dist\HerramientaSianco\app\recursos\ConsultasSql.exe'
+          if (-not (Test-Path $exe)) { throw 'Falta ConsultasSql.exe en el paquete' }
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = (Resolve-Path $exe).Path
+          $psi.Arguments = '--servidor "tcp:127.0.0.1,1" --instancia NOEXISTE --base NOEXISTE'
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $p = [System.Diagnostics.Process]::Start($psi)
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'ConsultasSql.exe no termino' }
+          $salida = $p.StandardOutput.ReadToEnd()
+          Write-Output $salida
+          if ($p.ExitCode -ne 3 -or -not $salida.StartsWith('###NOCONEXION###')) { throw "Respuesta inesperada (codigo $($p.ExitCode))" }
+          python -m unittest discover -s tests -p "test_sql_tango.py" -v
+
       - name: Probar instalacion y actualizacion automatica
         shell: pwsh
         run: ./tests/probar_actualizacion.ps1
@@ -86,6 +111,7 @@ jobs:
         run: ./tests/probar_modo_servidor.ps1
 
       - name: Publicar version
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}

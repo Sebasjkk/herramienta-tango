@@ -1,10 +1,9 @@
 """Valorizacion del stock de Central en dolares, con el criterio de la Simulacion de costos de Tango."""
 
-import os
 import io
-import json
-import subprocess
 import unittest
+
+from base_falsa import BaseFalsa
 import zipfile
 from unittest import mock
 
@@ -193,16 +192,18 @@ class Calculo(unittest.TestCase):
 class Base(unittest.TestCase):
     def test_lee_de_la_base_solo_con_select(self):
         base_tango._cache.clear()
-        p_simple = mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_SQL_SIMPLE": "1"}); p_simple.start(); self.addCleanup(p_simple.stop)
+        b = BaseFalsa([("FROM STA10", DATOS["saldos"]), ("FROM STA08", DATOS["partidas"]), ("FROM CPA66", DATOS["renglones"]),
+                       ("FROM CPA71", DATOS["gastos"]), ("FROM CPA74", DATOS["distribucion"]), ("FROM STA11", DATOS["articulos"]),
+                       ("FROM STA19", DATOS["sin_partidas"])])
         with mock.patch.object(base_tango.sys, "platform", "win32"), \
              mock.patch.object(base_tango, "es_servidor", return_value=True), \
-             mock.patch.object(base_tango.subprocess, "run",
-                               return_value=subprocess.CompletedProcess([], 0, json.dumps(DATOS), "")) as run:
+             b.parche():
             r = base_tango.valorizacion_datos()
             base_tango.valorizacion_datos()                     # segunda vez: de la cache
             base_tango.responder_remoto("valorizacion", {})
-        self.assertEqual(run.call_count, 1)
-        script = run.call_args[0][0][-1]
+        n = len(b.sqls)
+        self.assertEqual(len(set(b.sqls)), n)                     # una sola vuelta: lo demas sale de la cache
+        script = b.todo
         self.assertIn("FROM STA10", script)
         for palabra in ("INSERT", "UPDATE ", "DELETE", "DROP", "EXEC"):
             self.assertNotIn(palabra, script.upper())

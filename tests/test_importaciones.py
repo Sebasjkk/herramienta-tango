@@ -1,10 +1,9 @@
 """Importaciones: en camino y precio de compra a partir de las tablas de carpetas."""
 
 import datetime
-import os
-import json
-import subprocess
 import unittest
+
+from base_falsa import BaseFalsa
 from unittest import mock
 
 from herramienta_tango import base_tango, importaciones
@@ -127,15 +126,16 @@ class TestImportaciones(unittest.TestCase):
 
     def test_lee_de_la_base(self):
         base_tango._cache.clear()
-        p_simple = mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_SQL_SIMPLE": "1"}); p_simple.start(); self.addCleanup(p_simple.stop)
+        b = BaseFalsa([("INFORMATION_SCHEMA", [{"c": c} for c in DATOS["columnas"]]),
+                       ("FROM CPA65", DATOS["carpetas"]), ("FROM CPA66", DATOS["renglones"]), ("FROM STA08", DATOS["despachos"])])
         with mock.patch.object(base_tango.sys, "platform", "win32"), \
              mock.patch.object(base_tango, "es_servidor", return_value=True), \
-             mock.patch.object(base_tango.subprocess, "run",
-                               return_value=subprocess.CompletedProcess([], 0, json.dumps(DATOS), "")) as run:
+             b.parche():
             r = base_tango.importaciones_datos()
             base_tango.importaciones_datos()                       # segunda vez: de la cache
-        self.assertEqual(run.call_count, 1)
-        script = run.call_args[0][0][-1]
+        n = len(b.sqls)
+        self.assertEqual(len(set(b.sqls)), n)                     # una sola vuelta: lo demas sale de la cache
+        script = b.todo
         self.assertIn("FROM CPA66", script)
         for palabra in ("INSERT", "UPDATE ", "DELETE", "DROP"):
             self.assertNotIn(palabra, script.upper())

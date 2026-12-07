@@ -4,8 +4,9 @@ Lecturas puntuales de la base SQL de Tango, para lo que la API no informa.
 Solo lectura y solo consultas fijas: la API no dice con que lista de precios se
 hizo cada cotizacion o factura (probado el 20/11/2026), y la base si
 (GVA08.ID_GVA10, GVA12.NRO_DE_LIS). Corre en el servidor, donde esta la
-Herramienta, con PowerShell y System.Data.SqlClient (Python no trae driver de
-SQL Server). Nunca se escribe en la base.
+Herramienta. Cada consulta es una funcion _sql_* que recibe q (un SELECT -> filas) y
+arma el resultado; los SELECT los hace sql_tango (un programa en C# que queda abierto y
+conectado, o PowerShell si no esta). Nunca se escribe en la base: solo pasan SELECT.
 
 La cuenta con la que corre la Herramienta (SYSTEM en modo servidor) necesita
 permiso de lectura en la base; si no lo tiene, se devuelve el motivo.
@@ -19,212 +20,65 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import os
-import queue
 import re
-import subprocess
 import sys
-import threading
 import time
 from datetime import date, timedelta
 
-SERVIDOR_SQL = os.environ.get("HERRAMIENTA_TANGO_SQL", "")       # vacio: se prueba solo (ver _FUNCION)
-INSTANCIA = os.environ.get("HERRAMIENTA_TANGO_INSTANCIA", "AXSQLEXPRESS")
-BASE = os.environ.get("HERRAMIENTA_TANGO_BASE", "SIANCO_SA")
+from . import sql_tango
+from .sql_tango import BaseNoDisponible, ErrorSQL
+
 VIGENCIA = 300
 _cache: dict[tuple, tuple[float, dict]] = {}
 
 
-class BaseNoDisponible(Exception):
-    pass
+def _q(sql: str) -> list[dict]:
+    """Filas de un SELECT (ver sql_tango: programa en C#, o PowerShell si no esta). ErrorSQL si falla."""
+    return sql_tango.consultar(sql)
 
 
-_FUNCION = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-$inst = '__INSTANCIA__'
-$cands = New-Object System.Collections.Generic.List[string]
-if ('__SERVIDOR__') { $cands.Add('__SERVIDOR__') }
-$cands.Add("lpc:$env:COMPUTERNAME\$inst")
-$cands.Add("$env:COMPUTERNAME\$inst")
-$cands.Add("localhost\$inst")
-try {
-  $k = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server' -ErrorAction Stop |
-       Where-Object { $_.PSChildName -like "MSSQL*.$inst" } | Select-Object -First 1
-  if ($k) { $t = Get-ItemProperty (Join-Path $k.PSPath 'MSSQLServer\SuperSocketNetLib\Tcp\IPAll')
-    $port = if ($t.TcpPort) { $t.TcpPort } else { $t.TcpDynamicPorts }
-    if ($port) { $cands.Add("tcp:127.0.0.1,$port") } }
-} catch {}
-$cs = $null; $errores = @()
-foreach ($srv in $cands) {
-  $prueba = "Server=$srv;Database=__BASE__;Integrated Security=True;Connect Timeout=5;ApplicationIntent=ReadOnly"
-  try { $cn = New-Object System.Data.SqlClient.SqlConnection($prueba); $cn.Open(); $cn.Close(); $cs = $prueba; break }
-  catch { $m = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
-          $m = ($m -replace '\s+', ' '); if ($m.Length -gt 160) { $m = $m.Substring(0, 160) + '...' }
-          $errores += "$srv -> $m" }
-}
-if (-not $cs) { [Console]::Error.WriteLine(($errores -join ' | ')); exit 3 }
-function Q($sql) {
-  $t = New-Object System.Data.DataTable
-  $a = New-Object System.Data.SqlClient.SqlDataAdapter($sql, $cs)
-  [void]$a.Fill($t)
-  ,@($t.Rows | ForEach-Object { $r = $_; $o = [ordered]@{}
-      foreach ($c in $t.Columns) { $v = $r[$c.ColumnName]
-        if ($v -is [DBNull] -or $v -is [byte[]]) { $v = $null } elseif ($v -is [datetime]) { $v = $v.ToString('yyyy-MM-dd') } elseif ($v -is [string]) { $v = $v.Trim() }
-        $o[$c.ColumnName] = $v }
-      [pscustomobject]$o })
-}
-"""
-
-_USOS_LISTA = r"""
-$out = [ordered]@{}
-$out.cotizaciones = Q "SELECT TOP 50 q.ID_GVA08 AS id, q.N_COTIZ AS numero, q.FECHA_EMIS AS fecha, q.FECHA_VIG AS vigencia, q.ESTADO AS estado, q.COD_CLIENT AS codigo_cliente, c.RAZON_SOCI AS cliente FROM GVA08 q LEFT JOIN GVA14 c ON c.ID_GVA14 = q.ID_GVA14 WHERE q.ID_GVA10 = __ID__ ORDER BY q.FECHA_EMIS DESC"
-$out.cotizaciones_total = (Q "SELECT COUNT(*) AS n FROM GVA08 WHERE ID_GVA10 = __ID__")[0].n
-$out.facturas_por_anio = Q "SELECT YEAR(FECHA_EMIS) AS anio, COUNT(*) AS n FROM GVA12 WHERE NRO_DE_LIS = __NRO__ GROUP BY YEAR(FECHA_EMIS) ORDER BY 1"
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
-
-
-# PowerShell que queda abierto y recibe las consultas una por una: arrancar
-# PowerShell y encontrar el SQL Server cuesta un par de segundos, asi se paga
-# una sola vez. Si algo falla con el, se usa el camino de siempre (un
-# PowerShell por consulta), que ademas da el mensaje de error detallado.
-_BUCLE = r"""
-[Console]::InputEncoding = [Text.Encoding]::UTF8
-[Console]::Out.WriteLine('###LISTO###'); [Console]::Out.Flush()
-while ($true) {
-  $lineas = New-Object System.Collections.Generic.List[string]
-  while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { exit 0 }; if ($l -eq '###FIN###') { break }; $lineas.Add($l) }
-  try { $r = (& ([scriptblock]::Create($lineas -join "`n"))) -join ''
-        [Console]::Out.WriteLine('###OK###' + $r) }
-  catch { [Console]::Out.WriteLine('###ERR###' + ($_.Exception.Message -replace '\s+', ' ')) }
-  [Console]::Out.Flush()
-}
-"""
-
-
-_OCUPADO = object()
-
-
-class _Trabajador:
-    def __init__(self):
-        self._proc: subprocess.Popen | None = None
-        self._salida = None
-        self._lock = threading.Lock()
-
-    def _cerrar(self) -> None:
-        if self._proc:
-            try:
-                self._proc.kill()
-            except OSError:
-                pass
-        self._proc = None
-
-    def _linea(self, tiempo: float) -> str | None:
-        try:
-            return self._salida.get(timeout=tiempo)
-        except queue.Empty:
-            return None
-
-    def _arrancar(self) -> bool:
-        completo = (_FUNCION.replace("__SERVIDOR__", SERVIDOR_SQL).replace("__INSTANCIA__", INSTANCIA)
-                    .replace("__BASE__", BASE) + _BUCLE)
-        self._proc = subprocess.Popen(
-            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", completo],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8", errors="replace", bufsize=1,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        self._salida = queue.Queue()
-        proc, salida = self._proc, self._salida
-
-        def leer():
-            for l in proc.stdout:
-                salida.put(l.rstrip("\r\n"))
-            salida.put(None)
-        threading.Thread(target=leer, name="base-tango", daemon=True).start()
-        while True:
-            l = self._linea(60)
-            if l is None:
-                self._cerrar()
-                return False
-            if l == "###LISTO###":
-                return True
-
-    def correr(self, script: str, tiempo: int) -> dict | None:
-        """El resultado; None si el trabajador no pudo (se usa el camino de siempre); _OCUPADO si tiene otra consulta."""
-        if not self._lock.acquire(blocking=False):
-            return _OCUPADO
-        try:
-            try:
-                if (self._proc is None or self._proc.poll() is not None) and not self._arrancar():
-                    return None
-                self._proc.stdin.write(script.strip() + "\n###FIN###\n")
-                self._proc.stdin.flush()
-                while True:
-                    l = self._linea(tiempo)
-                    if l is None:
-                        self._cerrar()
-                        return None
-                    if l.startswith("###OK###"):
-                        return json.loads(l[8:].strip().splitlines()[-1])
-                    if l.startswith("###ERR###"):
-                        return None
-            except (OSError, ValueError):
-                self._cerrar()
-                return None
-        finally:
-            self._lock.release()
-
-
-class _Grupo:
-    """Varios PowerShell abiertos: una consulta larga (valorizacion, importaciones) no obliga a las
-    demas a abrir un PowerShell nuevo. Se arrancan a medida que hacen falta."""
-
-    def __init__(self, cantidad: int):
-        self._trabajadores = [_Trabajador() for _ in range(cantidad)]
-
-    def correr(self, script: str, tiempo: int) -> dict | None:
-        for t in self._trabajadores:
-            datos = t.correr(script, tiempo)
-            if datos is not _OCUPADO:
-                return datos            # el resultado, o None si fallo: se usa el camino de siempre
-        return None                     # todos ocupados: va por separado, sin esperar
-
-
-_trabajador = _Grupo(3)
-
-
-def _correr(script: str, tiempo: int = 60) -> dict:
+def _correr(consulta, *args) -> dict:
+    """Corre una consulta (una funcion que recibe q y hace los SELECT que necesite) en esta PC."""
     if os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1":
         raise BaseNoDisponible("En el modo demo no hay base de datos de Tango.")
     if sys.platform != "win32":
         raise BaseNoDisponible("La base de Tango solo se lee desde el servidor (Windows).")
-    if os.environ.get("HERRAMIENTA_TANGO_SQL_SIMPLE") != "1":
-        datos = _trabajador.correr(script, tiempo)
-        if datos is not None:
-            return datos
-    return _correr_aparte(script, tiempo)
-
-
-def _correr_aparte(script: str, tiempo: int = 60) -> dict:
-    if sys.platform != "win32":
-        raise BaseNoDisponible("La base de Tango solo se lee desde el servidor (Windows).")
-    completo = (_FUNCION.replace("__SERVIDOR__", SERVIDOR_SQL).replace("__INSTANCIA__", INSTANCIA)
-                .replace("__BASE__", BASE) + script)
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", completo],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tiempo,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.TimeoutExpired) as e:
+        return consulta(_q, *args)
+    except ErrorSQL as e:
         raise BaseNoDisponible(f"No se pudo consultar la base de Tango: {e}") from None
-    if r.returncode != 0 or not r.stdout.strip():
-        detalle = " ".join((r.stderr or r.stdout or "").split())[:900]
-        if any(t in detalle for t in ("Login failed", "Error de inicio de sesi", "Cannot open database", "No se puede abrir la base")):
-            raise BaseNoDisponible("La Herramienta no tiene permiso para leer la base de Tango. " + detalle)
-        raise BaseNoDisponible(f"No se pudo consultar la base de Tango: {detalle or 'sin respuesta'}")
-    try:
-        return json.loads(r.stdout.strip().splitlines()[-1])
-    except (json.JSONDecodeError, IndexError):
-        raise BaseNoDisponible("La base de Tango devolvió algo que no se pudo leer.") from None
+
+
+# ------------------------------------------------------------------ ayudas para armar las consultas
+def _primero(filas: list[dict], campo: str):
+    return filas[0].get(campo) if filas else None
+
+
+def _texto(v) -> str:
+    return "" if v is None else str(v)
+
+
+def _E(v) -> str:
+    """Texto listo para ir entre comillas simples en el SQL."""
+    return _texto(v).replace("'", "''")
+
+
+def _contiene(lista, nombre: str) -> bool:
+    """Como -contains de PowerShell: sin distinguir mayusculas."""
+    return str(nombre).upper() in {str(x).upper() for x in lista or []}
+
+
+def _tiene(cols: list[dict]):
+    """Para filas {t: tabla, c: columna} de INFORMATION_SCHEMA: tiene('STA20', 'ID_STA14')."""
+    hay = {(str(x.get("t") or "").upper(), str(x.get("c") or "").upper()) for x in cols}
+    return lambda t, c: (str(t).upper(), str(c).upper()) in hay
+
+def _sql_usos_lista(q, id_lista: int, numero_lista: int) -> dict:
+    return {
+        "cotizaciones": q(f"SELECT TOP 50 q.ID_GVA08 AS id, q.N_COTIZ AS numero, q.FECHA_EMIS AS fecha, q.FECHA_VIG AS vigencia, q.ESTADO AS estado, q.COD_CLIENT AS codigo_cliente, c.RAZON_SOCI AS cliente FROM GVA08 q LEFT JOIN GVA14 c ON c.ID_GVA14 = q.ID_GVA14 WHERE q.ID_GVA10 = {id_lista} ORDER BY q.FECHA_EMIS DESC"),
+        "cotizaciones_total": _primero(q(f"SELECT COUNT(*) AS n FROM GVA08 WHERE ID_GVA10 = {id_lista}"), "n"),
+        "facturas_por_anio": q(f"SELECT YEAR(FECHA_EMIS) AS anio, COUNT(*) AS n FROM GVA12 WHERE NRO_DE_LIS = {numero_lista} GROUP BY YEAR(FECHA_EMIS) ORDER BY 1"),
+    }
 
 
 def _usos_local(id_lista: int, numero_lista: int) -> dict:
@@ -233,7 +87,7 @@ def _usos_local(id_lista: int, numero_lista: int) -> dict:
     clave = ("usos", id_lista, numero_lista)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    datos = _correr(_USOS_LISTA.replace("__ID__", str(id_lista)).replace("__NRO__", str(numero_lista)))
+    datos = _correr(_sql_usos_lista, id_lista, numero_lista)
     for campo in ("cotizaciones", "facturas_por_anio"):
         v = datos.get(campo)
         datos[campo] = [] if v is None else (v if isinstance(v, list) else [v])
@@ -241,17 +95,11 @@ def _usos_local(id_lista: int, numero_lista: int) -> dict:
     return datos
 
 
-_COMPROBANTES = r"""
-$out = [ordered]@{}
-$out.filas = Q "SELECT TOP 500 f.*, c.RAZON_SOCI AS RAZON_CLIENTE FROM GVA12 f LEFT JOIN GVA14 c ON c.COD_CLIENT = f.COD_CLIENT WHERE f.NRO_DE_LIS = __NRO__ AND YEAR(f.FECHA_EMIS) = __ANIO__ ORDER BY f.FECHA_EMIS, f.N_COMP"
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_comprobantes(q, numero_lista: int, anio: int) -> dict:
+    return {"filas": q(f"SELECT TOP 500 f.*, c.RAZON_SOCI AS RAZON_CLIENTE FROM GVA12 f LEFT JOIN GVA14 c ON c.COD_CLIENT = f.COD_CLIENT WHERE f.NRO_DE_LIS = {numero_lista} AND YEAR(f.FECHA_EMIS) = {anio} ORDER BY f.FECHA_EMIS, f.N_COMP")}
 
-_RENGLONES = r"""
-$out = [ordered]@{}
-$out.filas = Q "SELECT r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA53 r LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.T_COMP = '__TCOMP__' AND r.N_COMP = '__NCOMP__'"
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_renglones(q, t_comp: str, n_comp: str) -> dict:
+    return {"filas": q(f"SELECT r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA53 r LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.T_COMP = '{t_comp}' AND r.N_COMP = '{n_comp}'")}
 
 _TIPOS = {"FAC": "Factura", "N/C": "Nota de crédito", "N/D": "Nota de débito", "REM": "Remito", "REC": "Recibo",
           "AJU": "Ajuste", "PED": "Pedido", "TIN": "Toma de inventario", "TRA": "Transferencia", "TRF": "Transferencia",
@@ -284,7 +132,7 @@ def _comprobantes_local(numero_lista: int, anio: int) -> list[dict]:
     clave = ("comprobantes", numero_lista, anio)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    filas = _filas(_correr(_COMPROBANTES.replace("__NRO__", str(numero_lista)).replace("__ANIO__", str(anio))))
+    filas = _filas(_correr(_sql_comprobantes, numero_lista, anio))
     res = []
     for f in filas:
         t = str(f.get("T_COMP") or "").strip()
@@ -313,7 +161,7 @@ def _renglones_local(t_comp: str, n_comp: str) -> list[dict]:
     clave = ("renglones", t_comp, n_comp)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    filas = _filas(_correr(_RENGLONES.replace("__TCOMP__", t_comp).replace("__NCOMP__", n_comp)))
+    filas = _filas(_correr(_sql_renglones, t_comp, n_comp))
     filas.sort(key=lambda f: _campo(f, "N_RENGL_V", "RENGLON", defecto=0) or 0)
     res = [{"codigo": str(f.get("COD_ARTICU") or "").strip(), "descripcion": f.get("DESC_ARTICULO") or "",
             "cantidad": _campo(f, "CANTIDAD", "CANT_FACT", defecto=0),
@@ -329,22 +177,21 @@ def _renglones_local(t_comp: str, n_comp: str) -> list[dict]:
 # La forma de unirlas cambio entre versiones de Tango (ID_STA14 o TCOMP_IN_S + NCOMP_IN_S) y no
 # todas las bases tienen los mismos nombres de columna: se prueba de la consulta mas completa a la
 # mas simple y se usa la primera que funcione. Todas son SELECT: nunca se escribe.
-_MOVIMIENTOS = r"""
-$out = [ordered]@{}
-$consultas = @(
-  "SELECT TOP __N__ c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, g.RAZON_SOCI AS C_CLIENTE, p.NOM_PROVEE AS C_PROVEEDOR, d.NOMBRE_SUC AS C_DEPOSITO, r.* FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PRO_CL LEFT JOIN STA22 d ON d.COD_SUCURS = r.COD_DEPOSI WHERE r.COD_ARTICU = '__COD__' ORDER BY c.FECHA_MOV DESC, c.ID_STA14 DESC",
-  "SELECT TOP __N__ c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, g.RAZON_SOCI AS C_CLIENTE, r.* FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL WHERE r.COD_ARTICU = '__COD__' ORDER BY c.FECHA_MOV DESC, c.ID_STA14 DESC",
-  "SELECT TOP __N__ c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, r.* FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S WHERE r.COD_ARTICU = '__COD__' ORDER BY c.FECHA_MOV DESC",
-  "SELECT TOP __N__ r.* FROM STA20 r WHERE r.COD_ARTICU = '__COD__' ORDER BY r.FECHA_MOV DESC"
-)
-$ultimo = ''
-foreach ($sql in $consultas) {
-  try { $out.filas = Q $sql; $out.consulta = [array]::IndexOf($consultas, $sql); break }
-  catch { $ultimo = $_.Exception.Message }
-}
-if (-not $out.Contains('consulta')) { throw "Movimientos: $ultimo" }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_movimientos(q, codigo: str) -> dict:
+    n = MAX_MOVIMIENTOS
+    consultas = [
+        f"SELECT TOP {n} c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, g.RAZON_SOCI AS C_CLIENTE, p.NOM_PROVEE AS C_PROVEEDOR, d.NOMBRE_SUC AS C_DEPOSITO, r.* FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PRO_CL LEFT JOIN STA22 d ON d.COD_SUCURS = r.COD_DEPOSI WHERE r.COD_ARTICU = '{codigo}' ORDER BY c.FECHA_MOV DESC, c.ID_STA14 DESC",
+        f"SELECT TOP {n} c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, g.RAZON_SOCI AS C_CLIENTE, r.* FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL WHERE r.COD_ARTICU = '{codigo}' ORDER BY c.FECHA_MOV DESC, c.ID_STA14 DESC",
+        f"SELECT TOP {n} c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, r.* FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S WHERE r.COD_ARTICU = '{codigo}' ORDER BY c.FECHA_MOV DESC",
+        f"SELECT TOP {n} r.* FROM STA20 r WHERE r.COD_ARTICU = '{codigo}' ORDER BY r.FECHA_MOV DESC",
+    ]
+    ultimo = ""
+    for i, sql in enumerate(consultas):
+        try:
+            return {"filas": q(sql), "consulta": i}
+        except ErrorSQL as e:
+            ultimo = str(e)
+    raise ErrorSQL(f"Movimientos: {ultimo}")
 MAX_MOVIMIENTOS = 300
 _COD_ARTICULO = re.compile(r"[A-Za-z0-9 ._/\-]{1,20}")
 
@@ -362,7 +209,7 @@ def _movimientos_local(codigo: str) -> list[dict]:
     clave = ("movimientos", codigo)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    filas = _filas(_correr(_MOVIMIENTOS.replace("__COD__", codigo).replace("__N__", str(MAX_MOVIMIENTOS))))
+    filas = _filas(_correr(_sql_movimientos, codigo))
     res = []
     for f in filas:
         t = str(_campo(f, "C_T_COMP", "T_COMP", defecto="")).strip()
@@ -392,33 +239,42 @@ def _movimientos_local(codigo: str) -> list[dict]:
 # los renglones de stock (STA20) o las cabeceras (STA14) que apuntan al pedido. El nombre de esa
 # columna cambia entre versiones de Tango: se mira cuales existen y se usa la primera que este.
 # El numero del pedido se toma de GVA21 dentro del mismo SQL (por su ID, que es un entero).
-_REMITOS_PEDIDO = r"""
-$out = [ordered]@{}
-$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('STA14','STA20') AND (COLUMN_NAME LIKE '%PEDI%' OR COLUMN_NAME LIKE '%GVA21%')"
-$out.columnas = @($cols | ForEach-Object { "$($_.t).$($_.c)" })
-# GVA106: cuanto de cada renglon del pedido salio en cada remito (encontrado el 26/11/2026)
-try {
-  $out.filas = Q "SELECT c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, d.COD_ARTICU AS COD_ARTICU, g.CANT_REM AS CANTIDAD, 'S' AS TIPO_MOV FROM GVA106 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = g.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = g.NCOMP_IN_S COLLATE DATABASE_DEFAULT LEFT JOIN GVA03 d ON d.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND d.TALON_PED = g.TALON_PED AND d.N_RENGLON = g.N_RENG_PED WHERE p.ID_GVA21 = __ID__ ORDER BY c.FECHA_MOV, c.N_COMP"
-  $out.relacion = $true; $out.origen = 'GVA106'
-  $out | ConvertTo-Json -Depth 4 -Compress
-  return
-} catch { $out.gva106_error = $_.Exception.Message }
-$tiene = { param($t, $c) [bool]($cols | Where-Object { $_.t -eq $t -and $_.c -eq $c }) }
-$nro = "(SELECT NRO_PEDIDO FROM GVA21 WHERE ID_GVA21 = __ID__)"
-$sel = "c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, r.COD_ARTICU AS COD_ARTICU, r.CANTIDAD AS CANTIDAD, r.TIPO_MOV AS TIPO_MOV"
-$union = if (& $tiene 'STA20' 'ID_STA14') { "c.ID_STA14 = r.ID_STA14" } else { "c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S" }
-$sql = $null
-if (& $tiene 'STA20' 'ID_GVA21') { $sql = "SELECT $sel FROM STA20 r JOIN STA14 c ON $union WHERE r.ID_GVA21 = __ID__" }
-elseif (& $tiene 'STA14' 'ID_GVA21') { $sql = "SELECT $sel FROM STA20 r JOIN STA14 c ON $union WHERE c.ID_GVA21 = __ID__" }
-else {
-  foreach ($c in @('NRO_PEDIDO', 'N_PEDIDO', 'NRO_PEDI')) {
-    if (& $tiene 'STA20' $c) { $sql = "SELECT $sel FROM STA20 r JOIN STA14 c ON $union WHERE r.$c = $nro"; break }
-    if (& $tiene 'STA14' $c) { $sql = "SELECT $sel FROM STA20 r JOIN STA14 c ON $union WHERE c.$c = $nro"; break }
-  }
-}
-if ($sql) { $out.filas = Q ($sql + " ORDER BY c.FECHA_MOV, c.N_COMP"); $out.relacion = $true } else { $out.filas = @(); $out.relacion = $false }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_remitos_pedido(q, id_pedido: int) -> dict:
+    out: dict = {}
+    cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('STA14','STA20') AND (COLUMN_NAME LIKE '%PEDI%' OR COLUMN_NAME LIKE '%GVA21%')")
+    out["columnas"] = [f"{x.get('t')}.{x.get('c')}" for x in cols]
+    # GVA106: cuanto de cada renglon del pedido salio en cada remito (encontrado el 26/11/2026)
+    try:
+        out["filas"] = q(f"SELECT c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, d.COD_ARTICU AS COD_ARTICU, g.CANT_REM AS CANTIDAD, 'S' AS TIPO_MOV FROM GVA106 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = g.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = g.NCOMP_IN_S COLLATE DATABASE_DEFAULT LEFT JOIN GVA03 d ON d.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND d.TALON_PED = g.TALON_PED AND d.N_RENGLON = g.N_RENG_PED WHERE p.ID_GVA21 = {id_pedido} ORDER BY c.FECHA_MOV, c.N_COMP")
+        out["relacion"] = True
+        out["origen"] = "GVA106"
+        return out
+    except ErrorSQL as e:
+        out["gva106_error"] = str(e)
+    tiene = _tiene(cols)
+    nro = f"(SELECT NRO_PEDIDO FROM GVA21 WHERE ID_GVA21 = {id_pedido})"
+    sel = "c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, r.COD_ARTICU AS COD_ARTICU, r.CANTIDAD AS CANTIDAD, r.TIPO_MOV AS TIPO_MOV"
+    union = "c.ID_STA14 = r.ID_STA14" if tiene("STA20", "ID_STA14") else "c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S"
+    sql = None
+    if tiene("STA20", "ID_GVA21"):
+        sql = f"SELECT {sel} FROM STA20 r JOIN STA14 c ON {union} WHERE r.ID_GVA21 = {id_pedido}"
+    elif tiene("STA14", "ID_GVA21"):
+        sql = f"SELECT {sel} FROM STA20 r JOIN STA14 c ON {union} WHERE c.ID_GVA21 = {id_pedido}"
+    else:
+        for c in ("NRO_PEDIDO", "N_PEDIDO", "NRO_PEDI"):
+            if tiene("STA20", c):
+                sql = f"SELECT {sel} FROM STA20 r JOIN STA14 c ON {union} WHERE r.{c} = {nro}"
+                break
+            if tiene("STA14", c):
+                sql = f"SELECT {sel} FROM STA20 r JOIN STA14 c ON {union} WHERE c.{c} = {nro}"
+                break
+    if sql:
+        out["filas"] = q(sql + " ORDER BY c.FECHA_MOV, c.N_COMP")
+        out["relacion"] = True
+    else:
+        out["filas"] = []
+        out["relacion"] = False
+    return out
 
 
 def _remitos_pedido_local(id_pedido: int) -> dict:
@@ -427,7 +283,7 @@ def _remitos_pedido_local(id_pedido: int) -> dict:
     clave = ("remitos_pedido", id_pedido)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    datos = _correr(_REMITOS_PEDIDO.replace("__ID__", str(id_pedido)))
+    datos = _correr(_sql_remitos_pedido, id_pedido)
     comprobantes: dict[tuple, dict] = {}
     for f in _filas(datos):
         t = str(f.get("T_COMP") or "").strip()
@@ -451,51 +307,74 @@ def _remitos_pedido_local(id_pedido: int) -> dict:
 # ------------------------------------------------------------------ remitos: pedido de cada uno y renglones
 # Que pedido (o pedidos) tiene cada remito del ultimo año. Misma deteccion de columnas que
 # _REMITOS_PEDIDO: la relacion puede estar en STA20 o STA14, por ID_GVA21 o por numero.
-_REMITOS_CON_PEDIDO = r"""
-$out = [ordered]@{}
-$desde = "DATEADD(day, -400, GETDATE())"
-# REFERENCIA_REMITO (TIPO P = pedido) une el remito (ID_STA14) con el pedido (talonario + numero).
-# GVA55 (remito por numero) queda como respaldo. Encontrado con el diagnostico del 26/11/2026.
-try { $out.filas = Q "SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, p.ID_GVA21 AS ID_PEDIDO, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT AS NRO_PEDIDO FROM REFERENCIA_REMITO r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = r.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = r.TALON_PED WHERE r.TIPO = 'P' AND c.T_COMP = 'REM' AND c.FECHA_MOV >= $desde UNION SELECT DISTINCT g.N_COMP COLLATE DATABASE_DEFAULT, p.ID_GVA21, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT FROM GVA55 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED WHERE g.T_COMP = 'REM' AND g.FECHA_PEDI >= DATEADD(day, -800, GETDATE())" }
-catch { $out.referencia_error = $_.Exception.Message; $out.filas = Q "SELECT DISTINCT g.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, p.ID_GVA21 AS ID_PEDIDO, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT AS NRO_PEDIDO FROM GVA55 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED WHERE g.T_COMP = 'REM' AND g.FECHA_PEDI >= DATEADD(day, -800, GETDATE())" }
-$out.relacion = $true
-# GVA107: que factura se hizo con cada remito
-# Factura de cada remito: GVA107 (remitos que salen de un pedido) y GVA54 (renglon del remito ->
-# renglon de la factura, para los demas). Encontradas con los diagnosticos del 26/11/2026.
-try { $out.facturas = Q "SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, f.TCOMP_V COLLATE DATABASE_DEFAULT AS T_COMP, f.NCOMP_V COLLATE DATABASE_DEFAULT AS N_FAC FROM GVA107 f JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = f.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = f.NCOMP_IN_S COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= $desde UNION SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT, f.T_COMP_V COLLATE DATABASE_DEFAULT, f.N_COMP COLLATE DATABASE_DEFAULT FROM GVA54 f JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = f.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = f.NCOMP_IN_S COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= $desde" }
-catch { $out.facturas = @(); $out.facturas_error = $_.Exception.Message }
-# Remitos anulados: la consulta Live de comprobantes de venta no los trae. Anulado = FECHA_ANU cargada
-# (los vigentes tienen 1800-01-01) o ESTADO_MOV = A.
-try { $out.anulados = Q "SELECT c.ID_STA14 AS ID_STA14, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, c.FECHA_ANU AS FECHA_ANU, c.USUARIO_ANU AS USUARIO_ANU, c.COD_PRO_CL AS COD_CLIENT, c.ID_GVA14 AS ID_GVA14, cl.RAZON_SOCI AS RAZON_SOCI FROM STA14 c LEFT JOIN GVA14 cl ON cl.COD_CLIENT COLLATE DATABASE_DEFAULT = c.COD_PRO_CL COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= $desde AND (c.FECHA_ANU > '1900-01-01' OR c.ESTADO_MOV = 'A')" }
-catch { $out.anulados = @(); $out.anulados_error = $_.Exception.Message }
-# Remitos que Tango ya marca como facturados (STA14.ESTADO_MOV = F), aunque no se encuentre la factura
-try { $out.estado_f = Q "SELECT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP FROM STA14 c WHERE c.T_COMP = 'REM' AND c.ESTADO_MOV = 'F' AND c.FECHA_MOV >= $desde" }
-catch { $out.estado_f = @() }
-# Posible factura de los remitos pendientes: factura del mismo cliente, por el mismo importe sin impuestos
-# (GVA12.IMPORTE_GR = STA14.IMPORTE_TOTAL_CON_IMPUESTOS, que en el remito es el neto), de 5 dias antes a 45 despues.
-# Caso visto el 26/11/2026: remito 596 de SCIPIO y factura A 0003-00013004, hecha sin elegir el remito.
-try { $out.posibles = Q "SELECT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, f.T_COMP COLLATE DATABASE_DEFAULT AS T_COMP, f.N_COMP COLLATE DATABASE_DEFAULT AS N_FAC, f.FECHA_EMIS AS FECHA, f.ESTADO_STK AS ESTADO_STK FROM STA14 c JOIN GVA12 f ON f.COD_CLIENT COLLATE DATABASE_DEFAULT = c.COD_PRO_CL COLLATE DATABASE_DEFAULT AND f.T_COMP = 'FAC' AND f.FECHA_EMIS BETWEEN DATEADD(day, -5, c.FECHA_MOV) AND DATEADD(day, 45, c.FECHA_MOV) AND ABS(f.IMPORTE_GR - c.IMPORTE_TOTAL_CON_IMPUESTOS) <= 1 WHERE c.T_COMP = 'REM' AND c.ESTADO_MOV <> 'F' AND c.IMPORTE_TOTAL_CON_IMPUESTOS > 0 AND c.FECHA_MOV >= $desde" }
-catch { $out.posibles = @(); $out.posibles_error = $_.Exception.Message }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_remitos_con_pedido(q) -> dict:
+    out: dict = {}
+    desde = "DATEADD(day, -400, GETDATE())"
+    gva55 = "SELECT DISTINCT g.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, p.ID_GVA21 AS ID_PEDIDO, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT AS NRO_PEDIDO FROM GVA55 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED WHERE g.T_COMP = 'REM' AND g.FECHA_PEDI >= DATEADD(day, -800, GETDATE())"
+    # REFERENCIA_REMITO (TIPO P = pedido) une el remito (ID_STA14) con el pedido (talonario + numero).
+    # GVA55 (remito por numero) queda como respaldo. Encontrado con el diagnostico del 26/11/2026.
+    try:
+        out["filas"] = q(f"SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, p.ID_GVA21 AS ID_PEDIDO, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT AS NRO_PEDIDO FROM REFERENCIA_REMITO r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = r.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = r.TALON_PED WHERE r.TIPO = 'P' AND c.T_COMP = 'REM' AND c.FECHA_MOV >= {desde} UNION SELECT DISTINCT g.N_COMP COLLATE DATABASE_DEFAULT, p.ID_GVA21, p.NRO_PEDIDO COLLATE DATABASE_DEFAULT FROM GVA55 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED WHERE g.T_COMP = 'REM' AND g.FECHA_PEDI >= DATEADD(day, -800, GETDATE())")
+    except ErrorSQL as e:
+        out["referencia_error"] = str(e)
+        out["filas"] = q(gva55)
+    out["relacion"] = True
+    # Factura de cada remito: GVA107 (remitos que salen de un pedido) y GVA54 (renglon del remito ->
+    # renglon de la factura, para los demas). Encontradas con los diagnosticos del 26/11/2026.
+    try:
+        out["facturas"] = q(f"SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, f.TCOMP_V COLLATE DATABASE_DEFAULT AS T_COMP, f.NCOMP_V COLLATE DATABASE_DEFAULT AS N_FAC FROM GVA107 f JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = f.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = f.NCOMP_IN_S COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= {desde} UNION SELECT DISTINCT c.N_COMP COLLATE DATABASE_DEFAULT, f.T_COMP_V COLLATE DATABASE_DEFAULT, f.N_COMP COLLATE DATABASE_DEFAULT FROM GVA54 f JOIN STA14 c ON c.TCOMP_IN_S COLLATE DATABASE_DEFAULT = f.TCOMP_IN_S COLLATE DATABASE_DEFAULT AND c.NCOMP_IN_S COLLATE DATABASE_DEFAULT = f.NCOMP_IN_S COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= {desde}")
+    except ErrorSQL as e:
+        out["facturas"] = []
+        out["facturas_error"] = str(e)
+    # Remitos anulados: la consulta Live de comprobantes de venta no los trae. Anulado = FECHA_ANU cargada
+    # (los vigentes tienen 1800-01-01) o ESTADO_MOV = A.
+    try:
+        out["anulados"] = q(f"SELECT c.ID_STA14 AS ID_STA14, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, c.FECHA_ANU AS FECHA_ANU, c.USUARIO_ANU AS USUARIO_ANU, c.COD_PRO_CL AS COD_CLIENT, c.ID_GVA14 AS ID_GVA14, cl.RAZON_SOCI AS RAZON_SOCI FROM STA14 c LEFT JOIN GVA14 cl ON cl.COD_CLIENT COLLATE DATABASE_DEFAULT = c.COD_PRO_CL COLLATE DATABASE_DEFAULT WHERE c.T_COMP = 'REM' AND c.FECHA_MOV >= {desde} AND (c.FECHA_ANU > '1900-01-01' OR c.ESTADO_MOV = 'A')")
+    except ErrorSQL as e:
+        out["anulados"] = []
+        out["anulados_error"] = str(e)
+    # Remitos que Tango ya marca como facturados (STA14.ESTADO_MOV = F), aunque no se encuentre la factura
+    try:
+        out["estado_f"] = q(f"SELECT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP FROM STA14 c WHERE c.T_COMP = 'REM' AND c.ESTADO_MOV = 'F' AND c.FECHA_MOV >= {desde}")
+    except ErrorSQL:
+        out["estado_f"] = []
+    # Posible factura de los remitos pendientes: factura del mismo cliente, por el mismo importe sin impuestos
+    # (GVA12.IMPORTE_GR = STA14.IMPORTE_TOTAL_CON_IMPUESTOS, que en el remito es el neto), de 5 dias antes a 45 despues.
+    # Caso visto el 26/11/2026: remito 596 de SCIPIO y factura A 0003-00013004, hecha sin elegir el remito.
+    try:
+        out["posibles"] = q(f"SELECT c.N_COMP COLLATE DATABASE_DEFAULT AS N_COMP, f.T_COMP COLLATE DATABASE_DEFAULT AS T_COMP, f.N_COMP COLLATE DATABASE_DEFAULT AS N_FAC, f.FECHA_EMIS AS FECHA, f.ESTADO_STK AS ESTADO_STK FROM STA14 c JOIN GVA12 f ON f.COD_CLIENT COLLATE DATABASE_DEFAULT = c.COD_PRO_CL COLLATE DATABASE_DEFAULT AND f.T_COMP = 'FAC' AND f.FECHA_EMIS BETWEEN DATEADD(day, -5, c.FECHA_MOV) AND DATEADD(day, 45, c.FECHA_MOV) AND ABS(f.IMPORTE_GR - c.IMPORTE_TOTAL_CON_IMPUESTOS) <= 1 WHERE c.T_COMP = 'REM' AND c.ESTADO_MOV <> 'F' AND c.IMPORTE_TOTAL_CON_IMPUESTOS > 0 AND c.FECHA_MOV >= {desde}")
+    except ErrorSQL as e:
+        out["posibles"] = []
+        out["posibles_error"] = str(e)
+    return out
 
 # Renglones de un remito (por ID_STA14) con su descripcion y, si se encuentra la tabla, sus partidas.
-_RENGLONES_REMITO = r"""
-$out = [ordered]@{}
-$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'STA%' AND COLUMN_NAME IN ('ID_STA14','N_PARTIDA','NCOMP_IN_S','TCOMP_IN_S','COD_ARTICU','CANTIDAD')"
-$tiene = { param($t, $c) [bool]($cols | Where-Object { $_.t -eq $t -and $_.c -eq $c }) }
-$union = if (& $tiene 'STA20' 'ID_STA14') { "c.ID_STA14 = r.ID_STA14" } else { "c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S" }
-$out.renglones = Q "SELECT r.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, r.CANTIDAD AS CANTIDAD, r.TIPO_MOV AS TIPO_MOV FROM STA20 r JOIN STA14 c ON $union LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE c.ID_STA14 = __ID__"
-# Partidas: una tabla STA (que no sea STA20) con N_PARTIDA, COD_ARTICU, CANTIDAD y el comprobante interno
-$t = @($cols | Where-Object { $_.c -eq 'N_PARTIDA' -and $_.t -ne 'STA20' -and $_.t -ne 'STA08' } | ForEach-Object { $_.t } | Select-Object -Unique |
-       Where-Object { (& $tiene $_ 'NCOMP_IN_S') -and (& $tiene $_ 'TCOMP_IN_S') -and (& $tiene $_ 'COD_ARTICU') -and (& $tiene $_ 'CANTIDAD') })
-$out.tabla_partidas = if ($t.Count) { $t[0] } else { $null }
-if ($t.Count) {
-  try { $out.partidas = Q ("SELECT x.COD_ARTICU AS COD_ARTICU, x.N_PARTIDA AS N_PARTIDA, x.CANTIDAD AS CANTIDAD FROM " + $t[0] + " x JOIN STA14 c ON c.TCOMP_IN_S = x.TCOMP_IN_S AND c.NCOMP_IN_S = x.NCOMP_IN_S WHERE c.ID_STA14 = __ID__") }
-  catch { $out.partidas = @(); $out.partidas_error = $_.Exception.Message }
-} else { $out.partidas = @() }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _tabla_partidas(cols: list[dict], excluir: tuple[str, ...]) -> list[str]:
+    """Tablas STA (sin las de 'excluir') con N_PARTIDA, COD_ARTICU, CANTIDAD y el comprobante interno."""
+    tiene = _tiene(cols)
+    tablas: list[str] = []
+    for x in cols:
+        t = str(x.get("t") or "")
+        if str(x.get("c") or "").upper() == "N_PARTIDA" and t.upper() not in excluir and t not in tablas:
+            tablas.append(t)
+    return [t for t in tablas if all(tiene(t, c) for c in ("NCOMP_IN_S", "TCOMP_IN_S", "COD_ARTICU", "CANTIDAD"))]
+
+
+def _sql_renglones_remito(q, id_remito: int) -> dict:
+    out: dict = {}
+    cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'STA%' AND COLUMN_NAME IN ('ID_STA14','N_PARTIDA','NCOMP_IN_S','TCOMP_IN_S','COD_ARTICU','CANTIDAD')")
+    tiene = _tiene(cols)
+    union = "c.ID_STA14 = r.ID_STA14" if tiene("STA20", "ID_STA14") else "c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S"
+    out["renglones"] = q(f"SELECT r.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, r.CANTIDAD AS CANTIDAD, r.TIPO_MOV AS TIPO_MOV FROM STA20 r JOIN STA14 c ON {union} LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE c.ID_STA14 = {id_remito}")
+    t = _tabla_partidas(cols, ("STA20", "STA08"))
+    out["tabla_partidas"] = t[0] if t else None
+    out["partidas"] = []
+    if t:
+        try:
+            out["partidas"] = q(f"SELECT x.COD_ARTICU AS COD_ARTICU, x.N_PARTIDA AS N_PARTIDA, x.CANTIDAD AS CANTIDAD FROM {t[0]} x JOIN STA14 c ON c.TCOMP_IN_S = x.TCOMP_IN_S AND c.NCOMP_IN_S = x.NCOMP_IN_S WHERE c.ID_STA14 = {id_remito}")
+        except ErrorSQL as e:
+            out["partidas_error"] = str(e)
+    return out
 
 
 # Diagnostico: que une un remito con su pedido. Se parte de un par conocido (el ultimo remito
@@ -504,36 +383,43 @@ $out | ConvertTo-Json -Depth 4 -Compress
 # Diagnostico: donde queda la factura de un remito sin pedido. Busca el numero del remito
 # (N_COMP y el numero interno NCOMP_IN_S) en todas las columnas de texto con nombre de
 # comprobante o remito, y trae las facturas del cliente cercanas a la fecha. Solo lectura.
-_DIAG_FACTURA_REMITO = r"""
-$out = [ordered]@{}
-function E($v) { ([string]$v).Replace("'", "''") }
-$out.remito = Q "SELECT * FROM STA14 WHERE ID_STA14 = __REM__"
-if (-not $out.remito.Count) { $out.error = 'No encontré ese remito.'; $out | ConvertTo-Json -Depth 6 -Compress; return }
-$r = $out.remito[0]
-$ncomp = E $r.N_COMP; $nin = E $r.NCOMP_IN_S; $tin = E $r.TCOMP_IN_S; $cli = E $r.COD_PRO_CL; $fec = [string]$r.FECHA_MOV
-$cols = Q "SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE c.DATA_TYPE IN ('varchar','char','nvarchar','nchar') AND c.CHARACTER_MAXIMUM_LENGTH BETWEEN 8 AND 40 AND (c.COLUMN_NAME LIKE '%COMP%' OR c.COLUMN_NAME LIKE '%REMI%' OR c.COLUMN_NAME LIKE '%REM%') AND c.TABLE_NAME NOT IN ('STA14','STA20')"
-$porTabla = @{}
-foreach ($x in $cols) { if (-not $porTabla[$x.t]) { $porTabla[$x.t] = New-Object System.Collections.Generic.List[string] }; $porTabla[$x.t].Add($x.c) }
-$out.coincidencias = @()
-foreach ($x in $cols) {
-  if ($x.c -match 'IN_S') {
-    if ($x.c -match '^T') { continue }
-    $w = "[$($x.c)] COLLATE DATABASE_DEFAULT = '$nin'"
-    $tc = ($porTabla[$x.t] | Where-Object { $_ -match '^TCOMP.*IN_S' } | Select-Object -First 1)
-    if ($tc) { $w += " AND [$tc] COLLATE DATABASE_DEFAULT = '$tin'" }
-  } else { $w = "[$($x.c)] COLLATE DATABASE_DEFAULT = '$ncomp'" }
-  try {
-    $n = (Q "SELECT COUNT(*) AS n FROM [$($x.t)] WHERE $w")[0].n
-    if ($n -gt 0) { $out.coincidencias += [pscustomobject]@{ tabla = $x.t; columna = $x.c; filas = $n; ejemplo = (Q "SELECT TOP 3 * FROM [$($x.t)] WHERE $w") } }
-  } catch { }
-}
-$out.facturas_cliente = Q "SELECT TOP 8 * FROM GVA12 WHERE COD_CLIENT = '$cli' AND T_COMP IN ('FAC','N/D') AND FECHA_EMIS BETWEEN DATEADD(day, -15, '$fec') AND DATEADD(day, 60, '$fec') ORDER BY FECHA_EMIS"
-$out | ConvertTo-Json -Depth 6 -Compress
-"""
+def _sql_diag_factura_remito(q, id_remito: int) -> dict:
+    out: dict = {}
+    out["remito"] = q(f"SELECT * FROM STA14 WHERE ID_STA14 = {id_remito}")
+    if not out["remito"]:
+        out["error"] = "No encontré ese remito."
+        return out
+    r = out["remito"][0]
+    ncomp, nin, tin, cli, fec = (_E(r.get("N_COMP")), _E(r.get("NCOMP_IN_S")), _E(r.get("TCOMP_IN_S")),
+                                 _E(r.get("COD_PRO_CL")), _E(r.get("FECHA_MOV")))
+    cols = q("SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE c.DATA_TYPE IN ('varchar','char','nvarchar','nchar') AND c.CHARACTER_MAXIMUM_LENGTH BETWEEN 8 AND 40 AND (c.COLUMN_NAME LIKE '%COMP%' OR c.COLUMN_NAME LIKE '%REMI%' OR c.COLUMN_NAME LIKE '%REM%') AND c.TABLE_NAME NOT IN ('STA14','STA20')")
+    por_tabla: dict[str, list[str]] = {}
+    for x in cols:
+        por_tabla.setdefault(x.get("t"), []).append(str(x.get("c") or ""))
+    out["coincidencias"] = []
+    for x in cols:
+        t, c = x.get("t"), str(x.get("c") or "")
+        if re.search("IN_S", c, re.I):
+            if re.match("T", c, re.I):
+                continue
+            w = f"[{c}] COLLATE DATABASE_DEFAULT = '{nin}'"
+            tc = next((k for k in por_tabla[t] if re.match(r"TCOMP.*IN_S", k, re.I)), None)
+            if tc:
+                w += f" AND [{tc}] COLLATE DATABASE_DEFAULT = '{tin}'"
+        else:
+            w = f"[{c}] COLLATE DATABASE_DEFAULT = '{ncomp}'"
+        try:
+            n = _primero(q(f"SELECT COUNT(*) AS n FROM [{t}] WHERE {w}"), "n") or 0
+            if n > 0:
+                out["coincidencias"].append({"tabla": t, "columna": c, "filas": n, "ejemplo": q(f"SELECT TOP 3 * FROM [{t}] WHERE {w}")})
+        except ErrorSQL:
+            pass
+    out["facturas_cliente"] = q(f"SELECT TOP 8 * FROM GVA12 WHERE COD_CLIENT = '{cli}' AND T_COMP IN ('FAC','N/D') AND FECHA_EMIS BETWEEN DATEADD(day, -15, '{fec}') AND DATEADD(day, 60, '{fec}') ORDER BY FECHA_EMIS")
+    return out
 
 
 def _diag_factura_remito_local(id_remito: int) -> dict:
-    datos = _correr(_DIAG_FACTURA_REMITO.replace("__REM__", str(int(id_remito))), tiempo=240)
+    datos = _correr(_sql_diag_factura_remito, int(id_remito))
     if datos.get("error"):
         return {"error": datos["error"]}
     return {"remito": [_sin_vacios(f) for f in _como_lista(datos.get("remito"))],
@@ -549,35 +435,35 @@ def diag_factura_remito(id_remito: int) -> dict:
     return _remoto("diag_factura_remito", {"remito": int(id_remito)}, tiempo=260)
 
 
-_DIAG_PEDIDO_REMITO = r"""
-$out = [ordered]@{}
-function E($v) { ([string]$v).Replace("'", "''") }
-$out.pedido = Q "SELECT * FROM GVA21 WHERE ID_GVA21 = __PED__"
-$out.remito = Q "SELECT * FROM STA14 WHERE ID_STA14 = __REM__"
-$nro = if ($out.pedido.Count) { [string]$out.pedido[0].NRO_PEDIDO } else { '' }
-$out.columnas = Q "SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c, c.DATA_TYPE AS tipo FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE (c.COLUMN_NAME LIKE '%PEDI%' OR c.COLUMN_NAME LIKE '%GVA21%' OR c.COLUMN_NAME LIKE '%GVA03%') AND c.TABLE_NAME NOT IN ('GVA21')"
-$out.coincidencias = @()
-foreach ($x in $out.columnas) {
-  $w = $null
-  if ($x.tipo -match 'int|numeric|decimal') { if ($x.c -match 'GVA21|ID_') { $w = "[$($x.c)] = __PED__" } }
-  elseif ($x.tipo -match 'char|text' -and $nro) {
-    $d = ($nro -replace '\D', ''); if ($d.Length -gt 8) { $d = $d.Substring($d.Length - 8) }
-    $w = "([$($x.c)] = '" + (E $nro) + "' OR (LEN(RTRIM([$($x.c)])) > 0 AND RTRIM([$($x.c)]) LIKE '%" + (E $d) + "'))"
-  }
-  if (-not $w) { continue }
-  try {
-    $n = (Q "SELECT COUNT(*) AS n FROM [$($x.t)] WHERE $w")[0].n
-    if ($n -gt 0) {
-      $out.coincidencias += [pscustomobject]@{ tabla = $x.t; columna = $x.c; filas = $n; ejemplo = (Q "SELECT TOP 3 * FROM [$($x.t)] WHERE $w") }
-    }
-  } catch { $out.coincidencias += [pscustomobject]@{ tabla = $x.t; columna = $x.c; error = $_.Exception.Message } }
-}
-$out | ConvertTo-Json -Depth 6 -Compress
-"""
+def _sql_diag_pedido_remito(q, id_pedido: int, id_remito: int) -> dict:
+    out: dict = {}
+    out["pedido"] = q(f"SELECT * FROM GVA21 WHERE ID_GVA21 = {id_pedido}")
+    out["remito"] = q(f"SELECT * FROM STA14 WHERE ID_STA14 = {id_remito}")
+    nro = _texto(out["pedido"][0].get("NRO_PEDIDO")) if out["pedido"] else ""
+    out["columnas"] = q("SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c, c.DATA_TYPE AS tipo FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE (c.COLUMN_NAME LIKE '%PEDI%' OR c.COLUMN_NAME LIKE '%GVA21%' OR c.COLUMN_NAME LIKE '%GVA03%') AND c.TABLE_NAME NOT IN ('GVA21')")
+    out["coincidencias"] = []
+    for x in out["columnas"]:
+        t, c, tipo = x.get("t"), str(x.get("c") or ""), str(x.get("tipo") or "")
+        w = None
+        if re.search("int|numeric|decimal", tipo, re.I):
+            if re.search("GVA21|ID_", c, re.I):
+                w = f"[{c}] = {id_pedido}"
+        elif re.search("char|text", tipo, re.I) and nro:
+            d = re.sub(r"\D", "", nro)[-8:]
+            w = f"([{c}] = '{_E(nro)}' OR (LEN(RTRIM([{c}])) > 0 AND RTRIM([{c}]) LIKE '%{_E(d)}'))"
+        if not w:
+            continue
+        try:
+            n = _primero(q(f"SELECT COUNT(*) AS n FROM [{t}] WHERE {w}"), "n") or 0
+            if n > 0:
+                out["coincidencias"].append({"tabla": t, "columna": c, "filas": n, "ejemplo": q(f"SELECT TOP 3 * FROM [{t}] WHERE {w}")})
+        except ErrorSQL as e:
+            out["coincidencias"].append({"tabla": t, "columna": c, "error": str(e)})
+    return out
 
 
 def _diag_pedido_remito_local(id_pedido: int, id_remito: int) -> dict:
-    datos = _correr(_DIAG_PEDIDO_REMITO.replace("__PED__", str(int(id_pedido))).replace("__REM__", str(int(id_remito))), tiempo=180)
+    datos = _correr(_sql_diag_pedido_remito, int(id_pedido), int(id_remito))
     res = {"pedido": [_sin_vacios(f) for f in _como_lista(datos.get("pedido"))],
            "remito": [_sin_vacios(f) for f in _como_lista(datos.get("remito"))],
            "columnas": [f"{c.get('t')}.{c.get('c')} ({c.get('tipo')})" for c in _como_lista(datos.get("columnas"))],
@@ -605,7 +491,7 @@ def _remitos_con_pedido_local() -> dict:
     clave = ("remitos_con_pedido",)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    datos = _correr(_REMITOS_CON_PEDIDO)
+    datos = _correr(_sql_remitos_con_pedido)
     por_remito: dict[str, list[dict]] = {}
     for f in _como_lista(datos.get("filas")):
         n = str(f.get("N_COMP") or "").strip()
@@ -645,11 +531,7 @@ def _remitos_con_pedido_local() -> dict:
 
 def _id_factura_local(t_comp: str, n_comp: str) -> int:
     t_comp, n_comp = _renglones_validar(t_comp, n_comp)
-    datos = _correr(f"""
-$out = [ordered]@{{}}
-$out.filas = Q "SELECT TOP 1 ID_GVA12 FROM GVA12 WHERE T_COMP = '{t_comp}' AND N_COMP = '{n_comp}'"
-$out | ConvertTo-Json -Depth 3 -Compress
-""")
+    datos = _correr(lambda q: {"filas": q(f"SELECT TOP 1 ID_GVA12 FROM GVA12 WHERE T_COMP = '{t_comp}' AND N_COMP = '{n_comp}'")})
     filas = _como_lista(datos.get("filas"))
     if not filas or not filas[0].get("ID_GVA12"):
         raise BaseNoDisponible("No encontré esa factura en la base de Tango.")
@@ -675,7 +557,7 @@ def _renglones_remito_local(id_remito: int) -> dict:
     clave = ("renglones_remito", id_remito)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    datos = _correr(_RENGLONES_REMITO.replace("__ID__", str(id_remito)))
+    datos = _correr(_sql_renglones_remito, id_remito)
     partidas: dict[str, list[dict]] = {}
     for f in _como_lista(datos.get("partidas")):
         cod = str(f.get("COD_ARTICU") or "").strip()
@@ -713,16 +595,20 @@ def remitos_pedido(id_pedido: int) -> dict:
 # Carpetas (CPA65) con su proveedor, renglones (CPA66: pedido, nacionalizado, precio) y
 # las partidas que creo cada despacho (STA08). Si la union con proveedores falla por
 # nombres de columna, se lee la cabecera sola.
-_IMPORTACIONES = r"""
-$out = [ordered]@{}
-$out.columnas = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CPA65'") | ForEach-Object { $_.c })
-try { $out.carpetas = Q "SELECT c.*, p.NOM_PROVEE AS NOMBRE_PROVEEDOR FROM CPA65 c LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE" }
-catch { $out.carpetas = Q "SELECT * FROM CPA65" }
-$out.renglones = Q "SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66"
-$out.despachos = Q "SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''"
-try { $out.proveedores = Q "SELECT COD_PROVEE, NOM_PROVEE FROM CPA01" } catch { $out.proveedores = @() }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_importaciones(q) -> dict:
+    out: dict = {}
+    out["columnas"] = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CPA65'")]
+    try:
+        out["carpetas"] = q("SELECT c.*, p.NOM_PROVEE AS NOMBRE_PROVEEDOR FROM CPA65 c LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE")
+    except ErrorSQL:
+        out["carpetas"] = q("SELECT * FROM CPA65")
+    out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
+    out["despachos"] = q("SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''")
+    try:
+        out["proveedores"] = q("SELECT COD_PROVEE, NOM_PROVEE FROM CPA01")
+    except ErrorSQL:
+        out["proveedores"] = []
+    return out
 VIGENCIA_IMPORTACIONES = 600
 
 
@@ -731,7 +617,7 @@ def _importaciones_local() -> dict:
     clave = ("importaciones",)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_IMPORTACIONES:
         return _cache[clave][1]
-    res = importaciones.armar(_correr(_IMPORTACIONES))
+    res = importaciones.armar(_correr(_sql_importaciones))
     _cache[clave] = (time.time(), res)
     return res
 
@@ -748,18 +634,15 @@ def importaciones_datos(forzar: bool = False) -> dict:
 # ------------------------------------------------------------------ partidas de despacho
 # Numeros de partida que nacieron de un despacho de importacion (STA08 con N_DESPACHO). Tango no deja
 # sumarles mercaderia con un ajuste; la planilla de ajuste manda esas entradas a la partida generica.
-_PARTIDAS_DESPACHO = r"""
-$out = [ordered]@{}
-$out.partidas = @((Q "SELECT DISTINCT N_PARTIDA FROM STA08 WHERE ISNULL(LTRIM(RTRIM(N_DESPACHO)), '') <> ''") | ForEach-Object { $_.N_PARTIDA })
-$out | ConvertTo-Json -Depth 3 -Compress
-"""
+def _sql_partidas_despacho(q) -> dict:
+    return {"partidas": [x.get("N_PARTIDA") for x in q("SELECT DISTINCT N_PARTIDA FROM STA08 WHERE ISNULL(LTRIM(RTRIM(N_DESPACHO)), '') <> ''")]}
 
 
 def partidas_despacho() -> frozenset:
     """Solo en el servidor de Tango (ahi se arman las planillas de ajuste); en otra PC, vacio."""
     if not es_servidor():
         return frozenset()
-    datos = _correr(_PARTIDAS_DESPACHO)
+    datos = _correr(_sql_partidas_despacho)
     v = datos.get("partidas") or []
     if isinstance(v, str):
         v = [v]
@@ -771,17 +654,22 @@ def partidas_despacho() -> frozenset:
 # saldos por partida (STA10) de Central y de las partidas que vinieron por despacho,
 # cabeceras de partidas (STA08), cantidades facturadas (CPA66), gastos de carpeta (CPA71)
 # y su reparto por partida (CPA74). Los articulos sin partidas salen de STA19.
-_VALORIZACION = r"""
-$out = [ordered]@{}
-$out.partidas = Q "SELECT ID_STA08, N_PARTIDA, N_DESPACHO, ID_CARPETA, FECHA FROM STA08"
-$out.saldos = Q "SELECT s.COD_ARTICU, s.N_PARTIDA, s.COD_DEPOSI, s.CANTIDAD, s.CANT_DESPA, s.COSTO_EX, s.ID_STA08 FROM STA10 s LEFT JOIN STA08 p ON p.ID_STA08 = s.ID_STA08 WHERE (LTRIM(RTRIM(s.COD_DEPOSI)) = '1' AND s.CANTIDAD <> 0) OR ISNULL(p.ID_CARPETA, '') <> ''"
-$out.renglones = Q "SELECT ID_CARPETA, COD_ARTICU, CANT_FACTU, CAN_EQUIVA FROM CPA66"
-$out.gastos = Q "SELECT * FROM CPA71"
-try { $out.distribucion = Q "SELECT * FROM CPA74" } catch { $out.distribucion = @() }
-$out.articulos = Q "SELECT COD_ARTICU, DESCRIPCIO FROM STA11"
-try { $out.sin_partidas = Q "SELECT * FROM STA19 WHERE LTRIM(RTRIM(COD_DEPOSI)) = '1'" } catch { $out.sin_partidas = @() }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_valorizacion(q) -> dict:
+    out: dict = {}
+    out["partidas"] = q("SELECT ID_STA08, N_PARTIDA, N_DESPACHO, ID_CARPETA, FECHA FROM STA08")
+    out["saldos"] = q("SELECT s.COD_ARTICU, s.N_PARTIDA, s.COD_DEPOSI, s.CANTIDAD, s.CANT_DESPA, s.COSTO_EX, s.ID_STA08 FROM STA10 s LEFT JOIN STA08 p ON p.ID_STA08 = s.ID_STA08 WHERE (LTRIM(RTRIM(s.COD_DEPOSI)) = '1' AND s.CANTIDAD <> 0) OR ISNULL(p.ID_CARPETA, '') <> ''")
+    out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_FACTU, CAN_EQUIVA FROM CPA66")
+    out["gastos"] = q("SELECT * FROM CPA71")
+    try:
+        out["distribucion"] = q("SELECT * FROM CPA74")
+    except ErrorSQL:
+        out["distribucion"] = []
+    out["articulos"] = q("SELECT COD_ARTICU, DESCRIPCIO FROM STA11")
+    try:
+        out["sin_partidas"] = q("SELECT * FROM STA19 WHERE LTRIM(RTRIM(COD_DEPOSI)) = '1'")
+    except ErrorSQL:
+        out["sin_partidas"] = []
+    return out
 VIGENCIA_VALORIZACION = 600
 
 
@@ -796,7 +684,7 @@ def _valorizacion_local() -> dict:
         import logging
         logging.getLogger("herramienta_tango").exception("Valorización: no se pudieron leer los costos de ingreso")
         cargados = None
-    res = valorizacion.calcular(_correr(_VALORIZACION, tiempo=180), cargados, valorizacion.leer_fisico())
+    res = valorizacion.calcular(_correr(_sql_valorizacion), cargados, valorizacion.leer_fisico())
     res["calculado"] = time.strftime("%Y-%m-%d %H:%M")
     _cache[clave] = (time.time(), res)
     return res
@@ -816,14 +704,15 @@ def valorizacion_datos(forzar: bool = False) -> dict:
 # PRECIO_NET es el precio unitario neto del renglon; PREC_ULC_E, el costo de ultima compra en
 # moneda extranjera que Tango anoto al vender. La cotizacion de la factura (COTIZ) puede no
 # existir con ese nombre: si falla, se lee sin ella.
-_VENTAS_ARTICULO = r"""
-$out = [ordered]@{}
-$desde = "FROM GVA53 r JOIN GVA12 f ON f.T_COMP = r.T_COMP AND f.N_COMP = r.N_COMP LEFT JOIN GVA14 c ON c.COD_CLIENT = f.COD_CLIENT WHERE r.COD_ARTICU = '__COD__' AND r.T_COMP IN ('FAC', 'N/C') ORDER BY f.FECHA_EMIS DESC"
-try { $out.filas = Q "SELECT TOP 120 f.FECHA_EMIS AS F_FECHA, f.COD_CLIENT AS F_CLIENTE, c.RAZON_SOCI AS F_RAZON, f.MON_CTE AS F_MON_CTE, f.COTIZ AS F_COTIZ, r.* $desde" }
-catch { $out.aviso = $_.Exception.Message
-        $out.filas = Q "SELECT TOP 120 f.FECHA_EMIS AS F_FECHA, f.COD_CLIENT AS F_CLIENTE, c.RAZON_SOCI AS F_RAZON, f.MON_CTE AS F_MON_CTE, r.* $desde" }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_ventas_articulo(q, codigo: str) -> dict:
+    out: dict = {}
+    desde = f"FROM GVA53 r JOIN GVA12 f ON f.T_COMP = r.T_COMP AND f.N_COMP = r.N_COMP LEFT JOIN GVA14 c ON c.COD_CLIENT = f.COD_CLIENT WHERE r.COD_ARTICU = '{codigo}' AND r.T_COMP IN ('FAC', 'N/C') ORDER BY f.FECHA_EMIS DESC"
+    try:
+        out["filas"] = q(f"SELECT TOP 120 f.FECHA_EMIS AS F_FECHA, f.COD_CLIENT AS F_CLIENTE, c.RAZON_SOCI AS F_RAZON, f.MON_CTE AS F_MON_CTE, f.COTIZ AS F_COTIZ, r.* {desde}")
+    except ErrorSQL as e:
+        out["aviso"] = str(e)
+        out["filas"] = q(f"SELECT TOP 120 f.FECHA_EMIS AS F_FECHA, f.COD_CLIENT AS F_CLIENTE, c.RAZON_SOCI AS F_RAZON, f.MON_CTE AS F_MON_CTE, r.* {desde}")
+    return out
 
 
 def _num(v) -> float | None:
@@ -845,7 +734,7 @@ def _ventas_articulo_local(codigo: str) -> dict:
     clave = ("ventas_articulo", codigo)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    datos = _correr(_VENTAS_ARTICULO.replace("__COD__", codigo))
+    datos = _correr(_sql_ventas_articulo, codigo)
     filas = []
     for f in _filas(datos):
         t = str(f.get("T_COMP") or "").strip()
@@ -889,21 +778,28 @@ def ventas_articulo(codigo: str) -> dict:
 # - Cuotas pendientes (GVA46, si tiene las columnas esperadas) para deuda vencida / a vencer y la
 #   operacion mas antigua. Ese calculo se muestra solo si su total coincide con el saldo de la
 #   ficha: si no coincide es que la tabla no es lo que se supone, y no se inventa el numero.
-_CUENTA_CLIENTE = r"""
-$out = [ordered]@{}
-$out.cliente = Q "SELECT * FROM GVA14 WHERE COD_CLIENT = '__CLI__'"
-if (-not $out.cliente.Count) { $out.error = 'No encontré ese cliente en la base.'; $out | ConvertTo-Json -Depth 5 -Compress; return }
-$c12 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'") | ForEach-Object { $_.c })
-$est = ''; if ($c12 -contains 'ESTADO') { $est = ', ESTADO' }
-try { $out.comprobantes = Q "SELECT T_COMP$est, COUNT(*) AS N, SUM(IMPORTE) AS IMPORTE, MIN(FECHA_EMIS) AS DESDE, MAX(FECHA_EMIS) AS HASTA FROM GVA12 WHERE COD_CLIENT = '__CLI__' AND FECHA_EMIS >= DATEADD(month, -12, CAST(GETDATE() AS date)) GROUP BY T_COMP$est" } catch { $out.comprobantes_error = $_.Exception.Message }
-$c46 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA46'") | ForEach-Object { $_.c })
-$out.gva46_columnas = $c46
-if (($c46 -contains 'FECHA_VTO') -and ($c46 -contains 'IMPORTE_VT') -and ($c46 -contains 'T_COMP') -and ($c46 -contains 'N_COMP')) {
-  $w = ''; if ($c46 -contains 'ESTADO_VTO') { $w = " AND ISNULL(v.ESTADO_VTO, '') COLLATE DATABASE_DEFAULT <> 'CAN'" }
-  try { $out.cuotas = Q "SELECT TOP 400 v.*, g.FECHA_EMIS AS F_EMIS FROM GVA46 v JOIN GVA12 g ON g.T_COMP COLLATE DATABASE_DEFAULT = v.T_COMP COLLATE DATABASE_DEFAULT AND g.N_COMP COLLATE DATABASE_DEFAULT = v.N_COMP COLLATE DATABASE_DEFAULT WHERE g.COD_CLIENT = '__CLI__'$w ORDER BY v.FECHA_VTO" } catch { $out.cuotas_error = $_.Exception.Message }
-}
-$out | ConvertTo-Json -Depth 5 -Compress
-"""
+def _sql_cuenta_cliente(q, cli: str) -> dict:
+    """cli ya validado y con las comillas duplicadas."""
+    out: dict = {}
+    out["cliente"] = q(f"SELECT * FROM GVA14 WHERE COD_CLIENT = '{cli}'")
+    if not out["cliente"]:
+        out["error"] = "No encontré ese cliente en la base."
+        return out
+    c12 = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'")]
+    est = ", ESTADO" if _contiene(c12, "ESTADO") else ""
+    try:
+        out["comprobantes"] = q(f"SELECT T_COMP{est}, COUNT(*) AS N, SUM(IMPORTE) AS IMPORTE, MIN(FECHA_EMIS) AS DESDE, MAX(FECHA_EMIS) AS HASTA FROM GVA12 WHERE COD_CLIENT = '{cli}' AND FECHA_EMIS >= DATEADD(month, -12, CAST(GETDATE() AS date)) GROUP BY T_COMP{est}")
+    except ErrorSQL as e:
+        out["comprobantes_error"] = str(e)
+    c46 = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA46'")]
+    out["gva46_columnas"] = c46
+    if all(_contiene(c46, c) for c in ("FECHA_VTO", "IMPORTE_VT", "T_COMP", "N_COMP")):
+        w = " AND ISNULL(v.ESTADO_VTO, '') COLLATE DATABASE_DEFAULT <> 'CAN'" if _contiene(c46, "ESTADO_VTO") else ""
+        try:
+            out["cuotas"] = q(f"SELECT TOP 400 v.*, g.FECHA_EMIS AS F_EMIS FROM GVA46 v JOIN GVA12 g ON g.T_COMP COLLATE DATABASE_DEFAULT = v.T_COMP COLLATE DATABASE_DEFAULT AND g.N_COMP COLLATE DATABASE_DEFAULT = v.N_COMP COLLATE DATABASE_DEFAULT WHERE g.COD_CLIENT = '{cli}'{w} ORDER BY v.FECHA_VTO")
+        except ErrorSQL as e:
+            out["cuotas_error"] = str(e)
+    return out
 
 _COD_CLIENTE = re.compile(r"[A-Za-z0-9 ._/\-]{1,15}")
 VIGENCIA_CUENTA = 120
@@ -990,7 +886,7 @@ def _cuenta_cliente_local(codigo: str) -> dict:
     clave = ("cuenta", codigo)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_CUENTA:
         return _cache[clave][1]
-    datos = _correr(_CUENTA_CLIENTE.replace("__CLI__", codigo.replace("'", "''")), tiempo=90)
+    datos = _correr(_sql_cuenta_cliente, codigo.replace("'", "''"))
     if datos.get("error"):
         return {"error": datos["error"]}
     res = armar_cuenta(datos)
@@ -1013,66 +909,74 @@ def cuenta_cliente(codigo: str) -> dict:
 # Compras: se buscan las tablas CPA con columnas de cuenta y de comprobante, y se
 # muestra lo que tengan para esos comprobantes. Sirve para que Estela diga que cuentas
 # son costo (derechos, tasa de estadistica) y cuales no (IVA, percepciones).
-_ADUANA = r"""
-$out = [ordered]@{}
-function E($v) { ([string]$v).Replace("'", "''") }
-$out.carpetas = Q "SELECT * FROM CPA65 WHERE RIGHT(RTRIM(ID_CARPETA), 8) = '__CARPETA8__'"
-$ids = @($out.carpetas | ForEach-Object { "'" + (E $_.ID_CARPETA) + "'" })
-if (-not $ids.Count) { $out.error = 'No encontré esa carpeta.'; $out | ConvertTo-Json -Depth 5 -Compress; return }
-$lista = $ids -join ','
-$out.despachos = Q "SELECT DISTINCT N_DESPACHO, FECHA FROM STA08 WHERE ID_CARPETA IN ($lista)"
-try { $out.cpa77 = Q "SELECT * FROM CPA77 WHERE ID_CARPETA IN ($lista)" } catch { $out.cpa77 = @(); $out.cpa77_error = $_.Exception.Message }
-$out.proveedores_aduana = Q "SELECT COD_PROVEE, NOM_PROVEE FROM CPA01 WHERE NOM_PROVEE LIKE '%ADUANA%' OR NOM_PROVEE LIKE '%A.F.I.P%' OR NOM_PROVEE LIKE '%AFIP%' OR NOM_PROVEE LIKE '%ARCA%'"
-$prov = @($out.proveedores_aduana | ForEach-Object { "'" + (E $_.COD_PROVEE) + "'" })
-# Comprobantes: los de CPA77 y los de Aduana dentro de los 60 dias del despacho
-$conds = @()
-foreach ($r in $out.cpa77) {
-  $p = $r.PSObject.Properties
-  if ($p['T_COMP'] -and $p['N_COMP']) {
-    $c = "(T_COMP = '" + (E $r.T_COMP) + "' AND N_COMP = '" + (E $r.N_COMP) + "'"
-    if ($p['COD_PROVEE'] -and $r.COD_PROVEE) { $c += " AND COD_PROVEE = '" + (E $r.COD_PROVEE) + "'" }
-    $conds += $c + ")"
-  }
-}
-$fechas = @($out.despachos | Where-Object { $_.FECHA } | ForEach-Object { $_.FECHA })
-if ($prov.Count -and $fechas.Count) {
-  $f = ($fechas | Sort-Object)[0]
-  $conds += "(COD_PROVEE IN (" + ($prov -join ',') + ") AND FECHA_EMIS BETWEEN DATEADD(day, -60, '$f') AND DATEADD(day, 60, '$f'))"
-}
-$out.comprobantes = @()
-if ($conds.Count) {
-  try { $out.comprobantes = Q ("SELECT TOP 40 * FROM CPA04 WHERE " + ($conds -join ' OR ') + " ORDER BY FECHA_EMIS") }
-  catch { $out.comprobantes_error = $_.Exception.Message
-          $sinFecha = @($conds | Where-Object { $_ -notmatch 'FECHA_EMIS' })
-          if ($sinFecha.Count) { $out.comprobantes = Q ("SELECT TOP 40 * FROM CPA04 WHERE " + ($sinFecha -join ' OR ')) } }
-}
-# Tablas de Compras con cuenta contable y comprobante
-$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'CPA%' OR TABLE_NAME LIKE 'CP_%'"
-$porTabla = @{}
-foreach ($x in $cols) { if (-not $porTabla[$x.t]) { $porTabla[$x.t] = New-Object System.Collections.Generic.List[string] }; $porTabla[$x.t].Add($x.c) }
-$out.tablas_con_cuenta = @()
-$out.imputaciones = [ordered]@{}
-foreach ($t in ($porTabla.Keys | Sort-Object)) {
-  $c = $porTabla[$t]
-  $cuenta = @($c | Where-Object { $_ -match 'CTA|CUENTA' })
-  if (-not $cuenta.Count) { continue }
-  $out.tablas_con_cuenta += [pscustomobject]@{ tabla = $t; cuentas = ($cuenta -join ', '); columnas = $c.Count }
-  if (-not ($c -contains 'N_COMP' -and $c -contains 'T_COMP')) { continue }
-  $w = @()
-  foreach ($k in $out.comprobantes) {
-    $x = "(T_COMP = '" + (E $k.T_COMP) + "' AND N_COMP = '" + (E $k.N_COMP) + "'"
-    if ($c -contains 'COD_PROVEE') { $x += " AND COD_PROVEE = '" + (E $k.COD_PROVEE) + "'" }
-    $w += $x + ")"
-  }
-  if (-not $w.Count) { continue }
-  try { $out.imputaciones[$t] = Q ("SELECT TOP 200 * FROM $t WHERE " + ($w -join ' OR ')) }
-  catch { $out.imputaciones[$t] = @([pscustomobject]@{ error = $_.Exception.Message }) }
-}
-# Plan de cuentas, si esta en esta base (para poner nombre a las cuentas)
-$plan = Q "SELECT TOP 1 TABLE_NAME AS t FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME IN ('CPA92','CPA92B','GVA65','CO_CUENTA','CUENTAS')"
-$out.plan_tabla = if ($plan.Count) { $plan[0].t } else { $null }
-$out | ConvertTo-Json -Depth 5 -Compress
-"""
+def _sql_aduana(q, carpeta8: str) -> dict:
+    out: dict = {}
+    out["carpetas"] = q(f"SELECT * FROM CPA65 WHERE RIGHT(RTRIM(ID_CARPETA), 8) = '{carpeta8}'")
+    ids = ["'" + _E(x.get("ID_CARPETA")) + "'" for x in out["carpetas"]]
+    if not ids:
+        out["error"] = "No encontré esa carpeta."
+        return out
+    lista = ",".join(ids)
+    out["despachos"] = q(f"SELECT DISTINCT N_DESPACHO, FECHA FROM STA08 WHERE ID_CARPETA IN ({lista})")
+    try:
+        out["cpa77"] = q(f"SELECT * FROM CPA77 WHERE ID_CARPETA IN ({lista})")
+    except ErrorSQL as e:
+        out["cpa77"] = []
+        out["cpa77_error"] = str(e)
+    out["proveedores_aduana"] = q("SELECT COD_PROVEE, NOM_PROVEE FROM CPA01 WHERE NOM_PROVEE LIKE '%ADUANA%' OR NOM_PROVEE LIKE '%A.F.I.P%' OR NOM_PROVEE LIKE '%AFIP%' OR NOM_PROVEE LIKE '%ARCA%'")
+    prov = ["'" + _E(x.get("COD_PROVEE")) + "'" for x in out["proveedores_aduana"]]
+    # Comprobantes: los de CPA77 y los de Aduana dentro de los 60 dias del despacho
+    conds = []
+    for r in out["cpa77"]:
+        if "T_COMP" in r and "N_COMP" in r:
+            c = f"(T_COMP = '{_E(r['T_COMP'])}' AND N_COMP = '{_E(r['N_COMP'])}'"
+            if r.get("COD_PROVEE"):
+                c += f" AND COD_PROVEE = '{_E(r['COD_PROVEE'])}'"
+            conds.append(c + ")")
+    fechas = [d["FECHA"] for d in out["despachos"] if d.get("FECHA")]
+    if prov and fechas:
+        f = sorted(str(x) for x in fechas)[0]
+        conds.append(f"(COD_PROVEE IN ({','.join(prov)}) AND FECHA_EMIS BETWEEN DATEADD(day, -60, '{_E(f)}') AND DATEADD(day, 60, '{_E(f)}'))")
+    out["comprobantes"] = []
+    if conds:
+        try:
+            out["comprobantes"] = q("SELECT TOP 40 * FROM CPA04 WHERE " + " OR ".join(conds) + " ORDER BY FECHA_EMIS")
+        except ErrorSQL as e:
+            out["comprobantes_error"] = str(e)
+            sin_fecha = [c for c in conds if "FECHA_EMIS" not in c.upper()]
+            if sin_fecha:
+                out["comprobantes"] = q("SELECT TOP 40 * FROM CPA04 WHERE " + " OR ".join(sin_fecha))
+    # Tablas de Compras con cuenta contable y comprobante
+    cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'CPA%' OR TABLE_NAME LIKE 'CP_%'")
+    por_tabla: dict[str, list[str]] = {}
+    for x in cols:
+        por_tabla.setdefault(str(x.get("t") or ""), []).append(str(x.get("c") or ""))
+    out["tablas_con_cuenta"] = []
+    out["imputaciones"] = {}
+    for t in sorted(por_tabla, key=str.upper):
+        c = por_tabla[t]
+        cuenta = [k for k in c if re.search("CTA|CUENTA", k, re.I)]
+        if not cuenta:
+            continue
+        out["tablas_con_cuenta"].append({"tabla": t, "cuentas": ", ".join(cuenta), "columnas": len(c)})
+        if not (_contiene(c, "N_COMP") and _contiene(c, "T_COMP")):
+            continue
+        w = []
+        for k in out["comprobantes"]:
+            x = f"(T_COMP = '{_E(k.get('T_COMP'))}' AND N_COMP = '{_E(k.get('N_COMP'))}'"
+            if _contiene(c, "COD_PROVEE"):
+                x += f" AND COD_PROVEE = '{_E(k.get('COD_PROVEE'))}'"
+            w.append(x + ")")
+        if not w:
+            continue
+        try:
+            out["imputaciones"][t] = q(f"SELECT TOP 200 * FROM {t} WHERE " + " OR ".join(w))
+        except ErrorSQL as e:
+            out["imputaciones"][t] = [{"error": str(e)}]
+    # Plan de cuentas, si esta en esta base (para poner nombre a las cuentas)
+    plan = q("SELECT TOP 1 TABLE_NAME AS t FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME IN ('CPA92','CPA92B','GVA65','CO_CUENTA','CUENTAS')")
+    out["plan_tabla"] = plan[0].get("t") if plan else None
+    return out
 
 
 def _sin_vacios(fila: dict) -> dict:
@@ -1083,7 +987,7 @@ def _aduana_local(carpeta: int) -> dict:
     carpeta = int(carpeta)
     if not 0 < carpeta < 10 ** 8:
         raise ValueError("Número de carpeta inválido.")
-    datos = _correr(_ADUANA.replace("__CARPETA8__", f"{carpeta:08d}"), tiempo=120)
+    datos = _correr(_sql_aduana, f"{carpeta:08d}")
     for k in ("carpetas", "despachos", "cpa77", "proveedores_aduana", "comprobantes", "tablas_con_cuenta"):
         v = datos.get(k)
         datos[k] = [] if v is None else (v if isinstance(v, list) else [v])
@@ -1104,25 +1008,23 @@ def aduana_carpeta(carpeta: int) -> dict:
 # ------------------------------------------------------------------ cotizaciones nuevas (para precios automaticos)
 # Cabecera (GVA08) y renglones (GVA09) de las cotizaciones con ID mayor a uno dado. Los renglones se
 # unen por ID_GVA08 si existe esa columna en GVA09; si no, por talonario y numero.
-_COTIZACIONES_DESDE = r"""
-$out = [ordered]@{}
-$out.maximo = (Q "SELECT ISNULL(MAX(ID_GVA08), 0) AS m FROM GVA08")[0].m
-$out.cabeceras = Q "SELECT TOP 60 * FROM GVA08 WHERE ID_GVA08 > __DESDE__ ORDER BY ID_GVA08 DESC"
-$cols = @(Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA09'" | ForEach-Object { $_.c })
-if ($out.cabeceras.Count) {
-  $ids = ($out.cabeceras | ForEach-Object { [int]$_.ID_GVA08 }) -join ','
-  if ($cols -contains 'ID_GVA08') {
-    $out.renglones = Q "SELECT r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA09 r LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.ID_GVA08 IN ($ids)"
-  } else {
-    $out.renglones = Q "SELECT q.ID_GVA08 AS ID_GVA08, r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA09 r JOIN GVA08 q ON q.N_COTIZ COLLATE DATABASE_DEFAULT = r.N_COTIZ COLLATE DATABASE_DEFAULT LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE q.ID_GVA08 IN ($ids)"
-  }
-} else { $out.renglones = @() }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_cotizaciones_desde(q, desde_id: int) -> dict:
+    out: dict = {}
+    out["maximo"] = _primero(q("SELECT ISNULL(MAX(ID_GVA08), 0) AS m FROM GVA08"), "m")
+    out["cabeceras"] = q(f"SELECT TOP 60 * FROM GVA08 WHERE ID_GVA08 > {desde_id} ORDER BY ID_GVA08 DESC")
+    cols = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA09'")]
+    out["renglones"] = []
+    if out["cabeceras"]:
+        ids = ",".join(str(int(x.get("ID_GVA08") or 0)) for x in out["cabeceras"])
+        if _contiene(cols, "ID_GVA08"):
+            out["renglones"] = q(f"SELECT r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA09 r LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.ID_GVA08 IN ({ids})")
+        else:
+            out["renglones"] = q(f"SELECT q.ID_GVA08 AS ID_GVA08, r.*, a.DESCRIPCIO AS DESC_ARTICULO FROM GVA09 r JOIN GVA08 q ON q.N_COTIZ COLLATE DATABASE_DEFAULT = r.N_COTIZ COLLATE DATABASE_DEFAULT LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE q.ID_GVA08 IN ({ids})")
+    return out
 
 
 def _cotizaciones_desde_local(desde_id: int) -> dict:
-    datos = _correr(_COTIZACIONES_DESDE.replace("__DESDE__", str(int(desde_id))))
+    datos = _correr(_sql_cotizaciones_desde, int(desde_id))
     renglones: dict[int, list[dict]] = {}
     for r in _como_lista(datos.get("renglones")):
         precio = _num(_campo(r, "PRECIO", "PRECIO_LISTA", "PRECIO_PAN"))
@@ -1152,31 +1054,41 @@ def cotizaciones_desde(desde_id: int) -> dict:
 # Dada una partida o un despacho: en que partidas quedo (STA08), cuanto queda y donde (STA10) y
 # todos los comprobantes que la movieron, con su cliente o proveedor. La tabla que une renglon de
 # stock con partida cambia entre versiones: se busca igual que en _RENGLONES_REMITO. Solo lectura.
-_TRAZA_PARTIDA = r"""
-$out = [ordered]@{}
-$en = "SELECT N_PARTIDA FROM STA08 WHERE N_PARTIDA = '__P__' OR N_DESPACHO = '__P__' UNION SELECT '__P__'"
-try { $out.partidas = Q "SELECT TOP 60 * FROM STA08 WHERE N_PARTIDA = '__P__' OR N_DESPACHO = '__P__'" }
-catch { $out.partidas = @(); $out.partidas_error = $_.Exception.Message }
-try { $out.saldos = Q "SELECT s.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, s.N_PARTIDA AS N_PARTIDA, d.NOMBRE_SUC AS DEPOSITO, s.CANTIDAD AS CANTIDAD FROM STA10 s LEFT JOIN STA11 a ON a.COD_ARTICU = s.COD_ARTICU LEFT JOIN STA22 d ON d.COD_SUCURS = s.COD_DEPOSI WHERE s.N_PARTIDA IN ($en)" }
-catch { $out.saldos = @(); $out.saldos_error = $_.Exception.Message }
-$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'STA%' AND COLUMN_NAME IN ('ID_STA14','N_PARTIDA','NCOMP_IN_S','TCOMP_IN_S','COD_ARTICU','CANTIDAD','TIPO_MOV')"
-$tiene = { param($t, $c) [bool]($cols | Where-Object { $_.t -eq $t -and $_.c -eq $c }) }
-$tp = @($cols | Where-Object { $_.c -eq 'N_PARTIDA' -and $_.t -ne 'STA20' -and $_.t -ne 'STA08' -and $_.t -ne 'STA10' } | ForEach-Object { $_.t } | Select-Object -Unique |
-        Where-Object { (& $tiene $_ 'NCOMP_IN_S') -and (& $tiene $_ 'TCOMP_IN_S') -and (& $tiene $_ 'COD_ARTICU') -and (& $tiene $_ 'CANTIDAD') })
-$out.tabla = if ($tp.Count) { $tp[0] } else { $null }
-if ($tp.Count) {
-  $t = $tp[0]
-  $u20 = if (& $tiene 'STA20' 'ID_STA14') { "r.ID_STA14 = c.ID_STA14" } else { "r.TCOMP_IN_S = c.TCOMP_IN_S AND r.NCOMP_IN_S = c.NCOMP_IN_S" }
-  $tipo = if (& $tiene $t 'TIPO_MOV') { "x.TIPO_MOV" } else { "(SELECT TOP 1 r.TIPO_MOV FROM STA20 r WHERE $u20 AND r.COD_ARTICU = x.COD_ARTICU)" }
-  $sel = "SELECT TOP 1000 x.COD_ARTICU AS COD_ARTICU, x.N_PARTIDA AS N_PARTIDA, x.CANTIDAD AS CANTIDAD, $tipo AS TIPO_MOV, c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, c.COD_PRO_CL AS COD_TERCERO"
-  $de = " FROM $t x JOIN STA14 c ON c.TCOMP_IN_S = x.TCOMP_IN_S AND c.NCOMP_IN_S = x.NCOMP_IN_S"
-  $donde = " WHERE x.N_PARTIDA IN ($en) ORDER BY c.FECHA_MOV DESC"
-  try { $out.movimientos = Q ($sel + ", g.RAZON_SOCI AS CLIENTE, pr.NOM_PROVEE AS PROVEEDOR, a.DESCRIPCIO AS DESCRIPCION" + $de + " LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 pr ON pr.COD_PROVEE = c.COD_PRO_CL LEFT JOIN STA11 a ON a.COD_ARTICU = x.COD_ARTICU" + $donde) }
-  catch { $out.aviso = $_.Exception.Message
-    try { $out.movimientos = Q ($sel + $de + $donde) } catch { $out.movimientos = @(); $out.movimientos_error = $_.Exception.Message } }
-} else { $out.movimientos = @() }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_traza_partida(q, p: str) -> dict:
+    out: dict = {}
+    en = f"SELECT N_PARTIDA FROM STA08 WHERE N_PARTIDA = '{p}' OR N_DESPACHO = '{p}' UNION SELECT '{p}'"
+    try:
+        out["partidas"] = q(f"SELECT TOP 60 * FROM STA08 WHERE N_PARTIDA = '{p}' OR N_DESPACHO = '{p}'")
+    except ErrorSQL as e:
+        out["partidas"] = []
+        out["partidas_error"] = str(e)
+    try:
+        out["saldos"] = q(f"SELECT s.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, s.N_PARTIDA AS N_PARTIDA, d.NOMBRE_SUC AS DEPOSITO, s.CANTIDAD AS CANTIDAD FROM STA10 s LEFT JOIN STA11 a ON a.COD_ARTICU = s.COD_ARTICU LEFT JOIN STA22 d ON d.COD_SUCURS = s.COD_DEPOSI WHERE s.N_PARTIDA IN ({en})")
+    except ErrorSQL as e:
+        out["saldos"] = []
+        out["saldos_error"] = str(e)
+    cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'STA%' AND COLUMN_NAME IN ('ID_STA14','N_PARTIDA','NCOMP_IN_S','TCOMP_IN_S','COD_ARTICU','CANTIDAD','TIPO_MOV')")
+    tiene = _tiene(cols)
+    tp = _tabla_partidas(cols, ("STA20", "STA08", "STA10"))
+    out["tabla"] = tp[0] if tp else None
+    out["movimientos"] = []
+    if tp:
+        t = tp[0]
+        u20 = "r.ID_STA14 = c.ID_STA14" if tiene("STA20", "ID_STA14") else "r.TCOMP_IN_S = c.TCOMP_IN_S AND r.NCOMP_IN_S = c.NCOMP_IN_S"
+        tipo = "x.TIPO_MOV" if tiene(t, "TIPO_MOV") else f"(SELECT TOP 1 r.TIPO_MOV FROM STA20 r WHERE {u20} AND r.COD_ARTICU = x.COD_ARTICU)"
+        sel = f"SELECT TOP 1000 x.COD_ARTICU AS COD_ARTICU, x.N_PARTIDA AS N_PARTIDA, x.CANTIDAD AS CANTIDAD, {tipo} AS TIPO_MOV, c.T_COMP AS T_COMP, c.N_COMP AS N_COMP, c.FECHA_MOV AS FECHA, c.COD_PRO_CL AS COD_TERCERO"
+        de = f" FROM {t} x JOIN STA14 c ON c.TCOMP_IN_S = x.TCOMP_IN_S AND c.NCOMP_IN_S = x.NCOMP_IN_S"
+        donde = f" WHERE x.N_PARTIDA IN ({en}) ORDER BY c.FECHA_MOV DESC"
+        try:
+            out["movimientos"] = q(sel + ", g.RAZON_SOCI AS CLIENTE, pr.NOM_PROVEE AS PROVEEDOR, a.DESCRIPCIO AS DESCRIPCION" + de + " LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 pr ON pr.COD_PROVEE = c.COD_PRO_CL LEFT JOIN STA11 a ON a.COD_ARTICU = x.COD_ARTICU" + donde)
+        except ErrorSQL as e:
+            out["aviso"] = str(e)
+            try:
+                out["movimientos"] = q(sel + de + donde)
+            except ErrorSQL as e2:
+                out["movimientos"] = []
+                out["movimientos_error"] = str(e2)
+    return out
 _PARTIDA = re.compile(r"[A-Za-z0-9 ._/\-]{1,30}")
 _SALIDAS = {"FAC", "REM", "EGR", "DEV"}     # si no se sabe el TIPO_MOV
 
@@ -1240,7 +1152,7 @@ def _traza_partida_local(texto: str) -> dict:
     clave = ("traza", texto.upper())
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    res = armar_traza(_correr(_TRAZA_PARTIDA.replace("__P__", texto)), texto)
+    res = armar_traza(_correr(_sql_traza_partida, texto), texto)
     _cache[clave] = (time.time(), res)
     return res
 
@@ -1260,26 +1172,24 @@ def traza_partida(texto: str) -> dict:
 # Cuanto entro y salio de un articulo en un periodo, agrupado por comprobante y por cliente o
 # proveedor (todo el periodo, sumado en SQL), y el detalle de los ultimos movimientos. Mismas uniones
 # que _MOVIMIENTOS, de la mas completa a la mas simple. Solo lectura.
-_TRAZA_ARTICULO = r"""
-$out = [ordered]@{}
-$fil = "r.COD_ARTICU = '__COD__' AND c.FECHA_MOV >= '__DESDE__' AND c.FECHA_MOV < '__HASTA__'"
-$uniones = @(
-  @{ de = "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PRO_CL"; nombres = "MAX(g.RAZON_SOCI) AS CLIENTE, MAX(p.NOM_PROVEE) AS PROVEEDOR"; nom1 = "g.RAZON_SOCI AS CLIENTE, p.NOM_PROVEE AS PROVEEDOR" },
-  @{ de = "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL"; nombres = "MAX(g.RAZON_SOCI) AS CLIENTE"; nom1 = "g.RAZON_SOCI AS CLIENTE" },
-  @{ de = "FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S"; nombres = "MAX(c.COD_PRO_CL) AS COD2"; nom1 = "c.COD_PRO_CL AS COD2" }
-)
-$ultimo = ''
-foreach ($u in $uniones) {
-  try {
-    $out.grupos = Q ("SELECT c.T_COMP AS T_COMP, r.TIPO_MOV AS TIPO_MOV, c.COD_PRO_CL AS COD, " + $u.nombres + ", SUM(ABS(r.CANTIDAD)) AS CANTIDAD, COUNT(DISTINCT c.N_COMP) AS COMPROBANTES, COUNT(*) AS RENGLONES, MIN(c.FECHA_MOV) AS PRIMERA, MAX(c.FECHA_MOV) AS ULTIMA " + $u.de + " WHERE $fil GROUP BY c.T_COMP, r.TIPO_MOV, c.COD_PRO_CL")
-    $out.movimientos = Q ("SELECT TOP __N__ c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, " + $u.nom1 + ", r.* " + $u.de + " WHERE $fil ORDER BY c.FECHA_MOV DESC, c.N_COMP DESC")
-    $out.consulta = [array]::IndexOf($uniones, $u)
-    break
-  } catch { $ultimo = $_.Exception.Message }
-}
-if (-not $out.Contains('consulta')) { throw "Trazabilidad: $ultimo" }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_traza_articulo(q, codigo: str, desde: str, hasta_excl: str) -> dict:
+    out: dict = {}
+    fil = f"r.COD_ARTICU = '{codigo}' AND c.FECHA_MOV >= '{desde}' AND c.FECHA_MOV < '{hasta_excl}'"
+    uniones = [
+        {"de": "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PRO_CL", "nombres": "MAX(g.RAZON_SOCI) AS CLIENTE, MAX(p.NOM_PROVEE) AS PROVEEDOR", "nom1": "g.RAZON_SOCI AS CLIENTE, p.NOM_PROVEE AS PROVEEDOR"},
+        {"de": "FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 LEFT JOIN GVA14 g ON g.COD_CLIENT = c.COD_PRO_CL", "nombres": "MAX(g.RAZON_SOCI) AS CLIENTE", "nom1": "g.RAZON_SOCI AS CLIENTE"},
+        {"de": "FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S", "nombres": "MAX(c.COD_PRO_CL) AS COD2", "nom1": "c.COD_PRO_CL AS COD2"},
+    ]
+    ultimo = ""
+    for i, u in enumerate(uniones):
+        try:
+            out["grupos"] = q("SELECT c.T_COMP AS T_COMP, r.TIPO_MOV AS TIPO_MOV, c.COD_PRO_CL AS COD, " + u["nombres"] + ", SUM(ABS(r.CANTIDAD)) AS CANTIDAD, COUNT(DISTINCT c.N_COMP) AS COMPROBANTES, COUNT(*) AS RENGLONES, MIN(c.FECHA_MOV) AS PRIMERA, MAX(c.FECHA_MOV) AS ULTIMA " + u["de"] + f" WHERE {fil} GROUP BY c.T_COMP, r.TIPO_MOV, c.COD_PRO_CL")
+            out["movimientos"] = q(f"SELECT TOP {MAX_MOVIMIENTOS_TRAZA} c.T_COMP AS C_T_COMP, c.N_COMP AS C_N_COMP, c.FECHA_MOV AS C_FECHA, c.COD_PRO_CL AS C_COD, " + u["nom1"] + ", r.* " + u["de"] + f" WHERE {fil} ORDER BY c.FECHA_MOV DESC, c.N_COMP DESC")
+            out["consulta"] = i
+            return out
+        except ErrorSQL as e:
+            ultimo = str(e)
+    raise ErrorSQL(f"Trazabilidad: {ultimo}")
 MAX_MOVIMIENTOS_TRAZA = 500
 _TRANSFERENCIAS = {"TRA", "TRF"}
 _AJUSTES = {"AJU", "TIN"}
@@ -1389,9 +1299,7 @@ def _traza_articulo_local(codigo: str, desde: str, hasta: str) -> dict:
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
     hasta_excl = (date.fromisoformat(hasta) + timedelta(days=1)).isoformat()
-    sql = (_TRAZA_ARTICULO.replace("__COD__", codigo).replace("__DESDE__", desde).replace("__HASTA__", hasta_excl)
-           .replace("__N__", str(MAX_MOVIMIENTOS_TRAZA)))
-    res = armar_traza_articulo(_correr(sql, 90), codigo, desde, hasta)
+    res = armar_traza_articulo(_correr(_sql_traza_articulo, codigo, desde, hasta_excl), codigo, desde, hasta)
     _cache[clave] = (time.time(), res)
     return res
 
@@ -1412,31 +1320,31 @@ def traza_articulo(codigo: str, desde: str = "", hasta: str = "") -> dict:
 # Cabeceras (CPA35) y renglones (CPA36) de las ordenes de compra a proveedores. Los nombres de
 # columna no estan documentados y cambian entre versiones: se traen todas y se eligen en Python.
 # Si las tablas no estan, se devuelven las que tienen "ORDEN" en algun nombre de columna.
-_ORDENES_COMPRA = r"""
-$out = [ordered]@{}
-$cols = Q "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('CPA35','CPA36')"
-$out.columnas_cab = @($cols | Where-Object { $_.t -eq 'CPA35' } | ForEach-Object { $_.c })
-$out.columnas_ren = @($cols | Where-Object { $_.t -eq 'CPA36' } | ForEach-Object { $_.c })
-if (-not $out.columnas_cab.Count -or -not $out.columnas_ren.Count) {
-  $out.candidatas = @((Q "SELECT DISTINCT TABLE_NAME AS t FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'CPA%' AND COLUMN_NAME LIKE '%ORDEN%'") | ForEach-Object { $_.t })
-} else {
-$comunes = @($out.columnas_cab | Where-Object { $out.columnas_ren -contains $_ })
-$enlace = @('ID_CPA35', 'N_ORDEN_CO', 'NRO_ORDEN', 'N_ORDEN') | Where-Object { $comunes -contains $_ } | Select-Object -First 1
-if (-not $enlace) { $enlace = $comunes | Where-Object { $_ -like '*ORDEN*' } | Select-Object -First 1 }
-$out.enlace = $enlace
-$fecha = @('FEC_EMISIO', 'FECHA_EMIS', 'FECHA_ORDE', 'FECHA') | Where-Object { $out.columnas_cab -contains $_ } | Select-Object -First 1
-$filtro = if ($fecha) { "WHERE $fecha >= DATEADD(month, -24, GETDATE()) ORDER BY $fecha DESC" } else { "ORDER BY 1 DESC" }
-$prov = if ($out.columnas_cab -contains 'COD_PROVEE') { ", p.NOM_PROVEE AS NOMBRE_PROVEEDOR" } else { "" }
-$jprov = if ($prov) { " LEFT JOIN CPA01 p ON p.COD_PROVEE = h.COD_PROVEE" } else { "" }
-$out.cabeceras = Q "SELECT TOP 1500 h.*$prov FROM CPA35 h$jprov $filtro"
-if ($enlace) {
-  $art = if ($out.columnas_ren -contains 'COD_ARTICU') { ", a.DESCRIPCIO AS DESC_ARTICULO" } else { "" }
-  $jart = if ($art) { " LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU" } else { "" }
-  $out.renglones = Q "SELECT r.*$art FROM CPA36 r$jart JOIN (SELECT TOP 1500 $enlace AS ENLACE_OC FROM CPA35 $filtro) h ON h.ENLACE_OC = r.$enlace"
-} else { $out.renglones = @() }
-}
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_ordenes_compra(q) -> dict:
+    out: dict = {}
+    cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('CPA35','CPA36')")
+    out["columnas_cab"] = [x.get("c") for x in cols if str(x.get("t") or "").upper() == "CPA35"]
+    out["columnas_ren"] = [x.get("c") for x in cols if str(x.get("t") or "").upper() == "CPA36"]
+    cab, ren = out["columnas_cab"], out["columnas_ren"]
+    if not cab or not ren:
+        out["candidatas"] = [x.get("t") for x in q("SELECT DISTINCT TABLE_NAME AS t FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'CPA%' AND COLUMN_NAME LIKE '%ORDEN%'")]
+        return out
+    comunes = [c for c in cab if _contiene(ren, c)]
+    enlace = next((e for e in ("ID_CPA35", "N_ORDEN_CO", "NRO_ORDEN", "N_ORDEN") if _contiene(comunes, e)), None)
+    if not enlace:
+        enlace = next((c for c in comunes if "ORDEN" in str(c).upper()), None)
+    out["enlace"] = enlace
+    fecha = next((f for f in ("FEC_EMISIO", "FECHA_EMIS", "FECHA_ORDE", "FECHA") if _contiene(cab, f)), None)
+    filtro = f"WHERE {fecha} >= DATEADD(month, -24, GETDATE()) ORDER BY {fecha} DESC" if fecha else "ORDER BY 1 DESC"
+    prov = ", p.NOM_PROVEE AS NOMBRE_PROVEEDOR" if _contiene(cab, "COD_PROVEE") else ""
+    jprov = " LEFT JOIN CPA01 p ON p.COD_PROVEE = h.COD_PROVEE" if prov else ""
+    out["cabeceras"] = q(f"SELECT TOP 1500 h.*{prov} FROM CPA35 h{jprov} {filtro}")
+    out["renglones"] = []
+    if enlace:
+        art = ", a.DESCRIPCIO AS DESC_ARTICULO" if _contiene(ren, "COD_ARTICU") else ""
+        jart = " LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU" if art else ""
+        out["renglones"] = q(f"SELECT r.*{art} FROM CPA36 r{jart} JOIN (SELECT TOP 1500 {enlace} AS ENLACE_OC FROM CPA35 {filtro}) h ON h.ENLACE_OC = r.{enlace}")
+    return out
 VIGENCIA_ORDENES = 300
 
 
@@ -1518,7 +1426,7 @@ def _ordenes_compra_local() -> dict:
     clave = ("ordenes_compra",)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_ORDENES:
         return _cache[clave][1]
-    res = armar_ordenes(_correr(_ORDENES_COMPRA, 90))
+    res = armar_ordenes(_correr(_sql_ordenes_compra))
     _cache[clave] = (time.time(), res)
     return res
 
@@ -1538,25 +1446,33 @@ def ordenes_compra(forzar: bool = False) -> dict:
 # ------------------------------------------------------------------ descuentos en facturas
 # Facturas (GVA12) y renglones (GVA53) de los ultimos dias con bonificacion mayor o igual a un
 # porcentaje. El nombre de la columna de bonificacion se busca entre los conocidos.
-_DESCUENTOS = r"""
-$out = [ordered]@{}
-$c12 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'") | ForEach-Object { $_.c })
-$c53 = @((Q "SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA53'") | ForEach-Object { $_.c })
-$cb = @('PORC_BONIF', 'PORC_BONI', 'PORC_DESC', 'PORC_DTO') | Where-Object { $c12 -contains $_ } | Select-Object -First 1
-$rb = @('PORC_BONIF', 'BONIFICACI', 'PORC_BONI', 'PORC_DESC', 'PORC_DTO') | Where-Object { $c53 -contains $_ } | Select-Object -First 1
-$out.col_cab = $cb; $out.col_ren = $rb
-$out.parecidas = @($c12 + $c53 | Where-Object { $_ -like '*BONIF*' -or $_ -like '*DESC*' -or $_ -like '*DTO*' } | Select-Object -Unique)
-$desde = "DATEADD(day, -__DIAS__, GETDATE())"
-if ($cb) {
-  try { $out.cabeceras = Q "SELECT TOP 300 f.T_COMP AS T_COMP, f.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, f.$cb AS PORC, f.* FROM GVA12 f LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT WHERE f.T_COMP = 'FAC' AND f.FECHA_EMIS >= $desde AND f.$cb >= __UMBRAL__ ORDER BY f.FECHA_EMIS DESC" }
-  catch { $out.cabeceras = @(); $out.error_cab = $_.Exception.Message }
-}
-if ($rb) {
-  try { $out.renglones = Q "SELECT TOP 500 r.T_COMP AS T_COMP, r.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, r.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, r.$rb AS PORC, f.MON_CTE AS MON_CTE, r.* FROM GVA53 r JOIN GVA12 f ON f.T_COMP = r.T_COMP AND f.N_COMP = r.N_COMP LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.T_COMP = 'FAC' AND f.FECHA_EMIS >= $desde AND r.$rb >= __UMBRAL__ ORDER BY f.FECHA_EMIS DESC" }
-  catch { $out.renglones = @(); $out.error_ren = $_.Exception.Message }
-}
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_descuentos(q, dias: int, umbral: float) -> dict:
+    out: dict = {}
+    c12 = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA12'")]
+    c53 = [x.get("c") for x in q("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'GVA53'")]
+    cb = next((c for c in ("PORC_BONIF", "PORC_BONI", "PORC_DESC", "PORC_DTO") if _contiene(c12, c)), None)
+    rb = next((c for c in ("PORC_BONIF", "BONIFICACI", "PORC_BONI", "PORC_DESC", "PORC_DTO") if _contiene(c53, c)), None)
+    out["col_cab"], out["col_ren"] = cb, rb
+    parecidas: list = []
+    for c in c12 + c53:
+        if any(k in str(c).upper() for k in ("BONIF", "DESC", "DTO")) and c not in parecidas:
+            parecidas.append(c)
+    out["parecidas"] = parecidas
+    desde = f"DATEADD(day, -{int(dias)}, GETDATE())"
+    u = repr(float(umbral))
+    if cb:
+        try:
+            out["cabeceras"] = q(f"SELECT TOP 300 f.T_COMP AS T_COMP, f.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, f.{cb} AS PORC, f.* FROM GVA12 f LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT WHERE f.T_COMP = 'FAC' AND f.FECHA_EMIS >= {desde} AND f.{cb} >= {u} ORDER BY f.FECHA_EMIS DESC")
+        except ErrorSQL as e:
+            out["cabeceras"] = []
+            out["error_cab"] = str(e)
+    if rb:
+        try:
+            out["renglones"] = q(f"SELECT TOP 500 r.T_COMP AS T_COMP, r.N_COMP AS N_COMP, f.FECHA_EMIS AS FECHA, f.COD_CLIENT AS COD_CLIENT, g.RAZON_SOCI AS CLIENTE, r.COD_ARTICU AS COD_ARTICU, a.DESCRIPCIO AS DESCRIPCION, r.{rb} AS PORC, f.MON_CTE AS MON_CTE, r.* FROM GVA53 r JOIN GVA12 f ON f.T_COMP = r.T_COMP AND f.N_COMP = r.N_COMP LEFT JOIN GVA14 g ON g.COD_CLIENT = f.COD_CLIENT LEFT JOIN STA11 a ON a.COD_ARTICU = r.COD_ARTICU WHERE r.T_COMP = 'FAC' AND f.FECHA_EMIS >= {desde} AND r.{rb} >= {u} ORDER BY f.FECHA_EMIS DESC")
+        except ErrorSQL as e:
+            out["renglones"] = []
+            out["error_ren"] = str(e)
+    return out
 
 
 def armar_descuentos(datos: dict) -> dict:
@@ -1592,7 +1508,7 @@ def _descuentos_local(dias: int, umbral: float) -> dict:
     clave = ("descuentos", dias, umbral)
     if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
         return _cache[clave][1]
-    res = armar_descuentos(_correr(_DESCUENTOS.replace("__DIAS__", str(dias)).replace("__UMBRAL__", repr(float(umbral)))))
+    res = armar_descuentos(_correr(_sql_descuentos, dias, umbral))
     _cache[clave] = (time.time(), res)
     return res
 
@@ -1620,13 +1536,11 @@ def descuentos_facturas(dias: int = 90, umbral: float = 10) -> dict:
 # ------------------------------------------------------------------ ultimo movimiento de varios articulos
 # Para Duplicados: cual de los codigos se sigue usando. Fecha del ultimo movimiento de stock (STA14/STA20)
 # y cuantos tiene, por codigo. Los codigos se validan antes de ir al SQL.
-_ULTIMOS_MOVIMIENTOS = r"""
-$out = [ordered]@{}
-$en = "__CODIGOS__"
-try { $out.filas = Q "SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 WHERE r.COD_ARTICU IN ($en) GROUP BY RTRIM(r.COD_ARTICU)" }
-catch { $out.filas = Q "SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S WHERE r.COD_ARTICU IN ($en) GROUP BY RTRIM(r.COD_ARTICU)" }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
+def _sql_ultimos_movimientos(q, en: str) -> dict:
+    try:
+        return {"filas": q(f"SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.ID_STA14 = r.ID_STA14 WHERE r.COD_ARTICU IN ({en}) GROUP BY RTRIM(r.COD_ARTICU)")}
+    except ErrorSQL:
+        return {"filas": q(f"SELECT RTRIM(r.COD_ARTICU) AS COD, MAX(c.FECHA_MOV) AS FECHA, COUNT(*) AS CANT FROM STA20 r JOIN STA14 c ON c.TCOMP_IN_S = r.TCOMP_IN_S AND c.NCOMP_IN_S = r.NCOMP_IN_S WHERE r.COD_ARTICU IN ({en}) GROUP BY RTRIM(r.COD_ARTICU)")}
 MAX_CODIGOS_ULTIMOS = 2000
 
 
@@ -1646,7 +1560,7 @@ def _ultimos_movimientos_local(codigos: list[str]) -> dict:
         return _cache[clave][1]
     en = ", ".join("'" + c.replace("'", "''") + "'" for c in codigos)
     res = {}
-    for f in _filas(_correr(_ULTIMOS_MOVIMIENTOS.replace("__CODIGOS__", en), 90)):
+    for f in _filas(_correr(_sql_ultimos_movimientos, en)):
         cod = str(f.get("COD") or "").strip()
         if cod:
             res[cod] = {"fecha": _fecha_corta(f.get("FECHA")), "cantidad": int(_num(f.get("CANT")) or 0)}

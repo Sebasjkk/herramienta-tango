@@ -1,20 +1,15 @@
-"""Pruebas de la lectura de la base de Tango (sin SQL real: se simula PowerShell)."""
-import os
-import subprocess
+"""Pruebas de la lectura de la base de Tango (sin SQL real: se simula la base)."""
 import unittest
 from unittest import mock
 
+from base_falsa import BaseFalsa
 from herramienta_tango import base_tango
-
-
-def salida(stdout="", stderr="", rc=0):
-    return subprocess.CompletedProcess([], rc, stdout, stderr)
+from herramienta_tango.sql_tango import ErrorSQL
 
 
 class TestBaseTango(unittest.TestCase):
     def setUp(self):
         base_tango._cache.clear()
-        p_simple = mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_SQL_SIMPLE": "1"}); p_simple.start(); self.addCleanup(p_simple.stop)
         p = mock.patch.object(base_tango.sys, "platform", "win32"); p.start(); self.addCleanup(p.stop)
 
     def test_fuera_de_windows(self):
@@ -23,93 +18,109 @@ class TestBaseTango(unittest.TestCase):
                 base_tango.usos_lista(2, 6)
 
     def test_lee_y_normaliza(self):
-        js = '{"cotizaciones":{"numero":"BA3213"},"cotizaciones_total":1,"facturas_por_anio":null}'
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida("aviso\n" + js)) as run:
+        b = BaseFalsa([("COUNT(*) AS n FROM GVA08", [{"n": 1}]), ("FROM GVA08", [{"numero": "BA3213"}])])
+        with b.parche():
             d = base_tango.usos_lista("2", "6")
-        self.assertEqual(d["cotizaciones"], [{"numero": "BA3213"}])     # una sola fila llega como objeto
+        self.assertEqual(d["cotizaciones"], [{"numero": "BA3213"}])
+        self.assertEqual(d["cotizaciones_total"], 1)
         self.assertEqual(d["facturas_por_anio"], [])
-        script = run.call_args[0][0][-1]
-        self.assertIn("WHERE q.ID_GVA10 = 2", script)
-        self.assertIn("NRO_DE_LIS = 6", script)
-        self.assertNotIn("INSERT", script.upper().replace("INSERTAR", ""))
-        with mock.patch.object(base_tango.subprocess, "run") as run2:     # segunda vez sale de la cache
+        self.assertIn("WHERE q.ID_GVA10 = 2", b.todo)
+        self.assertIn("NRO_DE_LIS = 6", b.todo)
+        b2 = BaseFalsa()
+        with b2.parche():                                               # segunda vez sale de la cache
             base_tango.usos_lista(2, 6)
-        run2.assert_not_called()
+        self.assertEqual(b2.sqls, [])
 
     def test_ids_solo_enteros(self):
         with self.assertRaises(ValueError):
             base_tango.usos_lista("2; DROP TABLE GVA10", 6)
 
-    def test_sin_permiso(self):
-        with mock.patch.object(base_tango.subprocess, "run",
-                               return_value=salida(stderr="Login failed for user 'NT AUTHORITY\\SYSTEM'.", rc=1)):
-            with self.assertRaisesRegex(base_tango.BaseNoDisponible, "permiso"):
+    def test_sin_conexion(self):
+        with mock.patch.object(base_tango, "_q", side_effect=base_tango.BaseNoDisponible("sin base")):
+            with self.assertRaisesRegex(base_tango.BaseNoDisponible, "sin base"):
                 base_tango.usos_lista(2, 6)
 
-    def test_powershell_falla(self):
-        with mock.patch.object(base_tango.subprocess, "run", side_effect=subprocess.TimeoutExpired("powershell", 40)):
-            with self.assertRaises(base_tango.BaseNoDisponible):
+    def test_consulta_que_falla(self):
+        with BaseFalsa([("FROM GVA08", ErrorSQL("Invalid column name 'X'"))]).parche():
+            with self.assertRaisesRegex(base_tango.BaseNoDisponible, "Invalid column"):
                 base_tango.usos_lista(2, 6)
 
     def test_comprobantes(self):
-        js = ('{"filas":[{"T_COMP":"FAC","N_COMP":"A000100001234","FECHA_EMIS":"2007-03-01","COD_CLIENT":"METALI",'
-              '"RAZON_CLIENTE":"METALIZA S.A.","IMPORTE":1500.5,"MON_CTE":true,"OTRA":1}]}')
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        filas = [{"T_COMP": "FAC", "N_COMP": "A000100001234", "FECHA_EMIS": "2007-03-01", "COD_CLIENT": "METALI",
+                  "RAZON_CLIENTE": "METALIZA S.A.", "IMPORTE": 1500.5, "MON_CTE": True, "OTRA": 1}]
+        b = BaseFalsa([("FROM GVA12", filas)])
+        with b.parche():
             cs = base_tango.comprobantes_lista(6, 2007)
         self.assertEqual(cs[0]["tipo"], "Factura")
         self.assertEqual(cs[0]["numero"], "A 0001-00001234")
         self.assertEqual(cs[0]["importe"], 1500.5)
-        self.assertIn("NRO_DE_LIS = 6 AND YEAR(f.FECHA_EMIS) = 2007", run.call_args[0][0][-1])
+        self.assertIn("NRO_DE_LIS = 6 AND YEAR(f.FECHA_EMIS) = 2007", b.todo)
 
     def test_renglones_validan_el_comprobante(self):
         for t, n in (("FAC", "A0001' OR 1=1"), ("FACTURA", "A000100001234"), ("", "")):
             with self.assertRaises(ValueError):
                 base_tango.renglones_comprobante(t, n)
-        js = '{"filas":[{"N_RENGL_V":2,"COD_ARTICU":"B","CANTIDAD":1},{"N_RENGL_V":1,"COD_ARTICU":"A","CANTIDAD":3,"PRECIO_NET":10,"DESC_ARTICULO":"Zinc"}]}'
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        filas = [{"N_RENGL_V": 2, "COD_ARTICU": "B", "CANTIDAD": 1},
+                 {"N_RENGL_V": 1, "COD_ARTICU": "A", "CANTIDAD": 3, "PRECIO_NET": 10, "DESC_ARTICULO": "Zinc"}]
+        b = BaseFalsa([("FROM GVA53", filas)])
+        with b.parche():
             rs = base_tango.renglones_comprobante("fac", "A000100001234")
         self.assertEqual([r["codigo"] for r in rs], ["A", "B"])
         self.assertEqual(rs[0]["descripcion"], "Zinc")
-        self.assertIn("T_COMP = 'FAC' AND r.N_COMP = 'A000100001234'", run.call_args[0][0][-1])
-
+        self.assertIn("T_COMP = 'FAC' AND r.N_COMP = 'A000100001234'", b.todo)
 
     def test_movimientos(self):
-        js = ('{"consulta":1,"filas":[{"C_T_COMP":"REM","C_N_COMP":"R000800000110","C_FECHA":"2026-11-14","C_CLIENTE":"METALIZA S.A.",'
-              '"TIPO_MOV":"S","CANTIDAD":25,"COD_DEPOSI":" 1","N_PARTIDA":"HIST-PO0001"},'
-              '{"C_T_COMP":"AJU","C_N_COMP":" 000100000012","C_FECHA":"2026-11-10","TIPO_MOV":"E","CANTIDAD":55.5}]}')
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        filas = [{"C_T_COMP": "REM", "C_N_COMP": "R000800000110", "C_FECHA": "2026-11-14", "C_CLIENTE": "METALIZA S.A.",
+                  "TIPO_MOV": "S", "CANTIDAD": 25, "COD_DEPOSI": " 1", "N_PARTIDA": "HIST-PO0001"},
+                 {"C_T_COMP": "AJU", "C_N_COMP": " 000100000012", "C_FECHA": "2026-11-10", "TIPO_MOV": "E", "CANTIDAD": 55.5}]
+        # la consulta mas completa falla (columna que no existe): se usa la siguiente
+        b = BaseFalsa([("NOMBRE_SUC", ErrorSQL("Invalid object name 'STA22'")), ("FROM STA20", filas)])
+        with b.parche():
             ms = base_tango.movimientos_articulo(" 01029071 ")
-        script = run.call_args[0][0][-1]
-        self.assertIn("r.COD_ARTICU = '01029071'", script)
-        self.assertNotIn("UPDATE", script.upper())
+        self.assertEqual(len(b.sqls), 2)
+        self.assertIn("r.COD_ARTICU = '01029071'", b.sqls[1])
         self.assertEqual((ms[0]["tipo"], ms[0]["cantidad"], ms[0]["tercero"], ms[0]["partida"], ms[0]["deposito"]),
                          ("Remito", -25, "METALIZA S.A.", "HIST-PO0001", "1"))
         self.assertEqual((ms[1]["tipo"], ms[1]["cantidad"], ms[1]["entrada"]), ("Ajuste", 55.5, True))
+
+    def test_movimientos_si_fallan_todas(self):
+        with BaseFalsa([("FROM STA20", ErrorSQL("sin STA20"))]).parche():
+            with self.assertRaisesRegex(base_tango.BaseNoDisponible, "Movimientos: sin STA20"):
+                base_tango.movimientos_articulo("01029071")
 
     def test_movimientos_codigo_invalido(self):
         for malo in ("X'; DROP TABLE STA11 --", "", "A" * 30, "$(calc)"):
             with self.assertRaises(ValueError):
                 base_tango.movimientos_articulo(malo)
 
-
     def test_remitos_de_un_pedido(self):
-        js = ('{"columnas":["STA20.NRO_PEDIDO"],"relacion":true,"filas":['
-              '{"T_COMP":"REM","N_COMP":"R000800000110","FECHA":"2026-11-14","COD_ARTICU":"ZINC","CANTIDAD":50,"TIPO_MOV":"S"},'
-              '{"T_COMP":"REM","N_COMP":"R000800000110","FECHA":"2026-11-14","COD_ARTICU":"METCO","CANTIDAD":5,"TIPO_MOV":"S"},'
-              '{"T_COMP":"DEV","N_COMP":"R000800000115","FECHA":"2026-11-18","COD_ARTICU":"ZINC","CANTIDAD":2,"TIPO_MOV":"E"}]}')
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        filas = [{"T_COMP": "REM", "N_COMP": "R000800000110", "FECHA": "2026-11-14", "COD_ARTICU": "ZINC", "CANTIDAD": 50, "TIPO_MOV": "S"},
+                 {"T_COMP": "REM", "N_COMP": "R000800000110", "FECHA": "2026-11-14", "COD_ARTICU": "METCO", "CANTIDAD": 5, "TIPO_MOV": "S"},
+                 {"T_COMP": "DEV", "N_COMP": "R000800000115", "FECHA": "2026-11-18", "COD_ARTICU": "ZINC", "CANTIDAD": 2, "TIPO_MOV": "E"}]
+        b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "STA20", "c": "NRO_PEDIDO"}]),
+                       ("FROM GVA106", ErrorSQL("Invalid object name 'GVA106'")),
+                       ("FROM STA20", filas)])
+        with b.parche():
             r = base_tango.remitos_pedido("31")
-        self.assertIn("WHERE ID_GVA21 = 31", run.call_args[0][0][-1])
+        self.assertIn("WHERE r.NRO_PEDIDO = (SELECT NRO_PEDIDO FROM GVA21 WHERE ID_GVA21 = 31)", b.todo)
         self.assertTrue(r["relacion"])
+        self.assertEqual(r["columnas"], ["STA20.NRO_PEDIDO"])
         self.assertEqual([(c["tipo"], c["numero"], len(c["renglones"])) for c in r["comprobantes"]],
                          [("Remito", "R 0008-00000110", 2), ("Devolución", "R 0008-00000115", 1)])
         self.assertEqual(r["comprobantes"][1]["renglones"][0]["cantidad"], -2)       # la devolucion resta
         with self.assertRaises(ValueError):
             base_tango.remitos_pedido("31; DROP TABLE GVA21")
 
+    def test_remitos_por_gva106(self):
+        b = BaseFalsa([("FROM GVA106", [{"T_COMP": "REM", "N_COMP": "R000800000110", "COD_ARTICU": "ZINC", "CANTIDAD": 50, "TIPO_MOV": "S"}])])
+        with b.parche():
+            r = base_tango.remitos_pedido(31)
+        self.assertEqual(len(b.sqls), 2)                                  # columnas + GVA106, nada mas
+        self.assertEqual(r["comprobantes"][0]["renglones"][0]["cantidad"], 50)
+
     def test_remitos_sin_relacion(self):
-        js = '{"columnas":"STA14.COD_PEDIDO_X","relacion":false,"filas":[]}'
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)):
+        b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "STA14", "c": "COD_PEDIDO_X"}]), ("FROM GVA106", ErrorSQL("no"))])
+        with b.parche():
             r = base_tango.remitos_pedido(31)
         self.assertEqual((r["relacion"], r["comprobantes"], r["columnas"]), (False, [], ["STA14.COD_PEDIDO_X"]))
 
@@ -117,7 +128,6 @@ class TestBaseTango(unittest.TestCase):
 class TestDesdeOtraPC(unittest.TestCase):
     def setUp(self):
         base_tango._cache.clear()
-        p_simple = mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_SQL_SIMPLE": "1"}); p_simple.start(); self.addCleanup(p_simple.stop)
 
     def test_reconoce_el_servidor(self):
         with mock.patch.object(base_tango, "_servidor_tango", return_value=("desktop-b11ba4h", 8085)):
@@ -159,77 +169,34 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TrabajadorAbierto(unittest.TestCase):
-    def setUp(self):
-        base_tango._cache.clear()
-        e = mock.patch.dict(os.environ); e.start(); self.addCleanup(e.stop)
-        os.environ.pop("HERRAMIENTA_TANGO_SQL_SIMPLE", None)
-        p = mock.patch.object(base_tango.sys, "platform", "win32"); p.start(); self.addCleanup(p.stop)
-
-    def test_usa_el_powershell_abierto(self):
-        with mock.patch.object(base_tango._trabajador, "correr", return_value={"x": 1}) as t, \
-             mock.patch.object(base_tango.subprocess, "run") as run:
-            self.assertEqual(base_tango._correr("$out"), {"x": 1})
-        t.assert_called_once()
-        run.assert_not_called()
-
-    def test_si_falla_usa_un_powershell_aparte(self):
-        with mock.patch.object(base_tango._trabajador, "correr", return_value=None), \
-             mock.patch.object(base_tango.subprocess, "run", return_value=salida('{"x": 2}')) as run:
-            self.assertEqual(base_tango._correr("$out"), {"x": 2})
-        run.assert_called_once()
-
-
-class GrupoDeTrabajadores(unittest.TestCase):
-    def test_si_uno_esta_ocupado_usa_el_siguiente(self):
-        g = base_tango._Grupo(2)
-        with mock.patch.object(g._trabajadores[0], "correr", return_value=base_tango._OCUPADO), \
-             mock.patch.object(g._trabajadores[1], "correr", return_value={"x": 3}) as segundo:
-            self.assertEqual(g.correr("$out", 5), {"x": 3})
-        segundo.assert_called_once()
-
-    def test_si_uno_falla_no_prueba_los_demas(self):
-        g = base_tango._Grupo(2)
-        with mock.patch.object(g._trabajadores[0], "correr", return_value=None), \
-             mock.patch.object(g._trabajadores[1], "correr") as segundo:
-            self.assertIsNone(g.correr("$out", 5))
-        segundo.assert_not_called()
-
-    def test_todos_ocupados(self):
-        g = base_tango._Grupo(2)
-        for t in g._trabajadores:
-            t._lock.acquire()
-        self.assertIsNone(g.correr("$out", 5))
-
-    def test_las_consultas_no_usan_exit(self):
-        # exit cierra el PowerShell que queda abierto: la consulta se perderia y se correria dos veces
-        import re
-        for nombre, valor in vars(base_tango).items():
-            if isinstance(valor, str) and "$out" in valor:
-                self.assertIsNone(re.search(r"\bexit\b", valor), nombre)
-
-
 class TestAduana(unittest.TestCase):
     def setUp(self):
         base_tango._cache.clear()
         p = mock.patch.object(base_tango.sys, "platform", "win32"); p.start(); self.addCleanup(p.stop)
         q = mock.patch.object(base_tango, "es_servidor", return_value=True); q.start(); self.addCleanup(q.stop)
-        p_simple = mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_SQL_SIMPLE": "1"}); p_simple.start(); self.addCleanup(p_simple.stop)
 
     def test_arma_la_consulta_y_limpia_vacios(self):
-        js = ('{"carpetas":{"ID_CARPETA":"0000100000979","OBS":""},"despachos":[{"N_DESPACHO":"26001IC04","FECHA":"2026-08-10"}],'
-              '"cpa77":null,"proveedores_aduana":{"COD_PROVEE":"ADUANA","NOM_PROVEE":"ADUANA"},'
-              '"comprobantes":[{"T_COMP":"FAC","N_COMP":"A000100001234","IMPORTE":100.5,"FILLER_1":"x","VACIO":null}],'
-              '"tablas_con_cuenta":{"tabla":"CPA14","cuentas":"COD_CTA","columnas":20},'
-              '"imputaciones":{"CPA14":{"T_COMP":"FAC","COD_CTA":"1274","IMPORTE":50}}}')
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        b = BaseFalsa([
+            ("FROM CPA65", [{"ID_CARPETA": "0000100000979", "OBS": ""}]),
+            ("FROM STA08", [{"N_DESPACHO": "26001IC04", "FECHA": "2026-08-10"}]),
+            ("FROM CPA77", ErrorSQL("Invalid object name 'CPA77'")),
+            ("NOM_PROVEE LIKE '%ADUANA%'", [{"COD_PROVEE": "ADUANA", "NOM_PROVEE": "ADUANA"}]),
+            ("FROM CPA04", [{"T_COMP": "FAC", "N_COMP": "A000100001234", "COD_PROVEE": "ADUANA", "IMPORTE": 100.5, "FILLER_1": "x", "VACIO": None}]),
+            ("INFORMATION_SCHEMA.COLUMNS", [{"t": "CPA14", "c": c} for c in ("T_COMP", "N_COMP", "COD_PROVEE", "COD_CTA", "IMPORTE")]),
+            ("FROM CPA14", [{"T_COMP": "FAC", "COD_CTA": "1274", "IMPORTE": 50}]),
+        ])
+        with b.parche():
             d = base_tango.aduana_carpeta(979)
-        script = run.call_args[0][0][-1]
-        self.assertIn("RIGHT(RTRIM(ID_CARPETA), 8) = '00000979'", script)
-        self.assertNotRegex(script.upper(), r"\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b")
+        self.assertIn("RIGHT(RTRIM(ID_CARPETA), 8) = '00000979'", b.todo)
+        self.assertIn("ID_CARPETA IN ('0000100000979')", b.todo)
+        self.assertIn("COD_PROVEE IN ('ADUANA') AND FECHA_EMIS BETWEEN DATEADD(day, -60, '2026-08-10')", b.todo)
+        self.assertIn("FROM CPA14 WHERE (T_COMP = 'FAC' AND N_COMP = 'A000100001234' AND COD_PROVEE = 'ADUANA')", b.todo)
+        self.assertNotRegex(b.todo.upper(), r"\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b")
         self.assertEqual(d["cpa77"], [])
-        self.assertEqual(d["comprobantes"], [{"T_COMP": "FAC", "N_COMP": "A000100001234", "IMPORTE": 100.5}])
+        self.assertIn("CPA77", d["cpa77_error"])
+        self.assertEqual(d["comprobantes"], [{"T_COMP": "FAC", "N_COMP": "A000100001234", "COD_PROVEE": "ADUANA", "IMPORTE": 100.5}])
         self.assertEqual(d["imputaciones"]["CPA14"][0]["COD_CTA"], "1274")
+        self.assertEqual(d["tablas_con_cuenta"], [{"tabla": "CPA14", "cuentas": "COD_CTA", "columnas": 5}])
         self.assertEqual(d["carpetas"], [{"ID_CARPETA": "0000100000979"}])
 
     def test_carpeta_invalida(self):
