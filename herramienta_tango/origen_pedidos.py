@@ -98,9 +98,14 @@ def _cot_dict(c, segun: str) -> dict:
             "fecha": c.fecha, "vigencia": c.vigencia, "segun": segun}
 
 
-def _ped_dict(p, segun: str | None = None) -> dict:
+SIN_ENTREGA = (4, 5, 6)     # cerrado, anulado, desaprobado: si no se entrego nada, el pedido quedo sin efecto
+TEXTO_ESTADO = {4: "cerrado", 5: "anulado", 6: "desaprobado"}
+
+
+def _ped_dict(p, segun: str | None = None, sin_efecto: bool = False) -> dict:
     x = {"id": p.id, "numero": _corto_pedido(p.numero), "estado": p.estado, "fecha": p.fecha,
-         "orden_compra": p.orden_compra_cliente, "ultimo_remito": p.numero_remito}
+         "orden_compra": p.orden_compra_cliente, "ultimo_remito": p.numero_remito,
+         "sin_efecto": sin_efecto, "motivo": TEXTO_ESTADO.get(p.estado, "") if sin_efecto else ""}
     if segun:
         x["segun"] = segun
     return x
@@ -167,7 +172,16 @@ def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     elif salida and salida[0]["segun"] == "parecido":
         aviso = ("Deducida: es la cotización de este cliente, anterior al pedido, que más artículos tiene en común. "
                  + (aviso if not leida else ""))
-    return {"cotizaciones": salida, "misma_oc": misma_oc, "aviso": aviso.strip(), "base_leida": leida}, momento
+    # Los demas pedidos de la misma cotizacion (por ejemplo el nuevo que reemplaza a uno cerrado)
+    otros = []
+    if salida:
+        try:
+            circ, _ = circuito(servicio, forzar)
+            otros = [x for x in (circ["cotizaciones"].get(salida[0]["id"]) or {}).get("pedidos", []) if x["id"] != id_pedido]
+        except Exception:                           # noqa: BLE001  es un extra: sin esto la ficha igual sirve
+            otros = []
+    return {"cotizaciones": salida, "misma_oc": misma_oc, "otros_de_cotizacion": otros,
+            "aviso": aviso.strip(), "base_leida": leida}, momento
 
 
 def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
@@ -194,7 +208,7 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
         cand = []
         for p in pedidos:
             dp = _dia(p.fecha)
-            if _cod(p.codigo_cliente) != _cod(c.codigo_cliente) or p.estado in ANULADOS or not dp or not dc:
+            if _cod(p.codigo_cliente) != _cod(c.codigo_cliente) or not dp or not dc:
                 continue
             if dc <= dp <= dc + timedelta(days=DIAS_MAX):
                 cand.append(p)
@@ -265,7 +279,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
         if x["cotizacion"] in por_id:
             asignado.setdefault(x["pedido"], (x["cotizacion"], "base"))
     for p in pedidos:
-        if p.id in asignado or p.estado in ANULADOS:
+        if p.id in asignado:
             continue
         for n in sorted(_menciones(list(p.leyendas) + [p.orden_compra_cliente])):
             if n in por_corto:
@@ -275,7 +289,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
     candidatos = []
     for p in pedidos:
         dp, desde = _dia(p.fecha), clientes.get(_cod(p.codigo_cliente))
-        if p.id is None or p.estado in ANULADOS or not dp or not desde or dp < desde:
+        if p.id is None or not dp or not desde or dp < desde:
             continue
         if leida and p.id not in asignado:
             continue                                # la base dice como se unen: los demas no vienen de cotizacion
@@ -316,9 +330,16 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
                                   "falta": 0.0, "remitos": []})
         if segun != "base":
             r["segun"] = "parecido" if "parecido" in (segun, r["segun"]) else segun
-        r["pedidos"].append(_ped_dict(p))
+        renglones_p = (avances.get(id_p) or {}).get("renglones") or []
+        remitos_p = rem_por_pedido.get(id_p, []) if remitos_leidos else []
+        # Cerrado o anulado sin haber entregado nada: ese pedido no cuenta, falta el nuevo
+        sin_efecto = (p.estado in SIN_ENTREGA and not remitos_p and not p.numero_remito
+                      and sum(float(x.get("entregado") or 0) for x in renglones_p) <= EPS)
+        r["pedidos"].append(_ped_dict(p, sin_efecto=sin_efecto))
+        if sin_efecto:
+            continue
         cods_cot = {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])}
-        for x in (avances.get(id_p) or {}).get("renglones") or []:
+        for x in renglones_p:
             if _cod(x.get("codigo")) in cods_cot:
                 r["pedidos_cods"].add(_cod(x.get("codigo")))
             r["pedido"] += float(x.get("cantidad") or 0)
@@ -326,7 +347,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             if p.estado in (1, 2):
                 r["falta"] += float(x.get("falta") or 0)
         if remitos_leidos:
-            for x in rem_por_pedido.get(id_p, []):
+            for x in remitos_p:
                 f, corto = fecha_rem.get(_sin_ceros(x["n_comp"]), (None, x["n_comp"]))
                 r["remitos"].append({"numero": corto, "fecha": f, "facturas": x["facturas"]})
         elif p.numero_remito:
