@@ -73,6 +73,26 @@
   .seg-cot .der { text-align: right; font-size: .85rem; color: var(--plomo); white-space: nowrap; }
   .seg-cot .meta { grid-column: 2 / span 2; font-size: .8rem; color: var(--plomo); }
   .seg .tabla-envoltura { overflow-x: auto; }
+  .peds-cot { margin: 0 0 10px; padding-left: 18px; font-size: .92rem; }
+  .tabla tr.sin-pedir td { color: var(--plomo); }
+  .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
+  .tabla tr.parcial td:first-child { box-shadow: inset 3px 0 0 var(--ambar-fuerte); }
+  /* Paso a paso de la cotizacion hasta la factura (como Importaciones) */
+  .punto { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
+    font: 700 .74rem var(--mono); border: 1px solid var(--linea); color: var(--tenue); background: var(--papel); }
+  .p-hecho .punto { background: var(--patina-fondo); border-color: var(--patina-fondo); color: var(--sobre-color); }
+  .p-parcial .punto { border: 2px solid var(--patina); color: var(--patina); }
+  .p-ahora .punto { border: 2px solid var(--azul); color: var(--azul); }
+  .p-alerta .punto { border-color: var(--ambar-fuerte); color: var(--ambar); }
+  .linea { list-style: none; margin: 0 0 6px; padding: 0; }
+  .linea li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--linea-suave); }
+  .linea li:first-child { border-top: 0; }
+  .linea .nombre { font-weight: 600; }
+  .linea .det { font-size: .88rem; color: var(--plomo); margin-top: 2px; }
+  .linea .det a { color: var(--patina); }
+  .linea .der { text-align: right; font-size: .8rem; color: var(--plomo); line-height: 1.5; }
+  .linea .p-falta .nombre, .linea .p-no .nombre { color: var(--plomo); font-weight: 500; }
+  .linea .p-alerta .nombre { color: var(--ambar); }
 </style>
 </head>
 <body>
@@ -125,7 +145,7 @@
     { id: "vencida", titulo: "Vencidas", f: c => c.estado === 2 && c.vigencia && c.vigencia < hoy,
       ayuda: "Vencidas: se emitieron, pero ya pasó su fecha de vigencia sin que se convirtieran en pedido. Para venderle al cliente conviene hacerle una nueva." },
     { id: "procesada", titulo: "Procesadas", f: c => c.estado === 4,
-      ayuda: "Procesadas: el cliente aceptó y la cotización ya se pasó a pedido en Tango. Desde ahí sigue el circuito de pedido, remito y factura." },
+      ayuda: "Procesadas: el cliente aceptó (toda o una parte) y la cotización ya se pasó a pedido en Tango. En cada una se ve a qué pedido fue, qué renglones no se pidieron y cuánto falta entregar." },
     { id: "anulada", titulo: "Anuladas", f: c => c.estado === 5,
       ayuda: "Anuladas: se dieron de baja en Tango (por error, por un cambio o porque el cliente no siguió). Quedan solo como registro." },
     { id: "todas", titulo: "Todas", f: () => true },
@@ -140,6 +160,7 @@
   let grupo = GRUPOS.some(g => g.id === recordada.valores.grupo) ? recordada.valores.grupo : "autorizada";
   let elegida = null;
   const renglones = new Map();   // numero -> lista | "cargando" | Error
+  const pedidosDe = new Map();   // id -> { pedidos, renglones, aviso } | "cargando" | Error
 
   async function cargar(forzar) {
     $("contenido").classList.add("cargando");
@@ -152,7 +173,7 @@
     };
     try {
       const d = await pedir("/api/cotizaciones", forzar, { previo: g => { previo = g; usar(g); } });
-      if (forzar) renglones.clear();
+      if (forzar) { renglones.clear(); pedidosDe.clear(); remitosPed.clear(); }
       usar(d);
     } catch (e) {
       if (previo) { $("estado").textContent = HT.textoDatos(previo).replace("actualizando…", "sin conexión con Tango"); return; }
@@ -297,6 +318,163 @@
       .then(() => { if (elegida === c.id) dibujarFicha(); });
   }
 
+  // A que pedido paso (solo las procesadas): por renglon, en que pedido esta, cuanto se entrego y cuanto falta
+  const ESTADOS_PED = { 1: "Ingresado", 2: "Aprobado", 3: "Cumplido", 4: "Cerrado", 5: "Anulado", 6: "Desaprobado" };
+  function seccionPedidos(c) {
+    const s = el("section", "seccion");
+    s.append(el("h3", "", "Pedido y entregas"));
+    if (!pedidosDe.has(c.id)) {
+      pedidosDe.set(c.id, "cargando");
+      pedir("/api/cotizaciones/" + c.id + "/pedidos").then(x => pedidosDe.set(c.id, x.datos), e => pedidosDe.set(c.id, e))
+        .then(() => { if (elegida === c.id) dibujarFicha(); });
+    }
+    const o = pedidosDe.get(c.id);
+    if (o === "cargando") { s.append(HT.esqueleto(2, "plano")); return s; }
+    if (o instanceof Error) { s.append(el("p", "nota", "No se pudo ver a qué pedido pasó: " + textoError(o))); return s; }
+    if (!o.pedidos.length) {
+      s.append(el("p", "nota", "No se encontró el pedido de esta cotización."));
+      if (o.aviso) s.append(el("p", "nota", o.aviso));
+      return s;
+    }
+    const ul = el("ul", "peds-cot");
+    for (const p of o.pedidos) {
+      const li = el("li"); const a = el("a", "", "Pedido " + p.numero); a.href = "/pedidos?ver=" + p.id;
+      li.append(a, ` · ${ESTADOS_PED[p.estado] || p.estado} · ${fecha(p.fecha)}`, p.orden_compra ? ` · OC ${p.orden_compra}` : " · sin OC cargada");
+      ul.append(li);
+    }
+    s.append(ul);
+    const tabla = el("table", "tabla"); const th = el("tr");
+    for (const [x, cl] of [["Artículo", ""], ["Cotizado", "der"], ["Pedido", ""], ["Entregado", "der"], ["Falta", "der"]]) th.append(el("th", cl, x));
+    const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    for (const r of o.renglones) {
+      const art = el("td"); art.append(el("div", "", r.descripcion || r.codigo)); art.firstChild.style.fontWeight = "600";
+      if (!r.pedidos.length) {
+        const tr = el("tr", "sin-pedir");
+        tr.append(art, el("td", "der", fmt.format(r.cantidad || 0)), el("td", "nota", "No se pidió"), el("td", "der", "—"), el("td", "der", "—"));
+        tb.append(tr); continue;
+      }
+      r.pedidos.forEach((x, i) => {
+        const tr = el("tr", x.pendiente && x.falta > 0 && x.entregado > 0 ? "parcial" : "");
+        tr.append(i ? el("td") : art, el("td", "der", i ? "" : fmt.format(r.cantidad || 0)),
+                  el("td", "", `${x.pedido}${x.orden_compra ? " · OC " + x.orden_compra : ""} (${fmt.format(x.cantidad || 0)})`),
+                  el("td", "der", x.entregado ? fmt.format(x.entregado) : "—"),
+                  el("td", "der falta" + (x.pendiente && x.falta > 0 ? " hay" : ""), x.pendiente && x.falta > 0 ? fmt.format(x.falta) : "—"));
+        tb.append(tr);
+      });
+    }
+    tabla.append(thead, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla);
+    s.append(env);
+    const sin = o.renglones.filter(r => !r.pedidos.length).length;
+    if (sin) s.append(el("p", "nota", `${sin} de ${o.renglones.length} renglones no pasaron a ningún pedido: el cliente no los pidió (todavía).`));
+    if (o.aviso) s.append(el("p", "nota", o.aviso));
+    return s;
+  }
+
+  // ---- Paso a paso: cotizacion -> OC del cliente -> pedido -> remitos -> facturas -> cumplido
+  const remitosPed = new Map();   // id pedido -> { relacion, comprobantes } | "cargando" | Error
+  function remitosDePedido(id, c) {
+    if (!remitosPed.has(id)) {
+      remitosPed.set(id, "cargando");
+      pedir("/api/pedidos/" + id + "/remitos").then(x => remitosPed.set(id, x.datos), e => remitosPed.set(id, e))
+        .then(() => { if (elegida === c.id) dibujarFicha(); });
+    }
+    return remitosPed.get(id);
+  }
+  const lista = (xs, f) => { const sp = el("span"); xs.forEach((x, i) => { if (i) sp.append(", "); sp.append(f(x)); }); return sp; };
+  const link = (txt, href) => { const a = el("a", "", txt); a.href = href; return a; };
+
+  function pasosCotizacion(c) {
+    const o = c.estado === 4 ? pedidosDe.get(c.id) : { pedidos: [], renglones: [] };
+    if (o === "cargando" || o === undefined) return HT.esqueleto(3, "plano");
+    if (o instanceof Error) return el("p", "nota", "No se pudo armar el paso a paso: " + textoError(o));
+    const peds = o.pedidos;
+    const rens = o.renglones || [];
+    const pedidos = rens.filter(r => r.pedidos.length).length;
+    const pasos = [];
+    pasos.push({ nombre: "Cotización", e: "hecho", fecha: c.fecha, quien: c.vendedor,
+                 det: `Se cotizó a ${c.cliente || c.codigo_cliente}${c.vigencia ? ", vigente hasta el " + fecha(c.vigencia) : ""}.` });
+    if (c.estado === 5) {
+      pasos.push({ nombre: "Anulada", e: "hecho", det: "La cotización se anuló en Tango: el circuito termina acá." });
+      return dibujarLinea(pasos);
+    }
+    // OC del cliente
+    const ocs = [...new Set(peds.map(p => p.orden_compra).filter(Boolean))];
+    if (!peds.length) {
+      const vencida = c.vigencia && c.vigencia < hoy;
+      pasos.push({ nombre: "OC del cliente", e: "ahora", alerta: vencida, quien: "Cliente",
+                   det: c.estado === 4 ? "Tango la marca como procesada, pero no se encontró el pedido." :
+                        vencida ? "Venció sin que el cliente mandara la orden de compra." : "Esperando que el cliente acepte y mande la orden de compra." });
+    } else {
+      pasos.push({ nombre: "OC del cliente", e: "hecho", quien: "Cliente",
+                   det: (ocs.length ? `OC ${ocs.join(", ")}` : "Los pedidos no tienen la OC cargada") +
+                        (rens.length ? ` · pidió ${pedidos} de ${rens.length} renglones` + (pedidos < rens.length ? " (el resto quedó sin pedir)" : "") : "") + "." });
+    }
+    // Pedido
+    if (peds.length) {
+      const d = el("span"); d.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
+      pasos.push({ nombre: peds.length > 1 ? "Pedidos" : "Pedido", e: "hecho", fecha: peds[0].fecha, quien: "Fran", det: d });
+    } else pasos.push({ nombre: "Pedido", e: "falta", quien: "Fran", det: "Se hace cuando llega la OC." });
+    // Remitos y facturas: de la base (todos los remitos de cada pedido, con su factura)
+    const pendientes = rens.flatMap(r => r.pedidos).filter(x => x.pendiente);
+    const falta = pendientes.reduce((a, x) => a + (x.falta || 0), 0);
+    const entregadoAlgo = rens.flatMap(r => r.pedidos).some(x => (x.entregado || 0) > 0);
+    const rems = [], sinDato = [];
+    for (const p of peds) {
+      const r = remitosDePedido(p.id, c);
+      if (r === "cargando") return HT.esqueleto(3, "plano");
+      if (r instanceof Error || !r.relacion) { sinDato.push(p); if (p.ultimo_remito) rems.push({ numero: p.ultimo_remito, fecha: null, facturas: null }); continue; }
+      for (const x of r.comprobantes) if (x.t_comp === "REM") rems.push(x);
+    }
+    rems.sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+    if (!peds.length) pasos.push({ nombre: "Remito", e: "falta", det: "Sale cuando hay pedido." });
+    else {
+      const d = el("span");
+      if (rems.length) d.append(lista(rems, x => `${x.numero}${x.fecha ? " (" + fecha(x.fecha) + ")" : ""}`), ". ");
+      d.append(falta > 0 ? (entregadoAlgo ? `Entrega parcial: faltan ${fmt.format(falta)} de lo pedido.` : "Todavía no se entregó nada.") : (entregadoAlgo || rems.length ? "Se entregó todo lo pedido." : ""));
+      if (sinDato.length) d.append(" No se pudieron leer todos los remitos de la base: se muestra el último de cada pedido.");
+      pasos.push({ nombre: rems.length > 1 ? "Remitos" : "Remito", e: falta > 0 ? (entregadoAlgo ? "parcial" : "ahora") : "hecho",
+                   fecha: rems.length ? rems[rems.length - 1].fecha : null, det: d });
+    }
+    // Facturas
+    const conFac = rems.filter(x => Array.isArray(x.facturas));
+    const facs = [...new Map(conFac.flatMap(x => x.facturas).map(f => [f.tipo + f.numero, f])).values()];
+    const sinFac = conFac.filter(x => !x.facturas.length);
+    if (!rems.length) pasos.push({ nombre: "Factura", e: "falta", det: "Se factura lo remitido." });
+    else if (!conFac.length) pasos.push({ nombre: "Factura", e: "no", det: "No se pudo leer de la base qué factura tiene cada remito." });
+    else {
+      const d = el("span");
+      if (facs.length) d.append(lista(facs, f => `${f.tipo} ${f.numero}`), ". ");
+      if (sinFac.length) d.append(`Sin factura: ${sinFac.map(x => x.numero).join(", ")}.`);
+      pasos.push({ nombre: facs.length > 1 ? "Facturas" : "Factura", e: sinFac.length ? (facs.length ? "parcial" : "ahora") : "hecho", alerta: sinFac.length > 0 && falta <= 0, det: d });
+    }
+    // Cumplido
+    const abiertos = peds.filter(p => p.estado === 1 || p.estado === 2);
+    pasos.push({ nombre: "Cumplido", e: peds.length && !abiertos.length ? "hecho" : "falta",
+                 det: !peds.length ? "Cuando se entregue y facture todo." : abiertos.length ? `Pedido ${abiertos.map(p => p.numero).join(", ")} sigue pendiente en Tango.` :
+                      "Los pedidos están cumplidos o cerrados." + (pedidos < rens.length ? " Los renglones que no se pidieron siguen solo en la cotización." : "") });
+    // El primer paso que no esta hecho es "aca esta"
+    const i = pasos.findIndex(x => x.e !== "hecho");
+    if (i >= 0 && pasos[i].e === "falta") pasos[i].e = "ahora";
+    return dibujarLinea(pasos);
+  }
+
+  function dibujarLinea(pasos) {
+    const ol = el("ol", "linea");
+    pasos.forEach((x, i) => {
+      const li = el("li", "p-" + x.e + (x.alerta ? " p-alerta" : ""));
+      const punto = el("span", "punto", x.e === "hecho" ? "✓" : String(i + 1)); punto.setAttribute("aria-hidden", "true");
+      const medio = el("div"); const det = el("div", "det"); det.append(x.det);
+      medio.append(el("div", "nombre", `${i + 1} · ${x.nombre}`), det);
+      const der = el("div", "der");
+      der.append(x.fecha ? fecha(x.fecha) : ({ hecho: "", ahora: "acá está", parcial: "empezado", falta: "falta", no: "sin dato" })[x.e] || "");
+      if (x.quien) der.append(el("br"), x.quien);
+      li.append(punto, medio, der);
+      ol.append(li);
+    });
+    return ol;
+  }
+
   function dibujarFicha() {
     const c = cots.find(x => x.id === elegida);
     const cont = $("detalle");
@@ -318,6 +496,12 @@
     pdf.href = "/cotizacion/" + c.id + ".pdf"; pdf.target = "_blank"; pdf.rel = "noopener";
     acc.append(pdf);
     t.append(acc);
+
+    const sp = el("section", "seccion");
+    sp.append(el("h3", "", "Paso a paso, hasta la factura"));
+    if (c.estado === 4) seccionPedidos(c);   // dispara la carga de los pedidos
+    sp.append(pasosCotizacion(c));
+    t.append(sp);
 
     const s = el("section", "seccion");
     s.append(el("h3", "", "Renglones"));
@@ -353,6 +537,7 @@
       s.append(env, el("div", "total-cot", `Total sin impuestos: ${c.moneda} ${fmtPrecio.format(total)}`));
     }
     t.append(s);
+    if (c.estado === 4) t.append(seccionPedidos(c));
     cont.replaceChildren(t);
   }
 

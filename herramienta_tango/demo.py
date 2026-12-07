@@ -179,6 +179,36 @@ class ClienteDemo:
                                            "DESCRIPCION": a["DESCRIPCIO"], "CANTIDAD": r.choice([5, 10, 50]),
                                            "PRECIO": self.base_precio[a["ID_STA11"]], "PORC_DESCUENTO": 0})
 
+        # Entrega parcial por OC: el cliente acepto 1 de los 4 renglones de la BA3231 (lo que habia en stock);
+        # despues mando otra OC por un segundo renglon. Los otros 2 siguen solo en la cotizacion.
+        cli = self.clientes[0]
+        arts = self.articulos[:4]
+        f_cot = hoy - timedelta(days=26)
+        numero = f"00001{3231:08d}"
+        self.cotizaciones.append({
+            "ID_GVA08": 31, "TALONARIO": 1, "NRO_COTIZACION": numero, "FECHA": _f(f_cot),
+            "FECHA_DE_VIGENCIA": _f(f_cot + timedelta(days=30)), "COD_CLIENTE": cli["COD_GVA14"],
+            "RAZON_SOCIAL": cli["RAZON_SOCI"], "VENDEDOR": _VENDEDORES[0], "ESTADO": 4, "MONEDA": False, "PERDIDA": False})
+        for a, cant in zip(arts, (72.64, 15.89, 15.89, 9.08)):
+            self.renglones_cot.append({"NRO_COTIZACION": numero, "COD_ARTICULO": a["COD_STA11"], "DESCRIPCION": a["DESCRIPCIO"],
+                                       "CANTIDAD": cant, "PRECIO": self.base_precio[a["ID_STA11"]], "PORC_DESCUENTO": 0})
+        for i, (a, cant, falta, dias, oc) in ((41, (arts[0], 72.64, 32.64, 20, "4500012345")),
+                                              (42, (arts[1], 15.89, 0.0, 6, "4500012399"))):
+            precio = self.base_precio[a["ID_STA11"]]
+            fecha = hoy - timedelta(days=dias)
+            self.pedidos[i] = {
+                "ID_GVA21": i, "NRO_PEDIDO": f"00001{i + 2000:08d}", "ID_GVA14": cli["ID_GVA14"],
+                "CODIGO_CLIENTE": cli["COD_GVA14"], "RAZON_SOCIAL_CLIENTE": cli["RAZON_SOCI"],
+                "FECHA_PEDI": _f(fecha), "FECHA_PEDIDO": _f(fecha), "FECHA_ENTR": _f(fecha + timedelta(days=15)),
+                "FECHA_ENTREGA": _f(fecha + timedelta(days=15)), "ESTADO": 2 if falta else 3,
+                "NRO_OC_COMP": oc, "NRO_ORDEN_COMPRA": oc, "FECHA_O_COMP": _f(fecha),
+                "NOMBRE_SUC": "CENTRAL", "NOMBRE_LIS": "REPOSICION", "ID_GVA10": self.listas[0]["ID_GVA10"],
+                "TOTAL_PEDI": round(cant * precio, 2), "N_REMITO": "", "ID_MONEDA": 1, "COTIZACION": 1,
+                "COMPROMETE_STOCK": True, "NOTA_PEDIDO_DTO": [], "LEYENDA_1": "", "OBSERVACIONES": "",
+                "RENGLON_DTO": [{"COD_ARTICULO": a["COD_STA11"], "DESCRIPCION_ARTICULO": a["DESCRIPCIO"],
+                                 "CANTIDAD_PEDIDA": cant, "CANTIDAD_A_DESCARGAR": falta, "CANTIDAD_PENDIENTE_A_FACTURAR": falta,
+                                 "PRECIO": precio, "PORCENTAJE_BONIFICACION": 0, "IMPORTE": round(cant * precio, 2)}]}
+
         # comprobantes de venta (facturas y remitos) y renglones de venta
         self.comprobantes, self.ventas = [], []
         for i in range(1, 121):

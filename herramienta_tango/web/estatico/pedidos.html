@@ -70,6 +70,9 @@
   .rp-cab span { color: var(--plomo); font-size: .85rem; }
   .rp-renglon { font-size: .85rem; color: var(--plomo); }
   .rp-renglon.devuelto { color: var(--plomo); }
+  .rp-factura { color: var(--grafito); }
+  .origen-cot { margin: 0 0 6px; font-size: .92rem; }
+  .fuera-cot { margin: 2px 0 10px; padding-left: 18px; font-size: .88rem; }
 
   @media (min-width: 960px) {
     .contenido-cot { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px; align-items: start; }
@@ -144,6 +147,7 @@
   const detalles = new Map();   // id -> detalle | "cargando" | Error
   const avances = new Map();    // id -> { estado_entrega, pedido, entregado, falta, porcentaje } (solo pendientes)
   const remitosDe = new Map();  // id -> { relacion, comprobantes } | "cargando" | Error
+  const origenes = new Map();   // id -> { cotizaciones, misma_oc, aviso } | "cargando" | Error
   const TEXTO_ENTREGA = { parcial: "Parcial", sin_entregar: "Sin entregar", entregado: "Entregado" };
   function barra(av) {
     const b = el("span", "avance" + (av.estado_entrega === "parcial" ? " parcial" : ""));
@@ -162,7 +166,7 @@
   async function cargar(forzar) {
     $("estado").textContent = "Consultando Tango…";
     cargarAvance(forzar);
-    if (forzar) remitosDe.clear();
+    if (forzar) { remitosDe.clear(); origenes.clear(); }
     let previo = null;
     const usar = d => {
       peds = d.datos.sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || b.numero.localeCompare(a.numero));
@@ -244,6 +248,49 @@
       .then(() => { if (elegido === id) dibujarFicha(); });
   }
 
+  // De que cotizacion salio el pedido (que renglones quedaron afuera) y otros pedidos con la misma OC
+  function seccionOrigen(p) {
+    const s = el("section", "seccion");
+    s.append(el("h3", "", "Cotización y orden de compra"));
+    if (!origenes.has(p.id)) {
+      origenes.set(p.id, "cargando");
+      pedir("/api/pedidos/" + p.id + "/origen").then(x => origenes.set(p.id, x.datos), e => origenes.set(p.id, e))
+        .then(() => { if (elegido === p.id) dibujarFicha(); });
+    }
+    const o = origenes.get(p.id);
+    if (o === "cargando") { s.append(HT.esqueleto(2, "plano")); return s; }
+    if (o instanceof Error) { s.append(el("p", "nota", "No se pudo ver de qué cotización salió: " + textoError(o))); return s; }
+    if (!o.cotizaciones.length) s.append(el("p", "nota", "No se encontró la cotización de este pedido (puede haberse cargado sin cotización)."));
+    for (const c of o.cotizaciones) {
+      const linea = el("p", "origen-cot");
+      const a = el("a", "", "Cotización " + c.numero_corto); a.href = "/cotizaciones?ver=" + c.id;
+      linea.append("Sale de la ", a, ` (${c.estado.toLowerCase()}, ${fecha(c.fecha)})`, c.segun === "leyenda" ? ", nombrada en una leyenda del pedido." : ".");
+      s.append(linea);
+      const fuera = c.renglones.filter(r => !r.en_pedido);
+      if (fuera.length) {
+        s.append(el("p", "nota", `Renglones de la cotización que no están en este pedido (${fuera.length} de ${c.renglones.length}):`));
+        const ul = el("ul", "fuera-cot");
+        for (const r of fuera) ul.append(el("li", "", `${r.descripcion || r.codigo} · ${fmt.format(r.cantidad || 0)}`));
+        s.append(ul);
+      } else if (c.renglones.length) s.append(el("p", "nota", "Todos los renglones de la cotización están en este pedido."));
+    }
+    if (o.aviso) s.append(el("p", "nota", o.aviso));
+    if (p.orden_compra_cliente) {
+      if (!o.misma_oc.length) s.append(el("p", "nota", `No hay otros pedidos con la OC ${p.orden_compra_cliente}.`));
+      else {
+        s.append(el("p", "nota", `Otros pedidos con la OC ${p.orden_compra_cliente}:`));
+        const ul = el("ul", "fuera-cot");
+        for (const x of o.misma_oc) {
+          const li = el("li"); const a = el("a", "", "Pedido " + x.numero); a.href = "/pedidos?ver=" + x.id;
+          li.append(a, ` · ${ESTADOS[x.estado] || x.estado} · ${fecha(x.fecha)}`, x.ultimo_remito ? ` · último remito ${x.ultimo_remito}` : "");
+          ul.append(li);
+        }
+        s.append(ul);
+      }
+    } else s.append(el("p", "nota", "El pedido no tiene cargada la OC del cliente."));
+    return s;
+  }
+
   // Remitos (y devoluciones) hechos contra el pedido, leidos de la base de Tango
   function seccionRemitos(p, d) {
     const s = el("section", "seccion");
@@ -277,6 +324,8 @@
       const cab = el("div", "rp-cab");
       cab.append(el("b", "", `${c.tipo} ${c.numero}`), el("span", "", fecha(c.fecha)));
       li.append(cab);
+      if (c.t_comp === "REM" && Array.isArray(c.facturas))
+        li.append(el("div", "rp-renglon rp-factura", c.facturas.length ? c.facturas.map(f => `${f.tipo} ${f.numero}`).join(" · ") : "Sin factura vinculada"));
       for (const x of c.renglones) {
         li.append(el("div", "rp-renglon" + (x.cantidad < 0 ? " devuelto" : ""),
           `${x.cantidad < 0 ? "Devolvió" : "Entregó"} ${fmt.format(Math.abs(x.cantidad))} de ${desc.get(x.codigo) || x.codigo}`));
@@ -363,7 +412,7 @@
         const ul = el("ul", "notas-ped"); for (const n of d.notas) ul.append(el("li", "", n)); s.append(ul);
       }
     }
-    t.append(s, seccionRemitos(p, d));
+    t.append(s, seccionOrigen(p), seccionRemitos(p, d));
 
     // Eliminar por la API necesita la "API de Transacciones Tango Ventas", que la licencia
     // no incluye (probado el 19/11/2026). El boton queda inactivo hasta que se active.

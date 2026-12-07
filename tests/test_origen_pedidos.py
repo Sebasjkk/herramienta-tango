@@ -1,0 +1,132 @@
+"""Cotizacion de origen de un pedido y pedidos de una cotizacion (entregas parciales por OC)."""
+import unittest
+from unittest import mock
+
+from base_falsa import BaseFalsa
+from herramienta_tango import base_tango, origen_pedidos
+from herramienta_tango.tango.modelos import Cotizacion, Pedido, RenglonCotizacion
+
+
+def cot(id_, n, cliente="METALI", fecha="2026-11-11", estado=4):
+    return Cotizacion(id=id_, talonario=128, numero=f"00001{n:08d}", numero_corto=f"BA{n}", fecha=fecha, vigencia="2026-12-30",
+                      codigo_cliente=cliente, cliente="METALIZA", vendedor="FM", estado=estado, estado_texto="Procesada",
+                      moneda="US$", perdida=False)
+
+
+def ren(n, codigo, cant=1.0):
+    return RenglonCotizacion(numero=f"00001{n:08d}", codigo_articulo=codigo, descripcion=codigo, cantidad=cant, precio=1,
+                             descuento=0, pendiente=None)
+
+
+def ped(id_, fecha="2026-12-07", oc="4500001", cliente="METALI", estado=2, leyendas=()):
+    return Pedido(id=id_, numero=f"0000100000{id_:04d}", codigo_cliente=cliente, cliente="METALIZA", fecha=fecha,
+                  fecha_entrega=None, estado=estado, orden_compra_cliente=oc, fecha_orden_compra=None, deposito="",
+                  lista_precios="", total=0, leyendas=tuple(leyendas))
+
+
+class Gestion:
+    def __init__(self, renglones):
+        self.renglones = renglones
+        self.pedidos_consultados = []
+
+    def detalle(self, id_pedido):
+        self.pedidos_consultados.append(id_pedido)
+        return {"renglones": [{"codigo": c, "cantidad": q, "entregado": e, "falta": q - e}
+                              for c, q, e in self.renglones.get(id_pedido, [])], "leyendas": [], "observaciones": ""}
+
+
+class Servicio:
+    def __init__(self, cots, rens, peds, renglones_pedidos):
+        self._c, self._r, self._p = cots, rens, peds
+        self.gestion_pedidos = Gestion(renglones_pedidos)
+
+    def cotizaciones(self, f=False):
+        return self._c, 1.0
+
+    def renglones_cotizaciones(self, f=False):
+        return self._r, 1.0
+
+    def pedidos(self, f=False):
+        return self._p, 1.0
+
+
+def servicio_caso():
+    """BA3212 de METALIZA con 4 renglones; el pedido 50 lleva solo METCO 231A (lo que habia en stock)."""
+    cots = [cot(12, 3212), cot(13, 3213, cliente="OTRO")]
+    rens = [ren(3212, "1072676", 72.64), ren(3212, "1001053"), ren(3212, "1001061"), ren(3212, "1041073"),
+            ren(3213, "1072676")]
+    peds = [ped(50), ped(51, fecha="2026-12-20"), ped(60, oc="999")]
+    return Servicio(cots, rens, peds, {50: [("1072676", 72.64, 0)], 51: [("1001053", 15.89, 15.89)], 60: [("ZZZ", 1, 0)]})
+
+
+class TestOrigenPedidos(unittest.TestCase):
+    def setUp(self):
+        origen_pedidos._cache.clear()
+        base_tango._cache.clear()
+
+    def sin_base(self):
+        return mock.patch.object(base_tango, "cotizacion_pedido", side_effect=base_tango.BaseNoDisponible("sin base"))
+
+    def test_pedido_por_parecido_con_lo_que_quedo_afuera(self):
+        with self.sin_base():
+            d, _ = origen_pedidos.de_pedido(servicio_caso(), 50)
+        self.assertEqual([c["numero_corto"] for c in d["cotizaciones"]], ["BA3212"])     # BA3213 es de otro cliente
+        c = d["cotizaciones"][0]
+        self.assertEqual(c["segun"], "parecido")
+        self.assertEqual([r["codigo"] for r in c["renglones"] if not r["en_pedido"]], ["1001053", "1001061", "1041073"])
+        self.assertEqual([x["id"] for x in d["misma_oc"]], [51])                              # la otra entrega de la OC
+        self.assertIn("Deducida", d["aviso"])
+
+    def test_pedido_por_base(self):
+        with mock.patch.object(base_tango, "cotizacion_pedido",
+                               return_value={"origen": "GVA21.N_COTIZ", "pares": [{"pedido": 50, "cotizacion": 12}]}):
+            d, _ = origen_pedidos.de_pedido(servicio_caso(), 50)
+        self.assertEqual(d["cotizaciones"][0]["segun"], "base")
+        self.assertEqual(d["aviso"], "")
+
+    def test_pedido_por_leyenda(self):
+        s = servicio_caso()
+        s._p[0] = ped(50, leyendas=("Cotizacion BA 3213",))
+        with self.sin_base():
+            d, _ = origen_pedidos.de_pedido(s, 50)
+        self.assertEqual([(c["numero_corto"], c["segun"]) for c in d["cotizaciones"]], [("BA3213", "leyenda")])
+
+    def test_cotizacion_reparte_renglones_entre_pedidos(self):
+        with self.sin_base():
+            d, _ = origen_pedidos.de_cotizacion(servicio_caso(), 12)
+        self.assertEqual(sorted(p["id"] for p in d["pedidos"]), [50, 51])
+        por = {r["codigo"]: r["pedidos"] for r in d["renglones"]}
+        self.assertEqual(por["1072676"][0]["falta"], 72.64)
+        self.assertEqual(por["1001053"][0]["entregado"], 15.89)
+        self.assertEqual(por["1001061"], [])                                                   # no se pidio
+        self.assertEqual(por["1041073"], [])
+
+    def test_cotizacion_no_se_queda_con_pedidos_de_otra(self):
+        s = servicio_caso()
+        s._c.append(cot(14, 3214, fecha="2026-12-15"))                    # cotizacion posterior con 1001053
+        s._r.append(ren(3214, "1001053"))
+        with self.sin_base():
+            d, _ = origen_pedidos.de_cotizacion(s, 12)
+        self.assertEqual([p["id"] for p in d["pedidos"]], [50])          # el 51 sale de la BA3214
+
+    def test_base_sql_encuentra_columna(self):
+        b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}, {"t": "GVA21", "c": "NRO_PEDIDO"},
+                                               {"t": "GVA03", "c": "NRO_PEDIDO"}, {"t": "GVA03", "c": "N_COTIZ"},
+                                               {"t": "GVA03", "c": "TALON_PED"}]),
+                       ("FROM GVA03 x", [{"ID_PEDIDO": 50, "ID_COT": 12, "N_COTIZ": "0000100003212"}])])
+        with mock.patch.object(base_tango.sys, "platform", "win32"), b.parche():
+            r = base_tango.cotizacion_pedido()
+        self.assertEqual(r["origen"], "GVA03.N_COTIZ + GVA03.NRO_PEDIDO")
+        self.assertEqual(r["pares"], [{"pedido": 50, "cotizacion": 12, "numero": "0000100003212"}])
+        self.assertIn("p.TALON_PED = x.TALON_PED", b.todo)
+
+    def test_base_sql_sin_columna(self):
+        b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}])])
+        with mock.patch.object(base_tango.sys, "platform", "win32"), b.parche():
+            r = base_tango.cotizacion_pedido()
+        self.assertIsNone(r["origen"])
+        self.assertEqual(r["pares"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
