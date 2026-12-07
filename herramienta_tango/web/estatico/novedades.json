@@ -2,6 +2,15 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "3.37",
+      "fecha": "2026-12-07",
+      "cambios": [
+        "Importaciones → Carpetas: cada carpeta muestra sus 6 pasos (pedido, factura, despacho, partidas en stock, costo y cerrada), qué falta y quién lo hace. Arriba se filtra por «Le toca a Estela», «Le toca a Fran o Gustavo», «Esperando al proveedor» y «Viejas para revisar».",
+        "La ficha de la carpeta es un paso a paso con fechas, y si falta el costo tiene el botón para cargarlo en Costos.",
+        "Valorización pasó al menú Stock."
+      ]
+    },
+    {
       "version": "3.28",
       "fecha": "2026-12-03",
       "cambios": [

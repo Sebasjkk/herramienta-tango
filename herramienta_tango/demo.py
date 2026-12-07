@@ -8,7 +8,7 @@ Sirve para ver y probar las pantallas en cualquier PC:
 Usa el puerto 8086 (no choca con la Herramienta real) y no guarda nada en
 config.ini ni en token.dat. Los cambios (precios, etc.) quedan en memoria y se
 pierden al cerrar. Las consultas a la base SQL de Tango (movimientos,
-importaciones, valorizacion) avisan que no estan disponibles en la demo.
+valorizacion) avisan que no estan disponibles en la demo.
 """
 
 from __future__ import annotations

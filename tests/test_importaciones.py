@@ -144,3 +144,17 @@ class TestImportaciones(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DemoImportaciones(unittest.TestCase):
+    def test_demo_tiene_carpetas_en_cada_paso(self):
+        from herramienta_tango import demo_base
+        with mock.patch.dict("os.environ", {"HERRAMIENTA_TANGO_DEMO": "1"}):
+            d = base_tango.importaciones_datos()
+        self.assertEqual(d, demo_base.importaciones())
+        carpetas = d["carpetas"]
+        self.assertTrue(any(c["cerrada"] for c in carpetas))
+        self.assertTrue(any(c["sin_movimiento"] for c in carpetas))
+        self.assertTrue(any(not c["despachos"] and c["estado"] == "A" and not c["sin_movimiento"] for c in carpetas))
+        self.assertTrue(any(x["partida"] == "" for c in carpetas for x in c["despachos"]))
+        self.assertTrue(any(0 < sum(r["nacionalizado"] for r in c["renglones"]) < sum(r["pedido"] for r in c["renglones"]) for c in carpetas))
