@@ -237,6 +237,52 @@ a { color: var(--patina); text-underline-offset: 2px; }
   .barra-movil { display: none; }
   .pagina { padding: 0 40px 56px; }
 }
+/* El arbol de pantallas y la flecha solo existen en la PC (en el celular la barra de abajo queda igual) */
+@media (max-width: 959px) { .nav-sub, .nav-flecha, .atajo-texto, .atajo-tecla { display: none; } }
+/* PC: menu en arbol (como Tango). Columna con nombres; las secciones con varias pantallas se
+   despliegan y muestran sus pantallas abajo, colgando de una linea. Pisa la columna de iconos de arriba. */
+@media (min-width: 960px) {
+  :root { --ancho-nav: 250px; }
+  .app-nav { align-items: stretch; padding: 16px 10px 12px; }
+  .app-nav .marca { padding: 0 8px; }
+  .app-nav .marca .logo-texto { display: inline; }
+  .app-nav .marca .logo-cubo { width: 34px; height: 34px; }
+  .app-nav > .boton-riel { width: 100%; height: 38px; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+    padding: 0 10px; border: 1px solid var(--linea); background: var(--papel); font: inherit; font-size: .84rem; margin: 6px 0 8px; }
+  .app-nav > .boton-riel svg { width: 17px; height: 17px; }
+  .atajo-texto { flex: 1; text-align: left; color: var(--tenue); white-space: nowrap; }
+  .atajo-tecla { color: var(--tenue); border: 1px solid var(--linea); border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+  .nav-lista { gap: 1px; }
+  .nav-item a { flex-direction: row; gap: 11px; padding: 7px 10px; border-radius: 10px; font-size: .9rem; font-weight: 500; text-align: left; }
+  .nav-item a svg { width: 19px; height: 19px; padding: 0; border-radius: 0; background: none !important; box-shadow: none !important; }
+  .nav-item a:hover { background: var(--papel-2); }
+  .nav-item .largo { display: inline; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav-item .corto { display: none; }
+  .nav-item > a[aria-current="page"] { color: var(--grafito); font-weight: 600; }
+  .nav-item > a[aria-current="page"] svg { color: var(--patina); }
+  /* seccion sin pantallas debajo (Inicio, Buscar, Clientes): marcada entera */
+  .nav-item:not(.con-sub) > a[aria-current="page"] { background: color-mix(in srgb, var(--patina-fondo) 20%, transparent); }
+  .nav-flecha { width: 7px; height: 7px; border-right: 1.6px solid var(--tenue); border-bottom: 1.6px solid var(--tenue);
+    transform: rotate(-45deg); transition: transform var(--rapido); margin-right: 4px; flex: none; }
+  .nav-item.abierto .nav-flecha { transform: rotate(45deg) translate(-2px, -1px); }
+  .nav-sub { list-style: none; margin: 2px 0 6px 19px; padding: 0 0 0 12px; border-left: 1px solid var(--linea); display: none; }
+  .nav-item.abierto .nav-sub { display: block; }
+  .nav-sub a { display: block; padding: 5px 10px; border-radius: 8px; color: var(--plomo); text-decoration: none; font-size: .85rem;
+    position: relative; transition: background var(--rapido), color var(--rapido); }
+  .nav-sub a:hover { color: var(--grafito); background: var(--papel-2); }
+  .nav-sub a[aria-current="page"] { color: var(--grafito); font-weight: 600; background: color-mix(in srgb, var(--patina-fondo) 20%, transparent); }
+  .nav-sub a[aria-current="page"]::before { content: ""; position: absolute; left: -13px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--patina); }
+  .nav-sub .nav-sub-historial { color: var(--tenue); font-size: .8rem; }
+  .nav-abajo { display: flex; justify-content: space-between; align-items: center; padding: 8px 4px 0; }
+  /* Con el arbol a la izquierda, las pestañas de arriba sobran: vuelve el titulo de la pantalla */
+  .pestanas-seccion { display: none !important; }
+  .con-pestanas .cabecera-sup > .titulo-ayuda, .con-pestanas.titulo-repetido .cabecera-sup > .titulo-ayuda,
+  .con-pestanas .cabecera-sup > h1 { order: 1; flex-basis: auto; margin-top: 0; }
+  .cabecera.con-pestanas.titulo-repetido .cabecera-sup > .titulo-ayuda { order: 1; }
+  .cabecera.con-pestanas.titulo-repetido h1 { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+  .cabecera.con-pestanas { padding-top: 30px; }
+}
+
 /* Botones redondos de la columna (buscar, configuracion, estado) */
 .boton-riel { display: grid; place-items: center; width: 46px; height: 42px; border-radius: 12px; border: 0; background: none; color: var(--plomo);
   cursor: pointer; text-decoration: none; transition: background var(--rapido), color var(--rapido); padding: 0; }

@@ -339,9 +339,16 @@ window.HT = (() => {
     const atajo = el("button", "boton-riel");
     atajo.type = "button"; atajo.title = "Buscar en todo: artículos, clientes, pedidos, proveedores… (Ctrl K)"; atajo.setAttribute("aria-label", "Buscar (Ctrl K)");
     atajo.innerHTML = svg("buscar");
+    atajo.append(el("span", "atajo-texto", "Buscar en todo"), el("kbd", "atajo-tecla", "Ctrl K"));
     atajo.addEventListener("click", () => paleta());
     const ul = el("ul", "nav-lista");
     const secActiva = seccionDe(activo);
+    // PC: menu en arbol (como Tango). Las secciones con varias pantallas se despliegan al tocarlas
+    // y muestran sus pantallas abajo; la seccion abierta queda desplegada. Cada equipo recuerda
+    // cuales dejo abiertas. En el celular la seccion sigue siendo un link (barra de abajo).
+    const esPC = () => window.matchMedia("(min-width: 960px)").matches;
+    const abiertas = (() => { try { return new Set(JSON.parse(localStorage.getItem("ht_menu_abierto") || "[]")); } catch { return new Set(); } })();
+    const guardarAbiertas = () => { try { localStorage.setItem("ht_menu_abierto", JSON.stringify([...abiertas])); } catch {} };
     for (const s of SECCIONES) {
       const li = el("li", "nav-item" + (s.movil ? "" : " solo-pc"));
       const a = el("a");
@@ -350,7 +357,37 @@ window.HT = (() => {
       if (s.id === secActiva) a.setAttribute("aria-current", "page");
       a.innerHTML = svg(s.icono);
       a.append(el("span", "largo", s.titulo), el("span", "corto", s.corto));
-      li.append(a); ul.append(li);
+      li.append(a);
+      const pags = paginasDe(s.id);
+      if (pags.length > 1) {
+        li.classList.add("con-sub");
+        const sub = el("ul", "nav-sub"); sub.id = "nav-sub-" + s.id;
+        for (const m of pags) {
+          const x = el("a"); x.href = m.href; x.textContent = m.titulo;
+          if (m.id === activo) x.setAttribute("aria-current", "page");
+          const lx = el("li"); lx.append(x); sub.append(lx);
+        }
+        if (s.id !== "historial") {
+          const h = el("a", "nav-sub-historial"); h.href = "/historial?seccion=" + s.id; h.textContent = "Historial";
+          h.title = "Lo último que se hizo en " + s.titulo;
+          const lh = el("li"); lh.append(h); sub.append(lh);
+        }
+        li.append(sub);
+        const flecha = el("span", "nav-flecha"); flecha.setAttribute("aria-hidden", "true"); a.append(flecha);
+        const abierta = s.id === secActiva || abiertas.has(s.id);
+        li.classList.toggle("abierto", abierta);
+        a.setAttribute("aria-controls", sub.id);
+        a.setAttribute("aria-expanded", String(abierta));
+        a.addEventListener("click", e => {
+          if (!esPC()) return;                    // celular: va a la seccion
+          e.preventDefault();
+          const ab = !li.classList.contains("abierto");
+          li.classList.toggle("abierto", ab); a.setAttribute("aria-expanded", String(ab));
+          if (ab) abiertas.add(s.id); else abiertas.delete(s.id);
+          guardarAbiertas();
+        });
+      }
+      ul.append(li);
     }
     // Celular: las secciones que no entran en la barra van en "Más"
     const liMas = el("li", "nav-item solo-movil");
