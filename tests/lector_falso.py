@@ -3,6 +3,8 @@ Uso: python lector_falso.py MODO   (ok | sin_conexion | sin_permiso | se_cae)"""
 import json
 import sys
 
+sys.stdout.reconfigure(encoding="utf-8")       # como ConsultasSql.exe (en Windows Python usaria cp1252)
+sys.stdin.reconfigure(encoding="utf-8")
 modo = sys.argv[1] if len(sys.argv) > 1 else "ok"
 if modo == "se_cae":
     sys.exit(1)
