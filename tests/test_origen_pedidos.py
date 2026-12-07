@@ -129,6 +129,32 @@ class TestOrigenPedidos(unittest.TestCase):
         self.assertEqual(c["remitos"][0]["facturas"][0]["numero"], "A 0001-00000001")
         self.assertEqual(d["cotizaciones"][13]["pedidos"], [])                   # otro cliente
 
+    def test_pedido_cerrado_sin_entregar_queda_sin_efecto(self):
+        s = servicio_caso()
+        s.gestion_pedidos = GestionConAvance(s.gestion_pedidos.renglones)
+        s.remitos = lambda f=False: ([], 1.0)
+        s._p[0] = ped(50, estado=4)                                              # el 50 se cerro sin entregar
+        with self.sin_base(), mock.patch.object(base_tango, "remitos_con_pedido",
+                                                return_value={"relacion": True, "remitos": {}, "facturas": {}}):
+            d, _ = origen_pedidos.circuito(s)
+            c = d["cotizaciones"][12]
+            self.assertEqual({p["id"]: p["sin_efecto"] for p in c["pedidos"]}, {50: True, 51: False})
+            self.assertEqual({p["motivo"] for p in c["pedidos"] if p["sin_efecto"]}, {"cerrado"})
+            self.assertEqual(c["renglones_pedidos"], 1)                           # solo cuenta el 51
+            self.assertEqual(c["falta"], 0)                                       # lo del 50 no es "falta"
+            origen_pedidos._cache.clear()
+            s._p = [ped(50, estado=4)]                                            # sin pedido nuevo todavia
+            d, _ = origen_pedidos.circuito(s)
+            c = d["cotizaciones"][12]
+            self.assertEqual([p["sin_efecto"] for p in c["pedidos"]], [True])
+            self.assertEqual(c["renglones_pedidos"], 0)
+            # La ficha del pedido cerrado dice cual es el nuevo
+            origen_pedidos._cache.clear()
+            s._p = [ped(50, estado=4), ped(52, fecha="2026-12-09", oc="4500001")]
+            s.gestion_pedidos.renglones[52] = [("1072676", 72.64, 0)]
+            o, _ = origen_pedidos.de_pedido(s, 50)
+            self.assertEqual([x["id"] for x in o["otros_de_cotizacion"]], [52])
+
     def test_base_sql_encuentra_columna(self):
         b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}, {"t": "GVA21", "c": "NRO_PEDIDO"},
                                                {"t": "GVA03", "c": "NRO_PEDIDO"}, {"t": "GVA03", "c": "N_COTIZ"},

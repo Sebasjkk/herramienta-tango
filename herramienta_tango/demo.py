@@ -192,7 +192,8 @@ class ClienteDemo:
         for a, cant in zip(arts, (72.64, 15.89, 15.89, 9.08)):
             self.renglones_cot.append({"NRO_COTIZACION": numero, "COD_ARTICULO": a["COD_STA11"], "DESCRIPCION": a["DESCRIPCIO"],
                                        "CANTIDAD": cant, "PRECIO": self.base_precio[a["ID_STA11"]], "PORC_DESCUENTO": 0})
-        for i, (a, cant, falta, dias, oc) in ((41, (arts[0], 72.64, 32.64, 20, "4500012345")),
+        for i, (a, cant, falta, dias, oc) in ((43, (arts[2], 15.89, 15.89, 24, "")),      # el primero, cerrado sin entregar
+                                              (41, (arts[0], 72.64, 32.64, 20, "4500012345")),
                                               (42, (arts[1], 15.89, 0.0, 6, "4500012399"))):
             precio = self.base_precio[a["ID_STA11"]]
             fecha = hoy - timedelta(days=dias)
@@ -200,7 +201,7 @@ class ClienteDemo:
                 "ID_GVA21": i, "NRO_PEDIDO": f"00001{i + 2000:08d}", "ID_GVA14": cli["ID_GVA14"],
                 "CODIGO_CLIENTE": cli["COD_GVA14"], "RAZON_SOCIAL_CLIENTE": cli["RAZON_SOCI"],
                 "FECHA_PEDI": _f(fecha), "FECHA_PEDIDO": _f(fecha), "FECHA_ENTR": _f(fecha + timedelta(days=15)),
-                "FECHA_ENTREGA": _f(fecha + timedelta(days=15)), "ESTADO": 2 if falta else 3,
+                "FECHA_ENTREGA": _f(fecha + timedelta(days=15)), "ESTADO": 4 if i == 43 else 2 if falta else 3,
                 "NRO_OC_COMP": oc, "NRO_ORDEN_COMPRA": oc, "FECHA_O_COMP": _f(fecha),
                 "NOMBRE_SUC": "CENTRAL", "NOMBRE_LIS": "REPOSICION", "ID_GVA10": self.listas[0]["ID_GVA10"],
                 "TOTAL_PEDI": round(cant * precio, 2), "N_REMITO": "", "ID_MONEDA": 1, "COTIZACION": 1,

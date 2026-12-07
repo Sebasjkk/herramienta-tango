@@ -73,6 +73,7 @@
   .seg-cot .der { text-align: right; font-size: .85rem; color: var(--plomo); white-space: nowrap; }
   .seg-cot .meta { grid-column: 2 / span 2; font-size: .8rem; color: var(--plomo); }
   .seg .tabla-envoltura { overflow-x: auto; }
+  .sin-efecto { color: var(--plomo); }
   .peds-cot { margin: 0 0 10px; padding-left: 18px; font-size: .92rem; }
   .tabla tr.sin-pedir td { color: var(--plomo); }
   .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
@@ -150,7 +151,7 @@
   // Grupos que se muestran: los estados de Tango, mas "Vencida" (autorizada con vigencia pasada)
   const enDias = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const prontas = c => c.estado === 2 && c.vigencia && c.vigencia >= hoy && c.vigencia <= enDias(7);
-  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta cerrar", "Sin pedido encontrado"];
+  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta cerrar", "Pedido sin efecto", "Sin pedido encontrado"];
   const GRUPOS = [
     { id: "seguimiento", titulo: "Seguimiento", f: prontas, especial: true,
       ayuda: "Seguimiento: las que vencen esta semana (para llamar al cliente a tiempo), las que vencieron sin respuesta y cuántas terminan en pedido por cliente." },
@@ -422,10 +423,23 @@
       if (c.estado === 4) P[2] = { e: "hecho", quien: "Fran", det: "Tango la marca como pasada a pedido." };
       return { pasos: P, estado: textoEstado(c), que: circ === null ? "Leyendo pedidos y remitos…" : "", quien: "", clase: claseEstado(c), actual: ahora };
     }
-    const peds = r.pedidos;
-    const ocs = [...new Set(peds.map(p => p.orden_compra).filter(Boolean))];
+    const todos = r.pedidos;
+    const peds = todos.filter(p => !p.sin_efecto);            // los que valen
+    const sinEfecto = todos.filter(p => p.sin_efecto);        // cerrados o anulados sin entregar nada
+    const ocs = [...new Set(todos.map(p => p.orden_compra).filter(Boolean))];
+    // «Pedido 48 (cerrado) → Pedido 52»: el que no vale va tachado y el nuevo al lado
+    const tachados = () => lista(sinEfecto, p => { const sp = el("span", "sin-efecto"); sp.append(el("s", "", "Pedido " + p.numero), ` (${p.motivo})`); return sp; });
     const parcialRenglones = r.renglones && r.renglones_pedidos && r.renglones_pedidos < r.renglones;
     let estado, que, quien = "", alerta = false, clase;
+    if (!peds.length && sinEfecto.length) {
+      // Hubo pedido pero se cerro o anulo sin entregar nada: hay que hacer el nuevo
+      const d2 = el("span"); d2.append(tachados(), ". Falta el pedido nuevo con lo que sí se puede remitir.");
+      P[1] = { e: "hecho", quien: "Cliente", det: ocs.length ? "OC " + ocs.join(", ") + "." : "El cliente aceptó." };
+      P[2] = { e: "ahora", alerta: true, quien: "Fran", fecha: sinEfecto[0].fecha, det: d2 };
+      const n = sinEfecto.map(p => p.numero).join(", ");
+      return { pasos: P, estado: "Pedido sin efecto", que: `El pedido ${n} se ${sinEfecto[0].motivo === "anulado" ? "anuló" : "cerró"} sin entregar nada: falta el nuevo.`,
+               quien: "Fran · hacer el pedido nuevo", alerta: true, clase: "vencida", actual: 2 };
+    }
     if (!peds.length) {
       P[1] = { e: "ahora", alerta: vencida, quien: "Cliente",
                det: c.estado === 4 ? "Tango la marca como procesada, pero no se encontró el pedido." : vencida ? "Venció sin que el cliente mandara la OC." : "Esperando que el cliente acepte y mande la OC." };
@@ -437,7 +451,9 @@
     }
     P[1] = { e: "hecho", quien: "Cliente", det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
              (r.renglones ? ` · pidió ${r.renglones_pedidos} de ${r.renglones} renglones${parcialRenglones ? " (el resto quedó sin pedir)" : ""}` : "") + "." };
-    const dp = el("span"); dp.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
+    const dp = el("span");
+    if (sinEfecto.length) dp.append(tachados(), " → ");
+    dp.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
     P[2] = { e: "hecho", fecha: peds[0].fecha, quien: "Fran", det: dp };
     const rems = r.remitos;
     const algo = r.entregado > 0 || rems.length > 0;

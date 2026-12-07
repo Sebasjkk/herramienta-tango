@@ -274,6 +274,25 @@
         s.append(ul);
       } else if (c.renglones.length) s.append(el("p", "nota", "Todos los renglones de la cotización están en este pedido."));
     }
+    // Pedido cerrado o anulado: queda dicho, con el pedido nuevo de la misma cotizacion si ya se hizo
+    const otros = o.otros_de_cotizacion || [];
+    const nuevos = otros.filter(x => !x.sin_efecto);
+    const viejos = otros.filter(x => x.sin_efecto);
+    if (p.estado >= 4 && o.cotizaciones.length) {
+      const q = el("p", "nota");
+      q.append(`Este pedido está ${(ESTADOS[p.estado] || "").toLowerCase()}. `);
+      if (nuevos.length) {
+        q.append("Pedido nuevo: ");
+        nuevos.forEach((x, i) => { const a = el("a", "", "Pedido " + x.numero); a.href = "/pedidos?ver=" + x.id; q.append(i ? ", " : "", a); });
+        q.append(".");
+      } else q.append("Todavía no hay un pedido nuevo para esa cotización.");
+      s.append(q);
+    } else if (viejos.length) {
+      const q = el("p", "nota"); q.append("Reemplaza a ");
+      viejos.forEach((x, i) => { const a = el("a", "", "Pedido " + x.numero); a.href = "/pedidos?ver=" + x.id; q.append(i ? ", " : "", a, ` (${x.motivo})`); });
+      q.append(".");
+      s.append(q);
+    }
     if (o.aviso) s.append(el("p", "nota", o.aviso));
     if (p.orden_compra_cliente) {
       if (!o.misma_oc.length) s.append(el("p", "nota", `No hay otros pedidos con la OC ${p.orden_compra_cliente}.`));
