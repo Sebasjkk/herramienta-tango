@@ -182,3 +182,71 @@ class EditorPedidos:
             finally:
                 self._servicio.olvidar("pedidos")
             return {"eliminado": numero}
+
+    # Encabezado que se copia del ultimo pedido del mismo cliente: los obligatorios de la API Pedidos
+    # (talonario, cliente, condicion de venta, vendedor, deposito, transporte, moneda, lista) y algunos opcionales.
+    ENCABEZADO_COPIADO = ("ID_GVA43_TALON_PED", "ES_CLIENTE_HABITUAL", "ID_GVA14", "ID_GVA01", "ID_GVA23", "ID_STA22",
+                          "ID_GVA24", "ID_MONEDA", "ID_GVA10", "ID_PERFIL_PEDIDO", "ID_GVA81", "COTIZACION")
+
+    def crear_desde_cotizacion(self, id_cotizacion: int, renglones: list[dict], orden_compra: str,
+                               fecha_entrega: str | None, quien: str) -> dict:
+        """Crea un pedido con los renglones elegidos de una cotizacion (Create del proceso 19845).
+        La API no crea pedidos "en referencia" a cotizaciones: el pedido sale suelto, con la leyenda
+        "Cotizacion BA####" para que la Herramienta lo vincule, y la cotizacion no cambia de estado en Tango.
+        renglones: [{"codigo": str, "cantidad": float}]; el precio y la bonificacion salen de la cotizacion."""
+        from datetime import date
+        cotizaciones, _ = self._servicio.cotizaciones()
+        cot = next((c for c in cotizaciones if c.id == id_cotizacion), None)
+        if not cot:
+            raise PedidoInvalido("Esa cotización ya no está en Tango.")
+        de_la_cot = {_txt(r.codigo_articulo): r for r in self._servicio.renglones_cotizaciones()[0]
+                     if r.numero.strip() == cot.numero.strip()}
+        ids_art = {_txt(a.codigo): a.id for a in self._servicio.articulos()[0]}
+        lineas = []
+        for pedido in renglones or []:
+            codigo, cantidad = _txt(pedido.get("codigo")), _num(pedido.get("cantidad"))
+            if cantidad <= EPS:
+                continue
+            r = de_la_cot.get(codigo)
+            if not r:
+                raise PedidoInvalido(f"El artículo {codigo} no está en la cotización {cot.numero_corto}.")
+            if ids_art.get(codigo) is None:
+                raise PedidoInvalido(f"No encontré el artículo {codigo} en Tango.")
+            lineas.append({"ID_STA11": ids_art[codigo], "CANTIDAD_PEDIDA": cantidad, "PRECIO": r.precio,
+                           "PORCENTAJE_BONIFICACION": r.descuento})
+        if not lineas:
+            raise PedidoInvalido("Elegí al menos un renglón con cantidad.")
+        # Encabezado: del ultimo pedido del cliente
+        pedidos, _ = self._servicio.pedidos()
+        del_cliente = sorted((p for p in pedidos if p.codigo_cliente.strip() == cot.codigo_cliente.strip() and p.id),
+                             key=lambda p: (p.fecha or "", p.id), reverse=True)
+        if not del_cliente:
+            raise PedidoInvalido(f"{cot.cliente} no tiene pedidos anteriores para copiar talonario, condición de venta, "
+                                 "vendedor y transporte. Hacé el primero desde Tango.")
+        base = self._c.obtener(procesos.PEDIDOS, del_cliente[0].id) or {}
+        extranjera = cot.moneda != "$"
+        if base.get("ID_MONEDA") is not None and (base.get("ID_MONEDA") == 2) != extranjera:
+            raise PedidoInvalido(f"La cotización está en {cot.moneda} y el último pedido de {cot.cliente} en otra moneda: "
+                                 "los precios no coincidirían. Hacelo desde Tango.")
+        hoy = date.today().isoformat()
+        nuevo = {k: base[k] for k in self.ENCABEZADO_COPIADO if base.get(k) is not None}
+        nuevo.update({"FECHA_PEDIDO": hoy, "FECHA_ENTREGA": fecha_entrega or hoy,
+                      "LEYENDA_1": f"Cotización {cot.numero_corto}", "RENGLON_DTO": lineas})
+        oc = _txt(orden_compra)
+        if oc:
+            nuevo.update({"NRO_ORDEN_COMPRA": oc, "FECHA_ORDEN_COMPRA": hoy})
+        with self._lock:
+            self.registro.anotar(quien, "crear pedido", cotizacion=cot.numero_corto, pedido=nuevo)
+            try:
+                id_nuevo = self._c.crear(procesos.PEDIDOS, nuevo)
+                if not id_nuevo:
+                    raise TangoError("Tango respondió bien pero no devolvió el número del pedido.")
+            except TangoError as e:
+                self.registro.anotar(quien, "error al crear pedido", cotizacion=cot.numero_corto, error=str(e))
+                raise TangoError(f"Tango no dejó crear el pedido: {e}") from None
+            finally:
+                self._servicio.olvidar("pedidos")
+            creado = self._c.obtener(procesos.PEDIDOS, id_nuevo) or {}
+            numero = _txt(creado.get("NRO_PEDIDO"))
+            self.registro.anotar(quien, "pedido creado", cotizacion=cot.numero_corto, id=id_nuevo, numero=numero)
+            return {"id": id_nuevo, "numero": numero, "cotizacion": cot.numero_corto}

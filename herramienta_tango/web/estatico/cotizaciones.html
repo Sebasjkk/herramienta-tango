@@ -571,6 +571,62 @@
     return ol;
   }
 
+  // ---- Pasar a pedido desde la Herramienta (Create de la API Pedidos). Va con el mismo interruptor
+  // que cerrar y eliminar pedidos, porque depende de que la licencia tenga la API de Transacciones de Ventas.
+  let opc = null;
+  pedir("/api/opciones", true).then(d => { opc = d.datos; if (elegida) dibujarFicha(); }).catch(() => {});
+  const armando = new Map();   // id cotizacion -> { cant: {codigo: n}, oc, entrega, enviando, hecho, error }
+  function seccionPasarAPedido(c, rs) {
+    const s = el("section", "seccion");
+    s.append(el("h3", "", "Pasar a pedido"));
+    if (!opc) { s.append(HT.esqueleto(1, "plano")); return s; }
+    if (!opc.pedidos_eliminar) {
+      const a = el("a", "", "Pedidos"); a.href = "/pedidos";
+      s.append(el("p", "nota", "Desactivado: crear pedidos por la API depende de la licencia de Tango. Se activa en las opciones de "), a);
+      return s;
+    }
+    if (!armando.has(c.id)) armando.set(c.id, { cant: Object.fromEntries(rs.map(r => [r.codigo_articulo.trim(), r.pendiente ?? r.cantidad])), oc: "", entrega: "" });
+    const st = armando.get(c.id);
+    if (st.hecho) {
+      const a = el("a", "", "Pedido " + (st.hecho.numero || st.hecho.id)); a.href = "/pedidos?ver=" + st.hecho.id;
+      s.append(el("p", "", "Creado: "), a);
+      return s;
+    }
+    s.append(el("p", "nota", "Elegí cuánto pedir de cada renglón (0 lo deja afuera). Precio y descuento salen de la cotización; talonario, condición, vendedor y transporte, del último pedido del cliente. En Tango la cotización no cambia de estado: el pedido queda vinculado por la leyenda."));
+    const tabla = el("table", "tabla"); const th = el("tr");
+    for (const [x, cl] of [["Artículo", ""], ["Cotizado", "der"], ["A pedir", "der"]]) th.append(el("th", cl, x));
+    const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    for (const r of rs) {
+      const cod = r.codigo_articulo.trim();
+      const inp = el("input"); inp.type = "number"; inp.min = "0"; inp.step = "any"; inp.value = st.cant[cod]; inp.style.width = "7em";
+      inp.addEventListener("input", () => { st.cant[cod] = inp.value; });
+      const td = el("td", "der"); td.append(inp);
+      const tr = el("tr"); tr.append(el("td", "", r.descripcion || cod), el("td", "der", fmt.format(r.cantidad)), td); tb.append(tr);
+    }
+    tabla.append(thead, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla); s.append(env);
+    const campos = el("div", "datos-cot");
+    const oc = el("input"); oc.value = st.oc; oc.placeholder = "Opcional"; oc.addEventListener("input", () => { st.oc = oc.value; });
+    const ent = el("input"); ent.type = "date"; ent.value = st.entrega; ent.addEventListener("input", () => { st.entrega = ent.value; });
+    for (const [et, x] of [["OC del cliente", oc], ["Fecha de entrega", ent]]) { const d = el("div"); d.append(el("span", "", et), x); campos.append(d); }
+    s.append(campos);
+    if (st.error) s.append(el("p", "nota", st.error));
+    const b = el("button", "boton primario", st.enviando ? "Creando…" : "Crear pedido en Tango"); b.type = "button"; b.disabled = !!st.enviando;
+    b.addEventListener("click", async () => {
+      const lineas = Object.entries(st.cant).map(([codigo, n]) => ({ codigo, cantidad: Number(n) || 0 })).filter(x => x.cantidad > 0);
+      if (!lineas.length) { st.error = "Poné cantidad en al menos un renglón."; dibujarFicha(); return; }
+      if (!confirm(`¿Crear en Tango un pedido de ${c.cliente || c.codigo_cliente} con ${lineas.length} renglón/es de la cotización ${c.numero_corto}?`)) return;
+      st.enviando = true; st.error = ""; dibujarFicha();
+      try {
+        st.hecho = (await HT.escribir("/api/pedidos/crear", { cotizacion: c.id, renglones: lineas, orden_compra: st.oc, fecha_entrega: st.entrega })).datos;
+        pedidosDe.delete(c.id); cargarCircuito(true);
+      } catch (e) { st.error = textoError(e); }
+      st.enviando = false; dibujarFicha();
+    });
+    const acc = el("div", "acciones-cot"); acc.append(b); s.append(acc);
+    return s;
+  }
+
   function dibujarFicha() {
     const c = cots.find(x => x.id === elegida);
     const cont = $("detalle");
@@ -632,6 +688,7 @@
       s.append(env, el("div", "total-cot", `Total sin impuestos: ${c.moneda} ${fmtPrecio.format(total)}`));
     }
     t.append(s);
+    if ((c.estado === 2 || c.estado === 3) && Array.isArray(rs) && rs.length) t.append(seccionPasarAPedido(c, rs));
     if (pasada(c)) t.append(seccionPedidos(c));
     cont.replaceChildren(t);
   }

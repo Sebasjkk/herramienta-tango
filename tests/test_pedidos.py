@@ -125,3 +125,57 @@ class TestOpciones(unittest.TestCase):
                 opciones.cambiar("otra_cosa", True)
             with self.assertRaises(ValueError):
                 opciones.cambiar("pedidos_eliminar", "si")
+
+
+class TestPedidoDesdeCotizacion(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace as N
+        self.tmp = tempfile.TemporaryDirectory()
+        self.registro = RegistroCambios(Path(self.tmp.name) / "p.jsonl")
+        cot = N(id=50, numero="0000100003230", numero_corto="BA3230", codigo_cliente="SCIPIO", cliente="AMG", moneda="US$")
+        rens = [N(numero="0000100003230", codigo_articulo="WOKA", precio=156.39, descuento=0, cantidad=9.08),
+                N(numero="0000100003230", codigo_articulo="ZINC", precio=10, descuento=5, cantidad=2)]
+        arts = [N(id=11, codigo="WOKA"), N(id=12, codigo="ZINC")]
+        peds = [N(id=7, codigo_cliente="SCIPIO", fecha="2007-02-10")]
+
+        class Serv(Servicio):
+            cotizaciones = lambda s: ([cot], 0)
+            renglones_cotizaciones = lambda s: (rens, 0)
+            articulos = lambda s: (arts, 0)
+            pedidos = lambda s: (peds, 0)
+        self.t = TangoFalso()
+        self.t.datos[19845][7].update({"ID_MONEDA": 2, "ID_GVA43_TALON_PED": 3, "ID_GVA01": 1})
+        self.creados = []
+
+        def crear(proceso, registro):
+            self.creados.append(registro)
+            self.t.datos[proceso][99] = {**registro, "NRO_PEDIDO": " 0000100000049"}
+            return 99
+        self.t.crear = crear
+        self.e = EditorPedidos(self.t, Serv(), self.registro)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_crea_con_renglones_elegidos_y_encabezado_del_ultimo_pedido(self):
+        r = self.e.crear_desde_cotizacion(50, [{"codigo": "WOKA", "cantidad": 9.08}, {"codigo": "ZINC", "cantidad": 0}],
+                                          "OC 77", None, "yo")
+        self.assertEqual(r, {"id": 99, "numero": "0000100000049", "cotizacion": "BA3230"})
+        p = self.creados[0]
+        self.assertEqual(p["RENGLON_DTO"], [{"ID_STA11": 11, "CANTIDAD_PEDIDA": 9.08, "PRECIO": 156.39, "PORCENTAJE_BONIFICACION": 0}])
+        self.assertEqual((p["ID_GVA14"], p["ID_GVA43_TALON_PED"], p["LEYENDA_1"], p["NRO_ORDEN_COMPRA"]), (660, 3, "Cotización BA3230", "OC 77"))
+        self.assertIn("FECHA_ORDEN_COMPRA", p)
+        self.assertNotIn("ID_GVA21", p)
+
+    def test_moneda_distinta_no_crea(self):
+        self.t.datos[19845][7]["ID_MONEDA"] = 1
+        with self.assertRaises(PedidoInvalido):
+            self.e.crear_desde_cotizacion(50, [{"codigo": "WOKA", "cantidad": 1}], "", None, "yo")
+        self.assertEqual(self.creados, [])
+
+    def test_rechazo_de_tango(self):
+        def rechazo(proceso, registro):
+            raise TangoError("Su licencia no incluye el uso del API de Transacciones Tango Ventas")
+        self.t.crear = rechazo
+        with self.assertRaisesRegex(TangoError, "licencia"):
+            self.e.crear_desde_cotizacion(50, [{"codigo": "WOKA", "cantidad": 1}], "", None, "yo")

@@ -51,6 +51,7 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
     GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
     POST /api/pedidos/cerrar         {"id": n}   pasa el pedido a Cerrado (si la licencia lo permite)
+    POST /api/pedidos/crear          {"cotizacion": id, "renglones": [{"codigo", "cantidad"}], "orden_compra", "fecha_entrega"}
     POST /api/pedidos/eliminar       {"id": n, "confirmar": "31"}   copia en cambios_pedidos.jsonl
     GET /api/listas-precios
     GET /api/precios                 precios vigentes de todas las listas
@@ -179,7 +180,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/listas/crear", "/api/listas/eliminar", "/api/listas/asignar",
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
-             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/opciones",
+             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
@@ -1113,6 +1114,13 @@ def crear_manejador(contexto):
                         raise DatoInvalido("Cerrar pedidos desde la Herramienta está desactivado: la licencia de Tango "
                                            "no lo permite. Cerralo desde la pantalla de Pedidos de Tango.")
                     r = contexto.servicio().gestion_pedidos.cerrar(entero("id"), quien)
+                elif ruta == "/api/pedidos/crear":
+                    if not opciones.leer()["pedidos_eliminar"]:
+                        raise DatoInvalido("Crear pedidos desde la Herramienta está desactivado (Opciones de Pedidos). "
+                                           "Hacelo desde la pantalla de Pedidos de Tango.")
+                    r = contexto.servicio().gestion_pedidos.crear_desde_cotizacion(
+                        entero("cotizacion"), datos.get("renglones") or [], texto("orden_compra"),
+                        texto("fecha_entrega") or None, quien)
                 elif ruta == "/api/pedidos/eliminar":
                     if not opciones.leer()["pedidos_eliminar"]:
                         raise DatoInvalido("Eliminar pedidos desde la Herramienta está desactivado: la licencia de Tango "
