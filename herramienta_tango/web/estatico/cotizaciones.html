@@ -31,7 +31,7 @@
   .cot .cli { overflow-wrap: anywhere; }
   .cot .der { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-size: .82rem; color: var(--plomo); line-height: 1.3; }
   .cot .meta { grid-column: 1 / -1; font-size: .8rem; color: var(--plomo); }
-  .etiqueta-estado { display: inline-block; font-size: .74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--zinc); color: var(--plomo); }
+  .etiqueta-estado { display: inline-block; font-size: .74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
   .e-vencida { background: var(--ambar-suave); color: var(--ambar); }
   .e-anulada { background: var(--zinc); color: var(--plomo); }
 
@@ -149,7 +149,11 @@
   // Grupos que se muestran: los estados de Tango, mas "Vencida" (autorizada con vigencia pasada)
   const enDias = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const prontas = c => c.estado === 2 && c.vigencia && c.vigencia >= hoy && c.vigencia <= enDias(7);
-  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta cerrar", "Pedido sin efecto", "Sin pedido encontrado"];
+  // Pasadas a pedido: "Procesadas" son solo las terminadas (entregadas y facturadas, aunque el pedido
+  // siga abierto en Tango); las que les falta algo van a "Por entregar o facturar".
+  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Pedido sin efecto", "Sin pedido encontrado"];
+  const COMPLETAS = ["Cumplida", "Falta cerrar"];
+  const completa = c => c.estado === 4 && COMPLETAS.includes(circuito(c).estado);
   const GRUPOS = [
     { id: "seguimiento", titulo: "Seguimiento", f: prontas, especial: true,
       ayuda: "Seguimiento: las que vencen esta semana (para llamar al cliente a tiempo), las que vencieron sin respuesta y cuántas terminan en pedido por cliente." },
@@ -157,10 +161,10 @@
       ayuda: "En curso: cotizaciones emitidas, todavía vigentes, que no se pasaron a pedido. Son las que hay que seguir con el cliente." },
     { id: "vencida", titulo: "Vencidas", f: c => c.estado === 2 && c.vigencia && c.vigencia < hoy,
       ayuda: "Vencidas: se emitieron, pero ya pasó su fecha de vigencia sin que se convirtieran en pedido. Para venderle al cliente conviene hacerle una nueva." },
-    { id: "procesada", titulo: "Procesadas", f: c => c.estado === 4,
-      ayuda: "Procesadas: el cliente aceptó (toda o una parte) y la cotización ya se pasó a pedido en Tango. En cada una se ve a qué pedido fue, qué renglones no se pidieron y cuánto falta entregar." },
+    { id: "procesada", titulo: "Procesadas", f: completa,
+      ayuda: "Procesadas: las que se completaron al 100%: se pasaron a pedido, se entregaron y se facturaron. Si el pedido quedó abierto en Tango dice «Falta cerrar»." },
     { id: "por-cumplir", titulo: "Por entregar o facturar", f: c => c.estado === 4 && POR_CUMPLIR.some(e => circuito(c).estado.startsWith(e)),
-      ayuda: "Por entregar o facturar: el cliente mandó la OC y falta remitir, facturar o cerrar el pedido. Cada una muestra en qué paso está y qué falta." },
+      ayuda: "Por entregar o facturar: el cliente mandó la OC y la cotización se pasó a pedido, pero falta remitir, facturar o rehacer el pedido. Cada una muestra en qué paso está y qué falta." },
     { id: "anulada", titulo: "Anuladas", f: c => c.estado === 5,
       ayuda: "Anuladas: se dieron de baja en Tango (por error, por un cambio o porque el cliente no siguió). Quedan solo como registro." },
     { id: "todas", titulo: "Todas", f: () => true },
@@ -168,6 +172,19 @@
   const claseEstado = c => c.estado === 2 ? (c.vigencia && c.vigencia < hoy ? "vencida" : "autorizada")
                        : c.estado === 4 ? "procesada" : c.estado === 5 ? "anulada" : "";
   const textoEstado = c => claseEstado(c) === "vencida" ? "Vencida" : c.estado_texto;
+  // Etiqueta de la tarjeta y de la ficha: en las pasadas a pedido, el estado real del circuito
+  // (no el "Procesada" de Tango, que solo dice que se paso a pedido). Colores: verde = terminada,
+  // naranja = falta entregar o facturar, rojo = trabada, gris = falta solo cerrar el pedido.
+  function etiquetaEstado(c) {
+    const r = c.estado === 4 && circ && !(circ instanceof Error) ? circuito(c).estado : "";
+    const [texto, clase] = r === "Cumplida" ? ["Cumplida", "cumplido"]
+      : r === "Falta cerrar" ? ["Falta cerrar", "pendiente"]
+      : r.startsWith("Entrega parcial") ? [r.replace(/[()]/g, ""), "parcial"]
+      : r === "Sin entregar" || r === "Falta facturar" ? [r, "parcial"]
+      : r === "Pedido sin efecto" || r === "Sin pedido encontrado" ? [r, "atrasado"]
+      : [textoEstado(c), claseEstado(c)];
+    return el("span", "etiqueta-estado e-" + clase, texto);
+  }
 
   let cots = [];
   // La pestaña elegida queda recordada (en la direccion y en el equipo)
@@ -308,7 +325,7 @@
       const li = el("li");
       const b = el("button", "cot"); b.type = "button"; b.setAttribute("aria-pressed", String(c.id === elegida));
       const der = el("span", "der");
-      der.append(el("span", "etiqueta-estado e-" + claseEstado(c), textoEstado(c)), el("br"), fecha(c.fecha));
+      der.append(etiquetaEstado(c), el("br"), fecha(c.fecha));
       b.append(el("span", "num", c.numero_corto), el("span", "cli", c.cliente), der,
                el("span", "meta", `${c.vendedor || "Sin vendedor"} · vigencia ${fecha(c.vigencia)} · ${c.moneda === "$" ? "pesos" : "dólares"}`));
       // Paso a paso, como las carpetas de Importaciones
@@ -545,13 +562,13 @@
     const volver = el("button", "boton volver", "‹ Cotizaciones"); volver.type = "button";
     volver.addEventListener("click", () => history.back());
     t.append(volver);
-    t.append(el("span", "etiqueta-estado e-" + claseEstado(c), textoEstado(c)));
+    t.append(etiquetaEstado(c));
     t.append(el("h2", "", "Cotización " + c.numero_corto));
     t.append(HT.linkCliente(c.codigo_cliente, c.cliente));
     const datos = el("div", "datos-cot");
     const d = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); datos.append(x); };
     d("Fecha", fecha(c.fecha)); d("Vigencia", fecha(c.vigencia)); d("Vendedor", c.vendedor);
-    d("Moneda", c.moneda === "$" ? "Pesos" : "Dólares"); d("Cliente", c.codigo_cliente); d("Número en Tango", c.numero);
+    d("Moneda", c.moneda === "$" ? "Pesos" : "Dólares"); d("Cliente", c.codigo_cliente); d("Número en Tango", c.numero); d("Estado en Tango", c.estado_texto);
     t.append(datos);
     const acc = el("div", "acciones-cot");
     const pdf = el("a", "boton primario", "Ver / reimprimir PDF");
