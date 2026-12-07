@@ -155,6 +155,19 @@ class TestOrigenPedidos(unittest.TestCase):
             o, _ = origen_pedidos.de_pedido(s, 50)
             self.assertEqual([x["id"] for x in o["otros_de_cotizacion"]], [52])
 
+    def test_base_sin_articulos_en_comun_no_cuenta(self):
+        s = servicio_caso()
+        s.gestion_pedidos = GestionConAvance(s.gestion_pedidos.renglones)
+        s.remitos = lambda f=False: ([], 1.0)
+        s.gestion_pedidos.renglones[50] = [("ZZZ", 5, 0)]                          # el 50 no tiene nada de la BA3212
+        with mock.patch.object(base_tango, "cotizacion_pedido",
+                               return_value={"origen": "x", "pares": [{"pedido": 50, "cotizacion": 12}]}), \
+             mock.patch.object(base_tango, "remitos_con_pedido", return_value={"relacion": True, "remitos": {}, "facturas": {}}):
+            d, _ = origen_pedidos.circuito(s)
+        c = d["cotizaciones"][12]
+        self.assertEqual(c["pedidos"], [])                                           # no es avance de la BA3212
+        self.assertEqual([x["id"] for x in c["sospechosos"]], [50])
+
     def test_base_sql_encuentra_columna(self):
         b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}, {"t": "GVA21", "c": "NRO_PEDIDO"},
                                                {"t": "GVA03", "c": "NRO_PEDIDO"}, {"t": "GVA03", "c": "N_COTIZ"},
