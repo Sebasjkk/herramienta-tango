@@ -58,6 +58,10 @@
   .fila-pc.lote { align-items: start; }
   .quitar-lote { margin-top: 4px; font-size: .82rem; color: var(--oxido); }
   .subtotal { margin: 8px 0 0; font-size: .88rem; font-weight: 600; text-align: right; }
+  .quitar-producto { border: 0; background: none; color: var(--tenue); font-size: 1.35rem; line-height: 1; width: 30px; height: 30px;
+                     border-radius: 8px; cursor: pointer; padding: 0; transition: color var(--rapido), background var(--rapido); }
+  .quitar-producto:hover { color: var(--oxido); background: var(--oxido-suave); }
+  .falta-guardar { font-size: .84rem; color: var(--plomo); margin-left: 12px; }
 </style>
 </head>
 <body>
@@ -142,7 +146,7 @@
     HT.avisar(faltan.length ? `Copiada. No se encontró en Tango: ${faltan.join(", ")}` : `Mezcla ${m.id} copiada: revisá partidas y kilos`);
   }
   const leerNumero = HT.leerNumero;     // "1.234,5", "3,5" o "3.5"
-  const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const fechaHora = HT.fechaHora;
   const titulo = d => d ? d.charAt(0) + d.slice(1).toLowerCase() : "";
 
   // ---------------------------------------------------------------- datos
@@ -161,7 +165,7 @@
         partidasDe.set(s.codigo_articulo, l);
       }
       for (const l of partidasDe.values()) l.sort((x, y) => x.partida.localeCompare(y.partida, "es", { numeric: true }));
-      $("estado").textContent = "Datos de Tango de las " + HT.hora(new Date(p.actualizado)) + " h";
+      $("estado").textContent = "Datos de las " + HT.hora(new Date(p.actualizado)) + " h";
       dibujarNueva();
     } catch (e) {
       $("estado").textContent = "Sin datos";
@@ -231,7 +235,8 @@
     const guardar = el("button", "boton primario", "Guardar mezcla"); guardar.type = "button"; guardar.id = "guardar";
     guardar.addEventListener("click", guardarMezcla);
     const err = el("p", "mensaje-error"); err.id = "error"; err.hidden = true;
-    acc.append(guardar);
+    const falta = el("span", "falta-guardar"); falta.id = "falta-guardar";
+    acc.append(guardar, falta);
     t.append(acc, err);
     if (recienGuardada) t.append(cajaListo(recienGuardada));
     actualizarTotal();
@@ -241,7 +246,8 @@
     const c = el("div", "producto");
     const cab = el("div", "producto-cab"); cab.append(el("b", "", `Producto ${i + 1}`));
     if (productos.length > 1) {
-      const q = el("button", "boton chico peligro", "Quitar"); q.type = "button";
+      const q = el("button", "quitar-producto", "×"); q.type = "button";
+      q.title = "Quitar este producto"; q.setAttribute("aria-label", `Quitar el producto ${i + 1}`);
       q.addEventListener("click", () => { productos.splice(i, 1); dibujarNueva(); });
       cab.append(q);
     }
@@ -370,6 +376,9 @@
     }
     const g = $("guardar");
     if (g) g.disabled = !completos || completos !== cargados;
+    // Que se entienda por que no se puede guardar todavia
+    const f = $("falta-guardar");
+    if (f) f.textContent = !cargados ? "Elegí al menos un polvo." : completos !== cargados ? "Falta la cantidad o la partida de algún polvo." : "";
   }
 
   async function guardarMezcla() {
@@ -448,7 +457,7 @@
       rep.title = "Cargar una mezcla nueva con los mismos polvos y kilos";
       rep.addEventListener("click", () => repetir(m));
       if (m.estado === "subida") {
-        li.append(el("small", "", `Subida por ${m.subida_por} el ${fechaHora(m.subida_fecha)}`));
+        li.append(el("small", "", `Subida por ${m.subida_por} ${fechaHora(m.subida_fecha, true)}`));
         const acc = el("div", "acciones"); acc.append(rep); li.append(acc);
       } else {
         const acc = el("div", "acciones");

@@ -149,13 +149,25 @@ window.HT = (() => {
   const tokens = s => norm(s).split(/\s+/).filter(Boolean);
   const fmt = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
   const fmtPrecio = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const num = n => fmt.format(n).replace("-", "−");
+  // Cantidades: enteras sin decimales; si no, siempre con 2 (350,90 kg y 36,75 kg se leen parejo)
+  const fmt2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = n => (Math.abs(n - Math.round(n)) < 0.005 ? fmt.format(Math.round(n)) : fmt2.format(n)).replace("-", "−");
   const hora = d => d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
   // Fecha AAAA-MM-DD en formato argentino; si no es una fecha valida, el texto tal cual
   const fecha = iso => {
     if (!iso) return "";
     const d = new Date(String(iso).slice(0, 10) + "T00:00:00");
     return isNaN(d) ? String(iso) : d.toLocaleDateString("es-AR");
+  };
+  // Fecha y hora en un solo estilo: "hoy 13:17", "ayer 9:05" o "26/11/2026 13:17" (24 h)
+  // conEl: para usar en una frase ("cargado el 26/11/2026 13:17", "cargado hoy 13:17")
+  const fechaHora = (iso, conEl) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d)) return String(iso);
+    const dia = x => x.toDateString(), ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+    const pre = dia(d) === dia(new Date()) ? "hoy" : dia(d) === dia(ayer) ? "ayer" : d.toLocaleDateString("es-AR");
+    return (conEl && pre.includes("/") ? "el " : "") + pre + " " + hora(d);
   };
   const unidad = um => ({ KG: "kg", KGR: "kg", UNI: "u.", "C/U": "u.", UN: "u." })[(um || "").toUpperCase()] || (um || "").toLowerCase();
 
@@ -549,7 +561,7 @@ window.HT = (() => {
   // Texto de la cabecera: "Datos de Tango de las 16:40 h" (con "actualizando…" si es lo guardado)
   function textoDatos(d) {
     if (!d) return "Sin datos";
-    const t = "Datos de Tango de las " + hora(new Date(d.actualizado)) + " h";
+    const t = "Datos de las " + hora(new Date(d.actualizado)) + " h";
     const dia = new Date(d.actualizado).toDateString() !== new Date().toDateString() ? " del " + new Date(d.actualizado).toLocaleDateString("es-AR") : "";
     return d.guardado ? t.replace(" h", " h" + dia) + " · actualizando…" : t;
   }
@@ -867,10 +879,54 @@ window.HT = (() => {
     caja.append(h1, b);
   }
 
+  // Cabecera compacta: con pestañas de seccion, las pestañas van en la misma fila que la hora de
+  // los datos y el "?". El titulo grande solo se ve si dice algo distinto de la pestaña marcada
+  // (por ejemplo el nombre de una lista de precios abierta); si repite la pestaña queda solo para
+  // lectores de pantalla. Se vuelve a mirar cuando la pantalla cambia el titulo.
+  const PALABRAS_VACIAS = new Set(["de", "del", "la", "el", "los", "las", "por", "en", "y"]);
+  const palabras = t => sinTildes(t).split(/[^a-z0-9ñ]+/).filter(w => w && !PALABRAS_VACIAS.has(w));
+  function compactarCabecera() {
+    const nav = document.querySelector(".pagina > .pestanas-seccion");
+    const cab = document.querySelector(".pagina .cabecera");
+    const sup = cab && cab.querySelector(".cabecera-sup");
+    const h1 = sup && sup.querySelector("h1");
+    if (!nav || !h1) return;
+    cab.classList.add("con-pestanas");
+    sup.prepend(nav);
+    const mirar = () => {
+      const act = nav.querySelector('[aria-current="page"]');
+      const pt = palabras(act ? act.textContent : ""), ph = palabras(h1.textContent);
+      const repite = !h1.querySelector("a:not([hidden])") && pt.length && pt.every(w => ph.some(x => x.startsWith(w) || w.startsWith(x)));
+      cab.classList.toggle("titulo-repetido", !!repite);
+    };
+    mirar();
+    new MutationObserver(mirar).observe(h1, { childList: true, subtree: true, characterData: true, attributes: true });
+  }
+
+  // La frase que explica el filtro elegido (#explica, abajo de los filtros) no ocupa lugar:
+  // queda como texto al apoyar el mouse sobre el filtro marcado (y para lectores de pantalla).
+  function explicaEnFiltros() {
+    const ex = document.querySelector(".barra #explica");
+    if (!ex) return;
+    const barra = ex.closest(".barra");
+    ex.classList.add("solo-lector-explica");
+    const pasar = () => {
+      const t = ex.textContent.trim();
+      for (const f of barra.querySelectorAll(".filtro")) {
+        if (f.getAttribute("aria-pressed") === "true" && t) { f.title = t; f.dataset.explica = "1"; }
+        else if (f.dataset.explica) { f.removeAttribute("title"); delete f.dataset.explica; }
+      }
+    };
+    new MutationObserver(pasar).observe(barra, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["aria-pressed"] });
+    pasar();
+  }
+
   function iniciar(activo) {
     armarNav(activo);
     armarPestanas(activo);
     armarAyudaPagina();
+    compactarCabecera();
+    explicaEnFiltros();
     revisarEstado();
     precargarPantallas();
   }
@@ -1168,7 +1224,7 @@ window.HT = (() => {
     actualizar();
   }
 
-  return { MODULOS, SECCIONES, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, unidad, pedir, textoError,
+  return { MODULOS, SECCIONES, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, fechaHora, unidad, pedir, textoError,
            cajaError, esCelular, instalada, iniciar, conectarBuscador, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),

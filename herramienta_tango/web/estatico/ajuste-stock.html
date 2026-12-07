@@ -150,7 +150,7 @@
   const leerNumero = HT.leerNumero;     // "1.234,5", "3,5" o "3.5"
   const r4 = n => Math.round(n * 1e4) / 1e4;
   const aTexto = n => String(r4(n)).replace(".", ",");
-  const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const fechaHora = HT.fechaHora;
   const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
   const esCentral = d => norm(d).replace(/^\d+\s*/, "") === "central";
   const tangoDe = (codigo, partida) => ((stock.get(codigo) || {}).lotes || new Map()).get(partida) || 0;
@@ -361,7 +361,7 @@
     const enSel = seleccion.filter(s => typeof s.excel === "number");
     const nListos = enSel.filter(s => categoria(s) === "listos").length;
     const nRepartir = enSel.length - nListos;
-    hijos.push(el("p", "nota", `«${r.archivo || "Inventario"}», cargado el ${fechaHora(r.cargado)} contra Tango de las ${(r.saldos_tango || "").slice(11, 16)} h. ${num(r.articulos_comparados)} artículos del Excel.`));
+    hijos.push(el("p", "nota", `«${r.archivo || "Inventario"}», cargado ${fechaHora(r.cargado, true)} contra Tango de las ${(r.saldos_tango || "").slice(11, 16)} h. ${num(r.articulos_comparados)} artículos del Excel.`));
     const cuentas = el("div", "cuentas");
     const cuenta = (n, texto, clase, alTocar) => {
       const c = el(alTocar ? "button" : "div", "cuenta " + (clase || "")); if (alTocar) { c.type = "button"; c.style.cssText = "font:inherit;text-align:left;cursor:pointer;background:none;color:inherit"; c.addEventListener("click", alTocar); }

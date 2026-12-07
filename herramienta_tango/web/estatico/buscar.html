@@ -114,7 +114,7 @@
   .camino .der { font-weight: 700; color: var(--patina); }
   .precio-compra { margin: 4px 0 8px; }
   .res-stock small { display: block; }
-  .res-stock small.en-camino { color: var(--patina); font-weight: 600; }
+  .res-stock small.en-camino { color: var(--grafito); font-weight: 600; }
   .mov-entra { color: var(--verde); }
   .mov-sale { color: var(--oxido); }
   .mov-alerta { color: var(--oxido); }
@@ -517,7 +517,7 @@
       const x = gruposExcel;
       d.append(el("p", "", "Cada artículo va al grupo de la hoja del Inventario Metco donde está (Inv. Polvo, Inv. Alambre, Inv. Repuesto, Inv. Soldadura). Los que no están en el Excel se clasifican solos por el código, la unidad y la descripción; lo que no se puede deducir queda en Otros."));
       d.append(el("p", "nota", x
-        ? `Excel cargado: «${x.archivo || "inventario"}», ${fmt.format(x.articulos)} artículos, el ${new Date(x.cargado).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} (${(x.cargado_por || "").replace(/\s*\([^)]*\)\s*$/, "")}).`
+        ? `Excel cargado: «${x.archivo || "inventario"}», ${fmt.format(x.articulos)} artículos, ${HT.fechaHora(x.cargado, true)} (${(x.cargado_por || "").replace(/\s*\([^)]*\)\s*$/, "")}).`
         : "Todavía no se cargó el Excel: por ahora todos los grupos se deducen solos."));
       d.append(el("p", "nota", "Cuando el Excel cambie (artículos nuevos o que pasan de hoja), volvé a subirlo. Es el mismo archivo de siempre, tal cual."));
       const err = el("p", "mensaje-error"); err.hidden = true;

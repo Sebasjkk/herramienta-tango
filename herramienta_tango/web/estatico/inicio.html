@@ -28,7 +28,7 @@
 
   /* Hora de los datos y Actualizar: una linea chica (la conexion ya se ve en la barra) */
   .estado-datos { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
-  .estado-datos small { font: .74rem var(--mono); color: var(--plomo); }
+  .estado-datos small { font-size: .78rem; color: var(--tenue); }
   .estado-datos.mal small { color: var(--oxido); }
 
   /* Pendientes: un renglon por tema, solo los que tienen algo. Rojo solo en el numero de lo urgente. */
@@ -310,7 +310,7 @@
 
   // ---------------------------------------------------------------- carga
   let guardadoMasViejo = null, cargando = false;
-  const textoDatos = d => HT.textoDatos(d).replace("Datos de Tango de las", "Datos de las");
+  const textoDatos = HT.textoDatos;
   function anotarGuardado(d) {
     if (!guardadoMasViejo || d.actualizado < guardadoMasViejo.actualizado) guardadoMasViejo = d;
     if (cargando) $("datos").textContent = textoDatos(guardadoMasViejo);

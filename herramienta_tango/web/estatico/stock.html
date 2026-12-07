@@ -28,7 +28,9 @@
   .art-total .um { font-size: .95rem; color: var(--plomo); margin-left: 3px; }
   .art-total.neg .num { color: var(--oxido); }
   .art-nota { grid-column: 1 / -1; font-size: .82rem; color: var(--plomo); }
-  .art-nota.alerta { color: var(--oxido); }
+  .art-nota .etiqueta-estado { margin-left: 8px; cursor: help; vertical-align: 1px; }
+  /* Filtros a la izquierda; Excel y Comparar (acciones) a la derecha, sin peso de boton */
+  .acciones-barra { margin-left: auto; display: inline-flex; gap: 14px; }
 
   /* Lotes: la barra muestra cuanto del stock del articulo esta en cada lote */
   .lotes { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--linea); }
@@ -57,11 +59,16 @@
   .lote-meta .vencida { color: var(--ambar); font-weight: 600; }
   .lote-meta .lote-traza { color: var(--patina); font-weight: 600; text-decoration: none; }
   .lote-meta .lote-traza:hover { text-decoration: underline; }
+  /* Con mouse, "A quién salió" aparece al pasar por el lote (no se repite en cada renglon) */
+  @media (hover: hover) {
+    .lote .lote-traza { opacity: 0; transition: opacity var(--rapido); }
+    .lote:hover .lote-traza, .lote .lote-traza:focus-visible { opacity: 1; }
+  }
   .nivel { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--linea-suave); margin-top: 6px; overflow: hidden; }
-  .nivel span { display: block; height: 100%; background: var(--patina); border-radius: 3px; }
+  .nivel span { display: block; height: 100%; background: color-mix(in srgb, var(--plomo) 70%, transparent); border-radius: 3px; }
   .lote.vacio { color: var(--plomo); }
   .lote.vacio .nivel { display: none; }
-  .lote.neg { background: var(--oxido-suave); }
+
   .lote.neg .lote-saldo, .lote.neg .lote-num { color: var(--oxido); }
   .lote.neg .nivel { display: none; }
   .lote-dep { font-size: .8rem; color: var(--grafito); font-weight: 600; }
@@ -100,8 +107,10 @@
           </select>
           <label class="chip"><input type="checkbox" id="vacios"> Mostrar lotes vacíos</label>
           <button type="button" class="chip chip-neg" id="negativos" aria-pressed="false">Ver negativos <span class="cant" id="cantNeg"></span></button>
-          <button type="button" class="chip" id="exportar">Exportar a Excel</button>
-          <button type="button" class="chip" id="comparar">Comparar con inventario Excel</button>
+          <span class="acciones-barra">
+            <button type="button" class="boton-texto" id="exportar">Excel</button>
+            <button type="button" class="boton-texto" id="comparar">Comparar con inventario</button>
+          </span>
           <input type="file" id="archivo-inv" accept=".xls,.xlsx" hidden>
         </div>
       </div>
@@ -129,7 +138,7 @@
   let mostrar = MAX_ARTICULOS, ultimaVista = "";
   const fmt = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
   const fmtHora = d => d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const num = n => fmt.format(n).replace("-", "\u2212");
+  const num = HT.num;
 
   let filas = [];          // partidas tal como vienen de Tango
   let modoNegativos = false;
@@ -434,14 +443,17 @@
     const n = g.lotes.filter(f => f.s > EPS).length;
     let nota = n === 0 ? "Sin stock" : n === 1 ? "1 lote con stock" : `${n} lotes con stock`;
     const notaEl = el("div", "art-nota");
-    if (g.negativos.length) {
-      notaEl.classList.add("alerta");
-      const deps = g.depsEnNegativo;
-      nota += !deps.length
-        ? ". Hay lotes en negativo pero el depósito tiene stock en otros lotes: probablemente se descontó del lote equivocado."
-        : ". El artículo queda en negativo en " + deps.map(d => d.charAt(0) + d.slice(1).toLowerCase()).join(" y ") + ": falta registrar mercadería en Tango.";
-    }
     notaEl.textContent = nota;
+    // Lotes en negativo: una etiqueta corta; la explicacion al apoyar el mouse
+    if (g.negativos.length) {
+      const deps = g.depsEnNegativo;
+      const dep = deps.map(d => d.charAt(0) + d.slice(1).toLowerCase()).join(" y ");
+      const et = el("span", "etiqueta-estado e-atrasado", !deps.length ? "¿Lote equivocado?" : "Negativo en " + dep);
+      et.title = !deps.length
+        ? "Hay lotes en negativo pero el depósito tiene stock en otros lotes: probablemente se descontó del lote equivocado."
+        : "El artículo queda en negativo en " + dep + ": falta registrar mercadería en Tango.";
+      notaEl.append(et);
+    }
     cab.append(notaEl);
     art.append(cab);
 

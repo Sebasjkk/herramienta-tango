@@ -39,13 +39,13 @@
   .pasos li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: .72rem; line-height: 1.2; color: var(--tenue); position: relative; }
   .pasos li::before { content: ""; position: absolute; top: 12px; left: calc(-50% + 14px); right: calc(50% + 14px); height: 2px; background: var(--linea); }
   .pasos li:first-child::before { display: none; }
-  .pasos li.p-hecho::before, .pasos li.p-parcial::before, .pasos li.p-ahora::before { background: var(--patina-fondo); }
+  .pasos li.p-hecho::before, .pasos li.p-parcial::before, .pasos li.p-ahora::before { background: color-mix(in srgb, var(--verde) 55%, transparent); }
   .punto { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
     font: 700 .74rem var(--mono); border: 1px solid var(--linea); color: var(--tenue); background: var(--papel); position: relative; }
-  .p-hecho .punto { background: var(--patina-fondo); border-color: var(--patina-fondo); color: var(--sobre-color); }
+  .p-hecho .punto { background: var(--verde-suave); border-color: color-mix(in srgb, var(--verde) 55%, transparent); color: var(--verde); }
   .p-hecho { color: var(--plomo); }
-  .p-parcial .punto { border: 2px solid var(--patina); color: var(--patina); }
-  .p-ahora .punto { border: 2px solid var(--azul); color: var(--azul); }
+  .p-parcial .punto { border: 2px solid var(--verde); color: var(--verde); }
+  .p-ahora .punto { border: 2px solid var(--grafito); color: var(--grafito); }
   .p-ahora { color: var(--grafito); font-weight: 600; }
   .p-alerta .punto { border-color: var(--ambar-fuerte); color: var(--ambar); }
   .p-alerta { color: var(--ambar); }
@@ -94,7 +94,7 @@
 
   /* En camino */
   .camino-tabla { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; }
-  .camino-tabla td.vienen { color: var(--patina); font-weight: 700; }
+  .camino-tabla td.vienen { color: var(--grafito); font-weight: 700; }
   .camino-tabla .car-chip { display: block; margin: 1px 0; font-size: .8rem; color: var(--plomo); }
   .camino-tabla .car-chip a { color: var(--patina); font-weight: 600; }
   .resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; }
@@ -142,7 +142,7 @@
         <div class="col-lista" id="col-lista" aria-live="polite"></div>
         <section class="detalle" id="detalle" aria-live="polite"></section>
       </div>
-      <p class="pie">Esta pantalla solo consulta: se lee de las carpetas de importación de Tango (cabecera, renglones y despachos) y de lo cargado en Costos. Los precios son los del proveedor, sin gastos de importación. Las cantidades de la carpeta están en la unidad de compra; «En camino» las pasa a la unidad de stock.</p>
+      <p class="pie">El circuito de cada carpeta: 1 Pedido al proveedor (Fran) → 2 Factura del proveedor (Estela) → 3 Despacho (Estela) → 4 Partidas en stock (Fran / Gustavo) → 5 Costo (Estela) → 6 Cerrar la carpeta (Estela).<br><br>Esta pantalla solo consulta: se lee de las carpetas de importación de Tango (cabecera, renglones y despachos) y de lo cargado en Costos. Los precios son los del proveedor, sin gastos de importación. Las cantidades de la carpeta están en la unidad de compra; «En camino» las pasa a la unidad de stock.</p>
     </div>
   </div>
 </div>
@@ -321,7 +321,7 @@
   function render() {
     if (!datos) { if (!$("col-lista").querySelector(".error")) $("col-lista").replaceChildren(HT.esqueleto(6)); return; }
     if (vista === "camino") return renderCamino();
-    $("circuito").hidden = false;
+    // El circuito queda en el "?" de la pantalla (cada carpeta ya muestra sus pasos)
     const ts = tokens($("q").value);
     const coincide = c => !ts.length || ts.every(t => norm([c.numero, c.corto, c.proveedor, c.referencia,
       ...c.renglones.map(r => r.codigo + " " + desc(r.codigo))].join(" ")).includes(t) || c.renglones.some(r => sinCeros(norm(r.codigo)) === sinCeros(t)));

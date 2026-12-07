@@ -217,7 +217,7 @@
     try {
       const d = await pedir("/api/remitos", forzar);
       remitos = d.datos;
-      $("estado").textContent = "Datos de Tango de las " + HT.hora(new Date(d.actualizado)) + " h";
+      $("estado").textContent = "Datos de las " + HT.hora(new Date(d.actualizado)) + " h";
       dibujarLista();
       // Entrando con /etiquetas?remito=<id> (desde Remitos): ya queda elegido
       const pre = Number(new URLSearchParams(location.search).get("remito"));

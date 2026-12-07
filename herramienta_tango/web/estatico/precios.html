@@ -212,7 +212,7 @@
         auto.append(el("summary", "", pa.activo ? "Precios automáticos desde las cotizaciones: activos" : "Precios automáticos desde las cotizaciones: no corren en este equipo"));
         auto.append(el("p", "nota", "Cuando se emite una cotización con un precio más alto que el de la lista propia del cliente, la lista toma ese precio; " +
           "si el artículo no estaba, se agrega. No toca listas generales ni cotizaciones en otra moneda. Se revisa cada 10 minutos." +
-          (pa.ultima_revision ? ` Última revisión: ${new Date(pa.ultima_revision).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}.` : "")));
+          (pa.ultima_revision ? ` Última revisión: ${HT.fechaHora(pa.ultima_revision)}.` : "")));
         const l = el("ul", "copia-lista");
         for (const h of pa.historial || []) {
           const partes = [];
@@ -250,7 +250,7 @@
             det.append(t); li.append(det);
             if (!datos.some(o => o.accion === "revertir ajuste de precios" && o.ajuste === c.fecha)) li.append(botonRevertir(c));
           }
-          li.append(el("small", "", `${c.quien} · ${new Date(c.fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}`));
+          li.append(el("small", "", `${c.quien} · ${HT.fechaHora(c.fecha)}`));
           ul.append(li);
         }
       } catch (e) { ul.replaceChildren(el("li", "", textoError(e))); }
@@ -307,7 +307,7 @@
     try {
       const d = await pedir("/api/listas", forzar);
       listas = d.datos;
-      ui.estado.textContent = "Datos de Tango de las " + HT.hora(new Date(d.actualizado)) + " h";
+      ui.estado.textContent = "Datos de las " + HT.hora(new Date(d.actualizado)) + " h";
     } catch (e) {
       ui.estado.textContent = "Sin datos";
       ui.resultados.replaceChildren(cajaError(e, () => cargarListas(true)));
@@ -322,7 +322,7 @@
     try {
       const d = await pedir("/api/listas/" + id, forzar);
       actual = d.datos;
-      ui.estado.textContent = "Datos de Tango de las " + HT.hora(new Date(d.actualizado)) + " h";
+      ui.estado.textContent = "Datos de las " + HT.hora(new Date(d.actualizado)) + " h";
     } catch (e) {
       ui.resultados.replaceChildren(cajaError(e, () => abrirLista(id, true)));
       return;

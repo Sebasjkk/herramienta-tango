@@ -145,7 +145,7 @@
   let actualizadoTango = null;
 
   const leerNumero = HT.leerNumero;     // "1.234,5", "3,5" o "3.5"
-  const fechaHora = iso => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const fechaHora = HT.fechaHora;
   const clave = (c, p) => `${c}|${p || ""}`;
   const conteo = (c, p) => rc && rc.conteos[clave(c, p)];
   const quienCorto = q => (q || "").replace(/\s*\([^)]*\)\s*$/, "");
@@ -200,7 +200,7 @@
     caja.append(el("h2", "", "Plantilla de Ajustes de stock"));
     const p = lista.plantilla;
     caja.append(el("p", "nota", p
-      ? `Cargada el ${fechaHora(p.cargada)}. Con ella se arma la planilla para importar las diferencias en Tango.`
+      ? `Cargada ${fechaHora(p.cargada, true)}. Con ella se arma la planilla para importar las diferencias en Tango.`
       : "Falta cargarla una vez. En Tango: Stock > Movimientos masivos > Ajustes de stock > Exportar plantilla vacía, y subí ese archivo acá sin modificarlo."));
     const acc = el("div", "acciones-rc"); acc.style.margin = "0 18px 14px";
     const b = el("button", "boton" + (p ? "" : " primario"), p ? "Reemplazar plantilla" : "Cargar plantilla"); b.type = "button";
