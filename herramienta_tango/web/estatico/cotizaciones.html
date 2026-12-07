@@ -93,6 +93,19 @@
   .linea .der { text-align: right; font-size: .8rem; color: var(--plomo); line-height: 1.5; }
   .linea .p-falta .nombre, .linea .p-no .nombre { color: var(--plomo); font-weight: 500; }
   .linea .p-alerta .nombre { color: var(--ambar); }
+  /* Pasos en la lista (como Importaciones) */
+  .cot .circ { grid-column: 1 / -1; display: block; margin-top: 8px; }
+  .pasos { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+  .pasos li { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; font-size: .68rem; line-height: 1.2; color: var(--tenue); position: relative; }
+  .pasos li::before { content: ""; position: absolute; top: 11px; left: calc(-50% + 13px); right: calc(50% + 13px); height: 2px; background: var(--linea); }
+  .pasos li:first-child::before { display: none; }
+  .pasos li.p-hecho::before, .pasos li.p-parcial::before, .pasos li.p-ahora::before { background: var(--patina-fondo); }
+  .pasos .punto { width: 22px; height: 22px; font-size: .68rem; }
+  .pasos .p-ahora { color: var(--grafito); font-weight: 600; }
+  .pasos .p-alerta { color: var(--ambar); }
+  .circ-txt { display: block; font-size: .84rem; }
+  .circ-txt.alerta b { color: var(--ambar); }
+  .circ-quien { display: block; font-size: .78rem; color: var(--plomo); margin-top: 1px; }
 </style>
 </head>
 <body>
@@ -137,6 +150,7 @@
   // Grupos que se muestran: los estados de Tango, mas "Vencida" (autorizada con vigencia pasada)
   const enDias = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const prontas = c => c.estado === 2 && c.vigencia && c.vigencia >= hoy && c.vigencia <= enDias(7);
+  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta cerrar", "Sin pedido encontrado"];
   const GRUPOS = [
     { id: "seguimiento", titulo: "Seguimiento", f: prontas, especial: true,
       ayuda: "Seguimiento: las que vencen esta semana (para llamar al cliente a tiempo), las que vencieron sin respuesta y cuántas terminan en pedido por cliente." },
@@ -146,6 +160,8 @@
       ayuda: "Vencidas: se emitieron, pero ya pasó su fecha de vigencia sin que se convirtieran en pedido. Para venderle al cliente conviene hacerle una nueva." },
     { id: "procesada", titulo: "Procesadas", f: c => c.estado === 4,
       ayuda: "Procesadas: el cliente aceptó (toda o una parte) y la cotización ya se pasó a pedido en Tango. En cada una se ve a qué pedido fue, qué renglones no se pidieron y cuánto falta entregar." },
+    { id: "por-cumplir", titulo: "Por entregar o facturar", f: c => c.estado === 4 && POR_CUMPLIR.some(e => circuito(c).estado.startsWith(e)),
+      ayuda: "Por entregar o facturar: el cliente mandó la OC y falta remitir, facturar o cerrar el pedido. Cada una muestra en qué paso está y qué falta." },
     { id: "anulada", titulo: "Anuladas", f: c => c.estado === 5,
       ayuda: "Anuladas: se dieron de baja en Tango (por error, por un cambio o porque el cliente no siguió). Quedan solo como registro." },
     { id: "todas", titulo: "Todas", f: () => true },
@@ -163,6 +179,7 @@
   const pedidosDe = new Map();   // id -> { pedidos, renglones, aviso } | "cargando" | Error
 
   async function cargar(forzar) {
+    cargarCircuito(forzar);
     $("contenido").classList.add("cargando");
     $("estado").textContent = "Consultando Tango…";
     let previo = null;
@@ -173,7 +190,7 @@
     };
     try {
       const d = await pedir("/api/cotizaciones", forzar, { previo: g => { previo = g; usar(g); } });
-      if (forzar) { renglones.clear(); pedidosDe.clear(); remitosPed.clear(); }
+      if (forzar) { renglones.clear(); pedidosDe.clear(); }
       usar(d);
     } catch (e) {
       if (previo) { $("estado").textContent = HT.textoDatos(previo).replace("actualizando…", "sin conexión con Tango"); return; }
@@ -295,6 +312,15 @@
       der.append(el("span", "etiqueta-estado e-" + claseEstado(c), textoEstado(c)), el("br"), fecha(c.fecha));
       b.append(el("span", "num", c.numero_corto), el("span", "cli", c.cliente), der,
                el("span", "meta", `${c.vendedor || "Sin vendedor"} · vigencia ${fecha(c.vigencia)} · ${c.moneda === "$" ? "pesos" : "dólares"}`));
+      // Paso a paso, como las carpetas de Importaciones
+      const x = circuito(c);
+      const ci = el("span", "circ");
+      ci.append(dibujarPuntos(c));
+      const est = el("span", "circ-txt" + (x.alerta ? " alerta" : ""));
+      est.append(el("b", "", x.estado), x.que ? " · " + x.que : "");
+      ci.append(est);
+      if (x.quien) ci.append(el("span", "circ-quien", x.quien));
+      b.append(ci);
       b.addEventListener("click", () => {
         elegida = c.id;
         HT.anotarReciente({ tipo: "cotizacion", clave: c.id, titulo: `Cotización ${c.numero_corto}`, sub: c.cliente || c.codigo_cliente, href: "/cotizaciones?ver=" + c.id });
@@ -371,92 +397,102 @@
     return s;
   }
 
-  // ---- Paso a paso: cotizacion -> OC del cliente -> pedido -> remitos -> facturas -> cumplido
-  const remitosPed = new Map();   // id pedido -> { relacion, comprobantes } | "cargando" | Error
-  function remitosDePedido(id, c) {
-    if (!remitosPed.has(id)) {
-      remitosPed.set(id, "cargando");
-      pedir("/api/pedidos/" + id + "/remitos").then(x => remitosPed.set(id, x.datos), e => remitosPed.set(id, e))
-        .then(() => { if (elegida === c.id) dibujarFicha(); });
-    }
-    return remitosPed.get(id);
+  // ---- Paso a paso: cotizacion -> OC del cliente -> pedido -> remitos -> facturas -> cumplido (como Importaciones)
+  // Los datos de todas salen de /api/cotizaciones/circuito (pedidos, entregado/falta, remitos con su factura)
+  let circ = null;          // { cotizaciones: {id: {...}}, aviso } | null (cargando) | Error
+  function cargarCircuito(forzar) {
+    const usar = d => { circ = d.datos; render(); };
+    pedir("/api/cotizaciones/circuito", forzar, { previo: usar }).then(usar, e => { circ = e; render(); });
   }
   const lista = (xs, f) => { const sp = el("span"); xs.forEach((x, i) => { if (i) sp.append(", "); sp.append(f(x)); }); return sp; };
   const link = (txt, href) => { const a = el("a", "", txt); a.href = href; return a; };
+  const PASOS = ["Cotización", "OC", "Pedido", "Remito", "Factura", "Cumplido"];
 
-  function pasosCotizacion(c) {
-    const o = c.estado === 4 ? pedidosDe.get(c.id) : { pedidos: [], renglones: [] };
-    if (o === "cargando" || o === undefined) return HT.esqueleto(3, "plano");
-    if (o instanceof Error) return el("p", "nota", "No se pudo armar el paso a paso: " + textoError(o));
-    const peds = o.pedidos;
-    const rens = o.renglones || [];
-    const pedidos = rens.filter(r => r.pedidos.length).length;
-    const pasos = [];
-    pasos.push({ nombre: "Cotización", e: "hecho", fecha: c.fecha, quien: c.vendedor,
-                 det: `Se cotizó a ${c.cliente || c.codigo_cliente}${c.vigencia ? ", vigente hasta el " + fecha(c.vigencia) : ""}.` });
-    if (c.estado === 5) {
-      pasos.push({ nombre: "Anulada", e: "hecho", det: "La cotización se anuló en Tango: el circuito termina acá." });
-      return dibujarLinea(pasos);
+  // Estado de cada paso (e: hecho | parcial | ahora | falta | no), el resumen y quien sigue
+  function circuito(c) {
+    const r = circ && !(circ instanceof Error) ? circ.cotizaciones[c.id] : null;
+    const vencida = c.estado === 2 && c.vigencia && c.vigencia < hoy;
+    const P = PASOS.map(() => ({ e: "falta", det: "" }));
+    P[0] = { e: "hecho", fecha: c.fecha, quien: c.vendedor, det: `Se cotizó a ${c.cliente || c.codigo_cliente}${c.vigencia ? ", vigente hasta el " + fecha(c.vigencia) : ""}.` };
+    if (c.estado === 5) return { pasos: P.slice(0, 1).concat([{ e: "hecho", nombre: "Anulada", det: "Se anuló en Tango: el circuito termina acá." }]),
+                                 estado: "Anulada", que: "Se anuló en Tango.", quien: "", clase: "anulada" };
+    if (!r) {   // todavia no se leyo el circuito (o fallo): solo lo que dice la cotizacion
+      const ahora = c.estado === 4 ? 2 : 1;
+      P[1] = { e: c.estado === 4 ? "hecho" : "ahora", alerta: vencida, quien: "Cliente", det: c.estado === 4 ? "El cliente aceptó." : vencida ? "Venció sin OC del cliente." : "Esperando la OC del cliente." };
+      if (c.estado === 4) P[2] = { e: "hecho", quien: "Fran", det: "Tango la marca como pasada a pedido." };
+      return { pasos: P, estado: textoEstado(c), que: circ === null ? "Leyendo pedidos y remitos…" : "", quien: "", clase: claseEstado(c), actual: ahora };
     }
-    // OC del cliente
+    const peds = r.pedidos;
     const ocs = [...new Set(peds.map(p => p.orden_compra).filter(Boolean))];
+    const parcialRenglones = r.renglones && r.renglones_pedidos && r.renglones_pedidos < r.renglones;
+    let estado, que, quien = "", alerta = false, clase;
     if (!peds.length) {
-      const vencida = c.vigencia && c.vigencia < hoy;
-      pasos.push({ nombre: "OC del cliente", e: "ahora", alerta: vencida, quien: "Cliente",
-                   det: c.estado === 4 ? "Tango la marca como procesada, pero no se encontró el pedido." :
-                        vencida ? "Venció sin que el cliente mandara la orden de compra." : "Esperando que el cliente acepte y mande la orden de compra." });
-    } else {
-      pasos.push({ nombre: "OC del cliente", e: "hecho", quien: "Cliente",
-                   det: (ocs.length ? `OC ${ocs.join(", ")}` : "Los pedidos no tienen la OC cargada") +
-                        (rens.length ? ` · pidió ${pedidos} de ${rens.length} renglones` + (pedidos < rens.length ? " (el resto quedó sin pedir)" : "") : "") + "." });
+      P[1] = { e: "ahora", alerta: vencida, quien: "Cliente",
+               det: c.estado === 4 ? "Tango la marca como procesada, pero no se encontró el pedido." : vencida ? "Venció sin que el cliente mandara la OC." : "Esperando que el cliente acepte y mande la OC." };
+      P[2] = { e: "falta", quien: "Fran", det: "Se hace cuando llega la OC." };
+      if (c.estado === 4) { estado = "Sin pedido encontrado"; que = "Tango dice que pasó a pedido, pero no se encontró cuál."; clase = "vencida"; alerta = true; }
+      else if (vencida) { estado = "Vencida sin OC"; que = "Venció sin respuesta del cliente."; quien = (c.vendedor || "Vendedor") + " · llamar o hacer una nueva"; clase = "vencida"; alerta = true; }
+      else { estado = "Esperando OC"; que = `Vigente hasta el ${fecha(c.vigencia)}.`; quien = "Cliente"; clase = "autorizada"; }
+      return { pasos: P, estado, que, quien, alerta, clase, actual: 1 };
     }
-    // Pedido
-    if (peds.length) {
-      const d = el("span"); d.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
-      pasos.push({ nombre: peds.length > 1 ? "Pedidos" : "Pedido", e: "hecho", fecha: peds[0].fecha, quien: "Fran", det: d });
-    } else pasos.push({ nombre: "Pedido", e: "falta", quien: "Fran", det: "Se hace cuando llega la OC." });
-    // Remitos y facturas: de la base (todos los remitos de cada pedido, con su factura)
-    const pendientes = rens.flatMap(r => r.pedidos).filter(x => x.pendiente);
-    const falta = pendientes.reduce((a, x) => a + (x.falta || 0), 0);
-    const entregadoAlgo = rens.flatMap(r => r.pedidos).some(x => (x.entregado || 0) > 0);
-    const rems = [], sinDato = [];
-    for (const p of peds) {
-      const r = remitosDePedido(p.id, c);
-      if (r === "cargando") return HT.esqueleto(3, "plano");
-      if (r instanceof Error || !r.relacion) { sinDato.push(p); if (p.ultimo_remito) rems.push({ numero: p.ultimo_remito, fecha: null, facturas: null }); continue; }
-      for (const x of r.comprobantes) if (x.t_comp === "REM") rems.push(x);
-    }
-    rems.sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
-    if (!peds.length) pasos.push({ nombre: "Remito", e: "falta", det: "Sale cuando hay pedido." });
-    else {
-      const d = el("span");
-      if (rems.length) d.append(lista(rems, x => `${x.numero}${x.fecha ? " (" + fecha(x.fecha) + ")" : ""}`), ". ");
-      d.append(falta > 0 ? (entregadoAlgo ? `Entrega parcial: faltan ${fmt.format(falta)} de lo pedido.` : "Todavía no se entregó nada.") : (entregadoAlgo || rems.length ? "Se entregó todo lo pedido." : ""));
-      if (sinDato.length) d.append(" No se pudieron leer todos los remitos de la base: se muestra el último de cada pedido.");
-      pasos.push({ nombre: rems.length > 1 ? "Remitos" : "Remito", e: falta > 0 ? (entregadoAlgo ? "parcial" : "ahora") : "hecho",
-                   fecha: rems.length ? rems[rems.length - 1].fecha : null, det: d });
-    }
-    // Facturas
+    P[1] = { e: "hecho", quien: "Cliente", det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
+             (r.renglones ? ` · pidió ${r.renglones_pedidos} de ${r.renglones} renglones${parcialRenglones ? " (el resto quedó sin pedir)" : ""}` : "") + "." };
+    const dp = el("span"); dp.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
+    P[2] = { e: "hecho", fecha: peds[0].fecha, quien: "Fran", det: dp };
+    const rems = r.remitos;
+    const algo = r.entregado > 0 || rems.length > 0;
+    const dr = el("span");
+    if (rems.length) dr.append(lista(rems, x => `${x.numero}${x.fecha ? " (" + fecha(x.fecha) + ")" : ""}`), ". ");
+    dr.append(r.falta > 0 ? (algo ? `Entrega parcial: faltan ${fmt.format(r.falta)} de ${fmt.format(r.pedido)}.` : "Todavía no se entregó nada.") : algo ? "Se entregó todo lo pedido." : "");
+    if (!r.remitos_leidos) dr.append(" No se pudieron leer los remitos de la base: se muestra el último de cada pedido.");
+    P[3] = { e: r.falta > 0 ? (algo ? "parcial" : "ahora") : algo ? "hecho" : "ahora", fecha: rems.length ? rems[rems.length - 1].fecha : null, det: dr };
     const conFac = rems.filter(x => Array.isArray(x.facturas));
     const facs = [...new Map(conFac.flatMap(x => x.facturas).map(f => [f.tipo + f.numero, f])).values()];
     const sinFac = conFac.filter(x => !x.facturas.length);
-    if (!rems.length) pasos.push({ nombre: "Factura", e: "falta", det: "Se factura lo remitido." });
-    else if (!conFac.length) pasos.push({ nombre: "Factura", e: "no", det: "No se pudo leer de la base qué factura tiene cada remito." });
+    if (!rems.length) P[4] = { e: "falta", det: "Se factura lo remitido." };
+    else if (!r.remitos_leidos) P[4] = { e: "no", det: "No se pudo leer de la base qué factura tiene cada remito." };
     else {
-      const d = el("span");
-      if (facs.length) d.append(lista(facs, f => `${f.tipo} ${f.numero}`), ". ");
-      if (sinFac.length) d.append(`Sin factura: ${sinFac.map(x => x.numero).join(", ")}.`);
-      pasos.push({ nombre: facs.length > 1 ? "Facturas" : "Factura", e: sinFac.length ? (facs.length ? "parcial" : "ahora") : "hecho", alerta: sinFac.length > 0 && falta <= 0, det: d });
+      const df = el("span");
+      if (facs.length) df.append(lista(facs, f => `${f.tipo} ${f.numero}`), ". ");
+      if (sinFac.length) df.append(`Sin factura: ${sinFac.map(x => x.numero).join(", ")}.`);
+      P[4] = { e: sinFac.length ? (facs.length ? "parcial" : "ahora") : "hecho", det: df };
     }
-    // Cumplido
     const abiertos = peds.filter(p => p.estado === 1 || p.estado === 2);
-    pasos.push({ nombre: "Cumplido", e: peds.length && !abiertos.length ? "hecho" : "falta",
-                 det: !peds.length ? "Cuando se entregue y facture todo." : abiertos.length ? `Pedido ${abiertos.map(p => p.numero).join(", ")} sigue pendiente en Tango.` :
-                      "Los pedidos están cumplidos o cerrados." + (pedidos < rens.length ? " Los renglones que no se pidieron siguen solo en la cotización." : "") });
-    // El primer paso que no esta hecho es "aca esta"
-    const i = pasos.findIndex(x => x.e !== "hecho");
-    if (i >= 0 && pasos[i].e === "falta") pasos[i].e = "ahora";
-    return dibujarLinea(pasos);
+    P[5] = { e: abiertos.length ? "falta" : "hecho",
+             det: abiertos.length ? `Pedido ${abiertos.map(p => p.numero).join(", ")} sigue pendiente en Tango.` :
+                  "Los pedidos están cumplidos o cerrados." + (parcialRenglones ? " Lo que no se pidió sigue solo en la cotización." : "") };
+    const pct = r.pedido > 0 ? Math.round(r.entregado / r.pedido * 100) : 0;
+    if (P[3].e !== "hecho") { estado = algo ? `Entrega parcial (${pct}%)` : "Sin entregar"; que = algo ? `Faltan ${fmt.format(r.falta)} de ${fmt.format(r.pedido)}.` : "Pedido hecho, falta remitir."; clase = algo ? "vencida" : "autorizada"; }
+    else if (sinFac.length) { estado = "Falta facturar"; que = `Remito ${sinFac.map(x => x.numero).join(", ")} sin factura.`; alerta = true; clase = "vencida"; }
+    else if (abiertos.length) { estado = "Falta cerrar"; que = "Se entregó todo; el pedido sigue abierto en Tango."; clase = "autorizada"; }
+    else { estado = "Cumplida"; que = "Entregada y facturada."; clase = "procesada"; }
+    if (parcialRenglones) que += ` Pidió ${r.renglones_pedidos} de ${r.renglones} renglones.`;
+    const actual = P.findIndex(x => x.e !== "hecho");
+    if (actual >= 0 && P[actual].e === "falta") P[actual].e = "ahora";
+    return { pasos: P, estado, que, quien, alerta, clase, actual, deducido: r.segun === "parecido" };
+  }
+
+  // Los 6 pasos como puntos (lista) o como linea con detalle (ficha)
+  function dibujarPuntos(c) {
+    const x = circuito(c);
+    const ol = el("ol", "pasos");
+    x.pasos.forEach((p, i) => {
+      const li = el("li", "p-" + p.e + (p.alerta ? " p-alerta" : ""));
+      const punto = el("span", "punto", p.e === "hecho" ? "✓" : String(i + 1)); punto.setAttribute("aria-hidden", "true");
+      li.append(punto, el("span", "", p.nombre || PASOS[i]));
+      li.title = `${i + 1}. ${p.nombre || PASOS[i]}${p.det && typeof p.det === "string" ? ": " + p.det : ""}`;
+      ol.append(li);
+    });
+    return ol;
+  }
+
+  function pasosCotizacion(c) {
+    const x = circuito(c);
+    const f = document.createDocumentFragment();
+    f.append(dibujarLinea(x.pasos.map((p, i) => ({ nombre: PASOS[i], ...p }))));
+    if (x.deducido) f.append(el("p", "nota", "Los pedidos se asociaron por parecido (mismo cliente y artículos en común): puede haber errores."));
+    else if (circ instanceof Error) f.append(el("p", "nota", "No se pudieron leer los pedidos de las cotizaciones: " + textoError(circ)));
+    return f;
   }
 
   function dibujarLinea(pasos) {
@@ -499,7 +535,6 @@
 
     const sp = el("section", "seccion");
     sp.append(el("h3", "", "Paso a paso, hasta la factura"));
-    if (c.estado === 4) seccionPedidos(c);   // dispara la carga de los pedidos
     sp.append(pasosCotizacion(c));
     t.append(sp);
 

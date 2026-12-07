@@ -35,6 +35,11 @@ class Gestion:
                               for c, q, e in self.renglones.get(id_pedido, [])], "leyendas": [], "observaciones": ""}
 
 
+class GestionConAvance(Gestion):
+    def avance(self, ids):
+        return {i: {"renglones": self.detalle(i)["renglones"]} for i in ids}
+
+
 class Servicio:
     def __init__(self, cots, rens, peds, renglones_pedidos):
         self._c, self._r, self._p = cots, rens, peds
@@ -108,6 +113,21 @@ class TestOrigenPedidos(unittest.TestCase):
         with self.sin_base():
             d, _ = origen_pedidos.de_cotizacion(s, 12)
         self.assertEqual([p["id"] for p in d["pedidos"]], [50])          # el 51 sale de la BA3214
+
+    def test_circuito_de_todas(self):
+        s = servicio_caso()
+        s.gestion_pedidos = GestionConAvance(s.gestion_pedidos.renglones)
+        s.remitos = lambda f=False: ([], 1.0)
+        rem = {"relacion": True, "remitos": {"R0000800000110": [{"id": 50, "numero": "x"}]},
+               "facturas": {"R0000800000110": [{"tipo": "Factura", "numero": "A 0001-00000001"}]}}
+        with self.sin_base(), mock.patch.object(base_tango, "remitos_con_pedido", return_value=rem):
+            d, _ = origen_pedidos.circuito(s)
+        c = d["cotizaciones"][12]
+        self.assertEqual(sorted(p["id"] for p in c["pedidos"]), [50, 51])
+        self.assertEqual((c["renglones"], c["renglones_pedidos"]), (4, 2))
+        self.assertEqual(c["falta"], 72.64)                                       # el 51 ya se entrego
+        self.assertEqual(c["remitos"][0]["facturas"][0]["numero"], "A 0001-00000001")
+        self.assertEqual(d["cotizaciones"][13]["pedidos"], [])                   # otro cliente
 
     def test_base_sql_encuentra_columna(self):
         b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}, {"t": "GVA21", "c": "NRO_PEDIDO"},

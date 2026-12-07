@@ -229,3 +229,124 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
         aviso = ("Deducido: pedidos de este cliente, posteriores a la cotización, con artículos en común. "
                  + (aviso if not leida else ""))
     return {"pedidos": salida, "renglones": filas, "aviso": aviso.strip(), "base_leida": leida}, momento
+
+
+# ------------------------------------------------------------------ circuito de todas las cotizaciones (lista)
+def _sin_ceros(x) -> str:
+    from .tango.modelos import solo_digitos
+    return solo_digitos(str(x or "")).lstrip("0")
+
+
+def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
+    """Para cada cotizacion: sus pedidos, cuanto se pidio de sus renglones, cuanto se entrego y falta,
+    y los remitos con su factura. Es lo que la lista de Cotizaciones dibuja como pasos (como Importaciones).
+    Una consulta de pedidos para todos (de a varios a la vez), cacheada como el resto."""
+    clave = ("circuito",)
+    with _lock:
+        x = _cache.get(clave)
+    if x and not forzar and time.time() - x[0] < VIGENCIA:
+        return x[1], x[2]
+    cots, momento = servicio.cotizaciones(forzar)
+    pedidos, _ = servicio.pedidos(forzar)
+    renglones = _renglones_cot(servicio, forzar)
+    por_corto = {c.numero_corto.upper(): c for c in cots}
+    cots_vivas = [c for c in cots if c.estado not in ANULADOS]
+    clientes = {}
+    for c in cots_vivas:
+        d = _dia(c.fecha)
+        if d:
+            k = _cod(c.codigo_cliente)
+            clientes[k] = min(clientes.get(k, d), d)
+
+    pares, leida, aviso_base = _pares_base()
+    por_id = {c.id: c for c in cots}
+    asignado: dict[int, tuple] = {}            # id pedido -> (id cotizacion, segun)
+    for x in pares:
+        if x["cotizacion"] in por_id:
+            asignado.setdefault(x["pedido"], (x["cotizacion"], "base"))
+    for p in pedidos:
+        if p.id in asignado or p.estado in ANULADOS:
+            continue
+        for n in sorted(_menciones(list(p.leyendas) + [p.orden_compra_cliente])):
+            if n in por_corto:
+                asignado[p.id] = (por_corto[n].id, "leyenda")
+                break
+    # Pedidos que pueden venir de una cotizacion: del cliente de alguna, desde su primera cotizacion
+    candidatos = []
+    for p in pedidos:
+        dp, desde = _dia(p.fecha), clientes.get(_cod(p.codigo_cliente))
+        if p.id is None or p.estado in ANULADOS or not dp or not desde or dp < desde:
+            continue
+        if leida and p.id not in asignado:
+            continue                                # la base dice como se unen: los demas no vienen de cotizacion
+        candidatos.append(p)
+    avances = servicio.gestion_pedidos.avance([p.id for p in candidatos]) if candidatos else {}
+    if not leida:
+        for p in candidatos:
+            if p.id in asignado or p.id not in avances:
+                continue
+            cods = {_cod(r["codigo"]) for r in avances[p.id].get("renglones") or [] if r.get("codigo")}
+            mejor = _parecidas(p, cods, cots_vivas, renglones)[:1] if cods else []
+            if mejor:
+                asignado[p.id] = (mejor[0].id, "parecido")
+
+    # Remitos (todos los de cada pedido, de la base) con su factura
+    remitos_leidos, rem_por_pedido, fecha_rem = True, {}, {}
+    try:
+        datos = base_tango.remitos_con_pedido()
+        facturas = datos.get("facturas") or {}
+        for n, peds in (datos.get("remitos") or {}).items():
+            for x in peds:
+                rem_por_pedido.setdefault(x.get("id"), []).append({"n_comp": n, "facturas": facturas.get(n, [])})
+        try:
+            fecha_rem = {_sin_ceros(r.numero): (r.fecha, r.numero_corto) for r in servicio.remitos(forzar)[0]}
+        except Exception:                           # noqa: BLE001  sin fechas igual sirve
+            fecha_rem = {}
+    except base_tango.BaseNoDisponible:
+        remitos_leidos = False
+
+    pedidos_por_id = {p.id: p for p in pedidos}
+    res: dict[int, dict] = {}
+    for id_p, (id_c, segun) in asignado.items():
+        p = pedidos_por_id.get(id_p)
+        c = por_id.get(id_c)
+        if not p or not c:
+            continue
+        r = res.setdefault(id_c, {"pedidos": [], "segun": segun, "pedidos_cods": set(), "pedido": 0.0, "entregado": 0.0,
+                                  "falta": 0.0, "remitos": []})
+        if segun != "base":
+            r["segun"] = "parecido" if "parecido" in (segun, r["segun"]) else segun
+        r["pedidos"].append(_ped_dict(p))
+        cods_cot = {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])}
+        for x in (avances.get(id_p) or {}).get("renglones") or []:
+            if _cod(x.get("codigo")) in cods_cot:
+                r["pedidos_cods"].add(_cod(x.get("codigo")))
+            r["pedido"] += float(x.get("cantidad") or 0)
+            r["entregado"] += float(x.get("entregado") or 0)
+            if p.estado in (1, 2):
+                r["falta"] += float(x.get("falta") or 0)
+        if remitos_leidos:
+            for x in rem_por_pedido.get(id_p, []):
+                f, corto = fecha_rem.get(_sin_ceros(x["n_comp"]), (None, x["n_comp"]))
+                r["remitos"].append({"numero": corto, "fecha": f, "facturas": x["facturas"]})
+        elif p.numero_remito:
+            r["remitos"].append({"numero": p.numero_remito, "fecha": None, "facturas": None})
+    salida = {}
+    for c in cots:
+        r = res.get(c.id)
+        total = len(renglones.get(c.numero.strip(), []))
+        if not r:
+            salida[c.id] = {"pedidos": [], "renglones": total, "renglones_pedidos": 0, "remitos": [], "segun": None,
+                            "pedido": 0, "entregado": 0, "falta": 0, "remitos_leidos": remitos_leidos}
+            continue
+        r["remitos"].sort(key=lambda x: x["fecha"] or "")
+        r["pedidos"].sort(key=lambda x: x["fecha"] or "")
+        salida[c.id] = {"pedidos": r["pedidos"], "renglones": total, "renglones_pedidos": len(r["pedidos_cods"]),
+                        "remitos": r["remitos"], "segun": r["segun"], "pedido": round(r["pedido"], 4),
+                        "entregado": round(r["entregado"], 4), "falta": round(r["falta"], 4),
+                        "remitos_leidos": remitos_leidos}
+    out = {"cotizaciones": salida, "base_leida": leida,
+           "aviso": "" if leida else ("Los pedidos se asocian por parecido (mismo cliente y artículos en común). " + aviso_base).strip()}
+    with _lock:
+        _cache[clave] = (time.time(), out, momento)
+    return out, momento
