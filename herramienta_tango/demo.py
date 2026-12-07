@@ -188,7 +188,7 @@ class ClienteDemo:
         self.cotizaciones.append({
             "ID_GVA08": 31, "TALONARIO": 1, "NRO_COTIZACION": numero, "FECHA": _f(f_cot),
             "FECHA_DE_VIGENCIA": _f(f_cot + timedelta(days=30)), "COD_CLIENTE": cli["COD_GVA14"],
-            "RAZON_SOCIAL": cli["RAZON_SOCI"], "VENDEDOR": _VENDEDORES[0], "ESTADO": 4, "MONEDA": False, "PERDIDA": False})
+            "RAZON_SOCIAL": cli["RAZON_SOCI"], "VENDEDOR": _VENDEDORES[0], "ESTADO": 3, "MONEDA": False, "PERDIDA": False})   # 3: pasada a pedido en parte
         for a, cant in zip(arts, (72.64, 15.89, 15.89, 9.08)):
             self.renglones_cot.append({"NRO_COTIZACION": numero, "COD_ARTICULO": a["COD_STA11"], "DESCRIPCION": a["DESCRIPCIO"],
                                        "CANTIDAD": cant, "PRECIO": self.base_precio[a["ID_STA11"]], "PORC_DESCUENTO": 0})

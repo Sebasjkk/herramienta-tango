@@ -129,6 +129,28 @@ class TestOrigenPedidos(unittest.TestCase):
         self.assertEqual(c["remitos"][0]["facturas"][0]["numero"], "A 0001-00000001")
         self.assertEqual(d["cotizaciones"][13]["pedidos"], [])                   # otro cliente
 
+    def test_circuito_cruza_por_id_de_articulo(self):
+        """La API de pedidos trae ID_STA11 y no el codigo: igual cuenta cuantos renglones se pidieron (BA3230)."""
+        from types import SimpleNamespace
+        s = Servicio([cot(30, 3230, fecha="2026-12-07", estado=3)],
+                     [ren(3230, "1041073", 20), ren(3230, "1001053"), ren(3230, "1001061"), ren(3230, "1072676")],
+                     [ped(49)], {})
+
+        class SoloId(GestionConAvance):
+            def avance(self, ids):
+                return {i: {"renglones": [{"codigo": "", "id_articulo": 7, "cantidad": 9.08, "entregado": 0, "falta": 9.08}]}
+                        for i in ids}
+        s.gestion_pedidos = SoloId({})
+        s.articulos = lambda f=False: ([SimpleNamespace(id=7, codigo="1041073 ")], 1.0)
+        s.remitos = lambda f=False: ([], 1.0)
+        with mock.patch.object(base_tango, "cotizacion_pedido",
+                               return_value={"origen": "GVA21.N_COTIZ", "pares": [{"pedido": 49, "cotizacion": 30}]}), \
+             mock.patch.object(base_tango, "remitos_con_pedido", return_value={"remitos": {}, "facturas": {}}):
+            d, _ = origen_pedidos.circuito(s)
+        c = d["cotizaciones"][30]
+        self.assertEqual((c["renglones"], c["renglones_pedidos"]), (4, 1))
+        self.assertEqual(c["falta"], 9.08)
+
     def test_pedido_cerrado_sin_entregar_queda_sin_efecto(self):
         s = servicio_caso()
         s.gestion_pedidos = GestionConAvance(s.gestion_pedidos.renglones)

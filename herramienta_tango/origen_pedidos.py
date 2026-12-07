@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from . import base_tango
 from .precios import PedidoInvalido
 from .tango import TangoError
+from .tango.modelos import PASADAS_A_PEDIDO
 
 DIAS_MAX = 365          # entre la cotizacion y el pedido, como mucho
 MAX_CANDIDATOS = 10     # pedidos que se miran por parecido (cada uno es una consulta a Tango)
@@ -75,6 +76,26 @@ def _pares_base() -> tuple[list[dict], bool, str]:
     return r.get("pares") or [], True, ""
 
 
+class _Articulos:
+    """Codigo de articulo de un renglon de pedido. La API de pedidos trae ID_STA11 y no siempre el codigo:
+    en ese caso se busca en los articulos (una sola vez, del cache)."""
+
+    def __init__(self, servicio):
+        self._servicio = servicio
+        self._por_id: dict | None = None
+
+    def cod(self, r: dict) -> str:
+        c = _cod(r.get("codigo"))
+        if c or r.get("id_articulo") is None:
+            return c
+        if self._por_id is None:
+            try:
+                self._por_id = {a.id: _cod(a.codigo) for a in self._servicio.articulos()[0] if a.id is not None}
+            except Exception:                       # noqa: BLE001  sin articulos solo se pierde el cruce
+                self._por_id = {}
+        return self._por_id.get(r.get("id_articulo"), "")
+
+
 def _menciones(textos) -> set[str]:
     """Numeros de cotizacion nombrados en un texto: BA3212, BA 3212, BA-3212."""
     out = set()
@@ -126,7 +147,7 @@ def _parecidas(p, cods_ped: set, cots, renglones) -> list:
             mejor, puntaje = [c], n
         elif n and n == puntaje:
             mejor.append(c)
-    mejor.sort(key=lambda c: (c.estado != 4, -(_dia(c.fecha) or date.min).toordinal()))
+    mejor.sort(key=lambda c: (c.estado not in PASADAS_A_PEDIDO, -(_dia(c.fecha) or date.min).toordinal()))
     return mejor
 
 
@@ -153,7 +174,8 @@ def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     por_id = {c.id: c for c in cots}
     por_corto = {c.numero_corto.upper(): c for c in cots}
     d = _detalle(servicio, id_pedido) or {}
-    cods_ped = {_cod(r.get("codigo")) for r in d.get("renglones") or [] if r.get("codigo")}
+    arts = _Articulos(servicio)
+    cods_ped = {arts.cod(r) for r in d.get("renglones") or []} - {""}
 
     pares, leida, aviso = _pares_base()
     elegidas = [(por_id[x["cotizacion"]], "base") for x in pares if x["pedido"] == id_pedido and x["cotizacion"] in por_id]
@@ -209,6 +231,7 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
     renglones_todos = _renglones_cot(servicio, forzar)
     renglones = renglones_todos.get(c.numero.strip(), [])
     cods_cot = {_cod(r.codigo_articulo) for r in renglones}
+    arts = _Articulos(servicio)
 
     pares, leida, aviso = _pares_base()
     elegidos = [(por_id[x["pedido"]], "base") for x in pares if x["cotizacion"] == id_cotizacion and x["pedido"] in por_id]
@@ -231,7 +254,7 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
             if not d:
                 continue
             detalles[p.id] = d
-            cods_ped = {_cod(r.get("codigo")) for r in d.get("renglones") or [] if r.get("codigo")}
+            cods_ped = {arts.cod(r) for r in d.get("renglones") or []} - {""}
             # Solo si esta cotizacion es la que mas se le parece al pedido (no otra del mismo cliente)
             if cods_cot & cods_ped and c.id in [x.id for x in _parecidas(p, cods_ped, cots, renglones_todos)[:1]]:
                 elegidos.append((p, "parecido"))
@@ -252,7 +275,7 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
             continue                                # no entrego nada: sus renglones siguen esperando el pedido nuevo
         d = detalles.get(p.id) or _detalle(servicio, p.id) or {}
         for r in d.get("renglones") or []:
-            k = _cod(r.get("codigo"))
+            k = arts.cod(r)
             if k in cods_cot:
                 por_codigo.setdefault(k, []).append({"pedido": _corto_pedido(p.numero), "id": p.id,
                                                      "orden_compra": p.orden_compra_cliente,
@@ -367,9 +390,10 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
     ya = {p.id for p in candidatos}
     candidatos += [p for p in reemplazos if p.id not in ya]
     avances = servicio.gestion_pedidos.avance([p.id for p in candidatos]) if candidatos else {}
+    arts = _Articulos(servicio)
 
     def cods_de(p) -> set:
-        return {_cod(r["codigo"]) for r in (avances.get(p.id) or {}).get("renglones") or [] if r.get("codigo")}
+        return {arts.cod(r) for r in (avances.get(p.id) or {}).get("renglones") or []} - {""}
 
     if not leida:
         for p in candidatos:
@@ -412,8 +436,8 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             continue
         cods_cot = {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])}
         for x in renglones_p:
-            if _cod(x.get("codigo")) in cods_cot:
-                r["pedidos_cods"].add(_cod(x.get("codigo")))
+            if arts.cod(x) in cods_cot:
+                r["pedidos_cods"].add(arts.cod(x))
             r["pedido"] += float(x.get("cantidad") or 0)
             r["entregado"] += float(x.get("entregado") or 0)
             if p.estado in (1, 2):

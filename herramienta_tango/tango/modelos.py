@@ -312,7 +312,10 @@ class PrecioVigente:
         )
 
 
-ESTADOS_COTIZACION = {2: "Autorizada", 4: "Procesada", 5: "Anulada"}   # vistos en Tango el 17/11/2026
+# Vistos en Tango el 17/11/2026. El 3 aparecio el 7/12/2026 (BA3230) al pasar a pedido solo parte de la
+# cotizacion (seleccion "Parcial"): Tango la deja asi mientras le quede algo pendiente de pedir.
+ESTADOS_COTIZACION = {2: "Autorizada", 3: "Procesada parcial", 4: "Procesada", 5: "Anulada"}
+PASADAS_A_PEDIDO = (3, 4)
 
 
 def _primero(x: dict, *claves):

@@ -45,6 +45,7 @@ def renglon_con_entrega(r: dict) -> dict:
     falta = max(0.0, _num(r.get("CANTIDAD_A_DESCARGAR")))
     return {
         "codigo": _txt(next((r[k] for k in ("COD_ARTICULO", "CODIGO_ARTICULO", "COD_STA11", "COD_ARTICU") if r.get(k)), "")),
+        "id_articulo": r.get("ID_STA11"),      # la API de pedidos trae el ID y no siempre el codigo
         "descripcion": _txt(r.get("DESCRIPCION_ARTICULO")),
         "adicional": _txt(r.get("DESCRIPCION_ADICIONAL_ARTICULO")),
         "cantidad": r.get("CANTIDAD_PEDIDA"),
@@ -129,7 +130,7 @@ class EditorPedidos:
                 return id_pedido, None
             renglones = [renglon_con_entrega(r) for r in v.get("RENGLON_DTO") or []]
             return id_pedido, {**resumen_entrega(renglones),
-                               "renglones": [{k: r[k] for k in ("codigo", "descripcion", "cantidad", "entregado", "falta")} for r in renglones]}
+                               "renglones": [{k: r[k] for k in ("codigo", "id_articulo", "descripcion", "cantidad", "entregado", "falta")} for r in renglones]}
         with ThreadPoolExecutor(max_workers=CONSULTAS_EN_PARALELO) as ex:
             return {i: d for i, d in ex.map(uno, ids) if d is not None}
 
