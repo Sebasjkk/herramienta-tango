@@ -70,6 +70,9 @@
     body:has(.contenido-cli.viendo) .barra .filtros { display: none; }
     .volver { display: inline-flex; margin-bottom: 10px; }
   }
+  .form-cliente { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; margin: 8px 0; }
+  .campo-cli { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; }
+  .campo-cli input:not([type=checkbox]), .campo-cli textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -96,7 +99,7 @@
         <div class="col-lista" id="col-lista" aria-live="polite"></div>
         <section class="detalle" id="detalle" aria-live="polite"></section>
       </div>
-      <p class="pie">Esta pantalla solo consulta: junta lo que Tango tiene de cada cliente (lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega). Para asignarle otra lista, usá Listas de precios.</p>
+      <p class="pie">Junta lo que Tango tiene de cada cliente (lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega). Con «Modificar datos» se cambia la ficha del cliente en Tango (domicilio, teléfonos, e-mail, CUIT…). Para asignarle otra lista, usá Listas de precios.</p>
     </div>
   </div>
 </div>
@@ -285,6 +288,43 @@
     return sec;
   }
 
+  // ---------------------------------------------------------------- modificar la ficha en Tango (Update del proceso 2117)
+  function modificarCliente(c) {
+    HT.ventana("Modificar " + (c.razon_social || c.codigo), async (d, cerrar) => {
+      const cuerpo = el("div"); cuerpo.append(HT.esqueleto(4, "plano")); d.append(cuerpo);
+      let ficha;
+      try { ficha = (await pedir("/api/clientes/" + c.id + "/campos", true)).datos; }
+      catch (e) { cuerpo.replaceChildren(el("p", "mensaje-error", textoError(e))); return; }
+      const form = el("div", "form-cliente"); const entradas = new Map();
+      for (const f of ficha.campos) {
+        const lab = el("label", "campo-cli"); lab.append(el("span", "", f.etiqueta));
+        let inp;
+        if (f.tipo === "si_no") { inp = el("input"); inp.type = "checkbox"; inp.checked = f.valor; }
+        else { inp = el(f.tipo === "largo" ? "textarea" : "input"); inp.value = f.valor; if (f.largo) inp.maxLength = f.largo; if (f.tipo === "largo") inp.rows = 3; }
+        lab.append(inp); form.append(lab); entradas.set(f.campo, [f, inp]);
+      }
+      const err = el("p", "mensaje-error"); err.hidden = true;
+      const acc = el("div", "acciones");
+      const no = el("button", "boton", "Cancelar"); no.type = "button"; no.addEventListener("click", cerrar);
+      const si = el("button", "boton primario", "Guardar en Tango"); si.type = "button";
+      si.addEventListener("click", async () => {
+        const cambios = {};
+        for (const [k, [f, inp]] of entradas) {
+          const v = f.tipo === "si_no" ? inp.checked : inp.value.trim();
+          if (v !== f.valor) cambios[k] = v;
+        }
+        if (!Object.keys(cambios).length) { cerrar(); return; }
+        err.hidden = true; si.disabled = true; si.textContent = "Guardando…";
+        try {
+          await HT.escribir("/api/clientes/modificar", { id: c.id, cambios });
+          cerrar(); cargar(true);
+        } catch (e) { err.textContent = textoError(e); err.hidden = false; si.disabled = false; si.textContent = "Guardar en Tango"; }
+      });
+      acc.append(no, si);
+      cuerpo.replaceChildren(form, err, el("p", "nota", "Se cambia en Tango solo lo que modifiques; la ficha anterior queda guardada en el registro."), acc);
+    });
+  }
+
   function dibujarFicha() {
     const cont = $("detalle");
     const c = clientes.find(x => x.codigo === elegido);
@@ -305,7 +345,10 @@
     link.addEventListener("click", () => HT.copiarLink("/clientes?ver=" + encodeURIComponent(c.codigo)));
     const sug = el("a", "boton chico", "Precio sugerido"); sug.href = "/precio-sugerido?cliente=" + encodeURIComponent(c.codigo);
     sug.title = "A cuánto se le vendió cada artículo, su lista y el costo";
-    acc.append(link, sug);
+    const mod = el("button", "boton chico", "Modificar datos"); mod.type = "button";
+    mod.title = "Cambia la ficha del cliente en Tango";
+    mod.addEventListener("click", () => modificarCliente(c));
+    acc.append(link, sug, mod);
     t.append(acc);
 
     t.append(seccionCuenta(c));

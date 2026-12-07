@@ -314,6 +314,10 @@ class ClienteDemo:
                 id_ = int(registro["ID_STA11"])
                 self.articulos = [_copia(registro) if x["ID_STA11"] == id_ else x for x in self.articulos]
                 return
+            if proceso == procesos.CLIENTES:
+                id_ = int(registro["ID_GVA14"])
+                self.clientes = [_copia(registro) if x["ID_GVA14"] == id_ else x for x in self.clientes]
+                return
             tabla, clave = self._tabla(proceso)
             id_ = int(registro[clave])
             if tabla is None:

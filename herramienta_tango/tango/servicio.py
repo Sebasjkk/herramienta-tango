@@ -127,6 +127,13 @@ class ServicioTango:
         return self._editor
 
     @property
+    def edicion_clientes(self):
+        from ..edicion_clientes import EditorClientes
+        if getattr(self, "_edicion_clientes", None) is None:
+            self._edicion_clientes = EditorClientes(self._cliente, self)
+        return self._edicion_clientes
+
+    @property
     def gestion_pedidos(self):
         """Detalle y baja de pedidos."""
         if getattr(self, "_gestion_pedidos", None) is None:
