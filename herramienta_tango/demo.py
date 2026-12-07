@@ -207,7 +207,8 @@ class ClienteDemo:
                 "TOTAL_PEDI": round(cant * precio, 2), "N_REMITO": "", "ID_MONEDA": 1, "COTIZACION": 1,
                 "COMPROMETE_STOCK": True, "NOTA_PEDIDO_DTO": [], "LEYENDA_1": "", "OBSERVACIONES": "",
                 "RENGLON_DTO": [{"COD_ARTICULO": a["COD_STA11"], "DESCRIPCION_ARTICULO": a["DESCRIPCIO"],
-                                 "CANTIDAD_PEDIDA": cant, "CANTIDAD_A_DESCARGAR": falta, "CANTIDAD_PENDIENTE_A_FACTURAR": falta,
+                                 "CANTIDAD_PEDIDA": cant, "CANTIDAD_A_DESCARGAR": 0 if i == 43 else falta,   # Tango lo deja en 0 al cerrar
+                                 "CANTIDAD_PENDIENTE_A_FACTURAR": 0 if i == 43 else falta,
                                  "PRECIO": precio, "PORCENTAJE_BONIFICACION": 0, "IMPORTE": round(cant * precio, 2)}]}
 
         # comprobantes de venta (facturas y remitos) y renglones de venta

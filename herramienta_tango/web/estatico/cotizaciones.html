@@ -365,9 +365,18 @@
     }
     const ul = el("ul", "peds-cot");
     for (const p of o.pedidos) {
-      const li = el("li"); const a = el("a", "", "Pedido " + p.numero); a.href = "/pedidos?ver=" + p.id;
-      li.append(a, ` · ${ESTADOS_PED[p.estado] || p.estado} · ${fecha(p.fecha)}`, p.orden_compra ? ` · OC ${p.orden_compra}` : " · sin OC cargada");
+      const li = el("li");
+      if (p.sin_efecto) { li.append(tachado(p), ` · ${fecha(p.fecha)} · no se remitió nada`); li.className = "sin-efecto"; }
+      else {
+        const a = el("a", "", "Pedido " + p.numero); a.href = "/pedidos?ver=" + p.id;
+        li.append(a, ` · ${ESTADOS_PED[p.estado] || p.estado} · ${fecha(p.fecha)}`, p.orden_compra ? ` · OC ${p.orden_compra}` : " · sin OC cargada");
+      }
       ul.append(li);
+    }
+    if (o.pedidos.every(p => p.sin_efecto)) {
+      s.append(ul, el("p", "nota", "Falta el pedido nuevo: cuando se cargue en Tango aparece acá, al lado del anulado."));
+      if (o.aviso) s.append(el("p", "nota", o.aviso));
+      return s;
     }
     s.append(ul);
     const tabla = el("table", "tabla"); const th = el("tr");
@@ -408,6 +417,8 @@
   const lista = (xs, f) => { const sp = el("span"); xs.forEach((x, i) => { if (i) sp.append(", "); sp.append(f(x)); }); return sp; };
   const link = (txt, href) => { const a = el("a", "", txt); a.href = href; return a; };
   const PASOS = ["Cotización", "OC", "Pedido", "Remito", "Factura", "Cumplido"];
+  // Pedido anulado o cerrado sin remitir: tachado (se puede abrir igual) y el motivo al lado
+  const tachado = p => { const sp = el("span", "sin-efecto"); const s = el("s"); s.append(link("Pedido " + p.numero, "/pedidos?ver=" + p.id)); sp.append(s, ` (${p.motivo})`); return sp; };
 
   // Estado de cada paso (e: hecho | parcial | ahora | falta | no), el resumen y quien sigue
   function circuito(c) {
@@ -428,7 +439,7 @@
     const sinEfecto = todos.filter(p => p.sin_efecto);        // cerrados o anulados sin entregar nada
     const ocs = [...new Set(todos.map(p => p.orden_compra).filter(Boolean))];
     // «Pedido 48 (cerrado) → Pedido 52»: el que no vale va tachado y el nuevo al lado
-    const tachados = () => lista(sinEfecto, p => { const sp = el("span", "sin-efecto"); sp.append(el("s", "", "Pedido " + p.numero), ` (${p.motivo})`); return sp; });
+    const tachados = () => lista(sinEfecto, tachado);
     const parcialRenglones = r.renglones && r.renglones_pedidos && r.renglones_pedidos < r.renglones;
     let estado, que, quien = "", alerta = false, clase;
     if (!peds.length && sinEfecto.length) {
@@ -485,7 +496,7 @@
     if (parcialRenglones) que += ` Pidió ${r.renglones_pedidos} de ${r.renglones} renglones.`;
     const actual = P.findIndex(x => x.e !== "hecho");
     if (actual >= 0 && P[actual].e === "falta") P[actual].e = "ahora";
-    return { pasos: P, estado, que, quien, alerta, clase, actual, deducido: r.segun === "parecido" };
+    return { pasos: P, estado, que, quien, alerta, clase, actual, deducido: r.segun === "parecido", reemplazo: r.segun === "reemplazo" };
   }
 
   // Los 6 pasos como puntos (lista) o como linea con detalle (ficha)
@@ -507,6 +518,7 @@
     const f = document.createDocumentFragment();
     f.append(dibujarLinea(x.pasos.map((p, i) => ({ nombre: PASOS[i], ...p }))));
     if (x.deducido) f.append(el("p", "nota", "Los pedidos se asociaron por parecido (mismo cliente y artículos en común): puede haber errores."));
+    else if (x.reemplazo) f.append(el("p", "nota", "El pedido nuevo no está unido a la cotización en Tango: se asoció porque es del mismo cliente, posterior al anulado y con artículos de la cotización."));
     else if (circ instanceof Error) f.append(el("p", "nota", "No se pudieron leer los pedidos de las cotizaciones: " + textoError(circ)));
     return f;
   }

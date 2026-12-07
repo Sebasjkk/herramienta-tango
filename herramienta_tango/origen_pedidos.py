@@ -25,7 +25,6 @@ DIAS_MAX = 365          # entre la cotizacion y el pedido, como mucho
 MAX_CANDIDATOS = 10     # pedidos que se miran por parecido (cada uno es una consulta a Tango)
 VIGENCIA = 300
 ANULADOS = (5, 6)
-EPS = 1e-6
 
 _cache: dict = {}
 _lock = threading.Lock()
@@ -131,6 +130,18 @@ def _parecidas(p, cods_ped: set, cots, renglones) -> list:
     return mejor
 
 
+AVISO_REEMPLAZO = ("El pedido nuevo no está unido a la cotización en Tango: se asoció porque es del mismo cliente, "
+                   "posterior al pedido anulado y con artículos de la cotización.")
+
+
+def _circuito_o_nada(servicio, forzar: bool) -> dict | None:
+    """El circuito de todas las cotizaciones, para las fichas. Es un extra: si falla, la ficha igual sirve."""
+    try:
+        return circuito(servicio, forzar)[0]
+    except Exception:                               # noqa: BLE001
+        return None
+
+
 def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     """La cotizacion de donde salio el pedido (con sus renglones: cuales entraron al pedido y cuales no)
     y los otros pedidos con la misma OC del cliente."""
@@ -149,6 +160,10 @@ def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     if not elegidas:
         textos = list(p.leyendas) + list(d.get("leyendas") or []) + [d.get("observaciones"), p.orden_compra_cliente]
         elegidas = [(por_corto[n], "leyenda") for n in sorted(_menciones(textos)) if n in por_corto]
+    circ = _circuito_o_nada(servicio, forzar)
+    if not elegidas and circ:                   # el pedido nuevo de una cotizacion cuyo pedido se anulo
+        elegidas = [(por_id[id_c], "reemplazo") for id_c, r in circ["cotizaciones"].items() if id_c in por_id
+                    and any(x["id"] == id_pedido and x.get("segun") == "reemplazo" for x in r["pedidos"])][:1]
     renglones = _renglones_cot(servicio, forzar)
     if not elegidas and cods_ped:
         elegidas = [(c, "parecido") for c in _parecidas(p, cods_ped, cots, renglones)[:2]]
@@ -172,14 +187,12 @@ def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     elif salida and salida[0]["segun"] == "parecido":
         aviso = ("Deducida: es la cotización de este cliente, anterior al pedido, que más artículos tiene en común. "
                  + (aviso if not leida else ""))
+    elif salida and salida[0]["segun"] == "reemplazo":
+        aviso = AVISO_REEMPLAZO
     # Los demas pedidos de la misma cotizacion (por ejemplo el nuevo que reemplaza a uno cerrado)
     otros = []
-    if salida:
-        try:
-            circ, _ = circuito(servicio, forzar)
-            otros = [x for x in (circ["cotizaciones"].get(salida[0]["id"]) or {}).get("pedidos", []) if x["id"] != id_pedido]
-        except Exception:                           # noqa: BLE001  es un extra: sin esto la ficha igual sirve
-            otros = []
+    if salida and circ:
+        otros = [x for x in (circ["cotizaciones"].get(salida[0]["id"]) or {}).get("pedidos", []) if x["id"] != id_pedido]
     return {"cotizaciones": salida, "misma_oc": misma_oc, "otros_de_cotizacion": otros,
             "aviso": aviso.strip(), "base_leida": leida}, momento
 
@@ -223,11 +236,21 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
             if cods_cot & cods_ped and c.id in [x.id for x in _parecidas(p, cods_ped, cots, renglones_todos)[:1]]:
                 elegidos.append((p, "parecido"))
 
+    # Lo que dice el circuito: que pedidos quedaron sin efecto (anulados sin remitir) y el nuevo que los reemplaza
+    circ = _circuito_o_nada(servicio, forzar)
+    del_circ = {x["id"]: x for x in ((circ or {}).get("cotizaciones", {}).get(id_cotizacion) or {}).get("pedidos", [])}
+    ya = {p.id for p, _ in elegidos}
+    elegidos += [(por_id[i], "reemplazo") for i, x in del_circ.items()
+                 if x.get("segun") == "reemplazo" and i not in ya and i in por_id]
+
     salida = []
     por_codigo: dict[str, list] = {}
     for p, segun in elegidos:
+        no_vale = bool(del_circ.get(p.id, {}).get("sin_efecto"))
+        salida.append(_ped_dict(p, segun, sin_efecto=no_vale))
+        if no_vale:
+            continue                                # no entrego nada: sus renglones siguen esperando el pedido nuevo
         d = detalles.get(p.id) or _detalle(servicio, p.id) or {}
-        salida.append(_ped_dict(p, segun))
         for r in d.get("renglones") or []:
             k = _cod(r.get("codigo"))
             if k in cods_cot:
@@ -242,6 +265,9 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
     elif salida and any(x["segun"] == "parecido" for x in salida):
         aviso = ("Deducido: pedidos de este cliente, posteriores a la cotización, con artículos en común. "
                  + (aviso if not leida else ""))
+    elif any(x["segun"] == "reemplazo" for x in salida):
+        aviso = AVISO_REEMPLAZO
+    salida.sort(key=lambda x: x["fecha"] or "")
     return {"pedidos": salida, "renglones": filas, "aviso": aviso.strip(), "base_leida": leida}, momento
 
 
@@ -285,25 +311,6 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             if n in por_corto:
                 asignado[p.id] = (por_corto[n].id, "leyenda")
                 break
-    # Pedidos que pueden venir de una cotizacion: del cliente de alguna, desde su primera cotizacion
-    candidatos = []
-    for p in pedidos:
-        dp, desde = _dia(p.fecha), clientes.get(_cod(p.codigo_cliente))
-        if p.id is None or not dp or not desde or dp < desde:
-            continue
-        if leida and p.id not in asignado:
-            continue                                # la base dice como se unen: los demas no vienen de cotizacion
-        candidatos.append(p)
-    avances = servicio.gestion_pedidos.avance([p.id for p in candidatos]) if candidatos else {}
-    if not leida:
-        for p in candidatos:
-            if p.id in asignado or p.id not in avances:
-                continue
-            cods = {_cod(r["codigo"]) for r in avances[p.id].get("renglones") or [] if r.get("codigo")}
-            mejor = _parecidas(p, cods, cots_vivas, renglones)[:1] if cods else []
-            if mejor:
-                asignado[p.id] = (mejor[0].id, "parecido")
-
     # Remitos (todos los de cada pedido, de la base) con su factura
     remitos_leidos, rem_por_pedido, fecha_rem = True, {}, {}
     try:
@@ -319,7 +326,74 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
     except base_tango.BaseNoDisponible:
         remitos_leidos = False
 
+    def sin_efecto(p) -> bool:
+        """Cerrado o anulado sin ningun remito: ese pedido no cuenta, falta el nuevo. Se mira por los remitos y
+        no por lo "entregado" del pedido: al anularlo o cerrarlo Tango deja en cero lo que faltaba descargar,
+        y entonces el pedido parece entregado entero."""
+        return (p.estado in SIN_ENTREGA and not p.numero_remito
+                and not (remitos_leidos and rem_por_pedido.get(p.id)))
+
     pedidos_por_id = {p.id: p for p in pedidos}
+
+    def sin_pedido_que_valga() -> dict[int, date]:
+        """Cotizaciones cuyos pedidos quedaron todos sin efecto -> fecha del ultimo de ellos."""
+        por_cot: dict[int, list] = {}
+        for id_p, (id_c, _) in asignado.items():
+            if id_p in pedidos_por_id:
+                por_cot.setdefault(id_c, []).append(pedidos_por_id[id_p])
+        return {id_c: max(_dia(p.fecha) or date.min for p in ps)
+                for id_c, ps in por_cot.items() if all(sin_efecto(p) for p in ps)}
+
+    # El pedido nuevo que reemplaza a uno anulado puede no estar unido a la cotizacion en Tango (se hizo a
+    # mano): se busca entre los pedidos sueltos del mismo cliente, posteriores, con articulos de la cotizacion
+    huerfanas = sin_pedido_que_valga()
+    reemplazos = []
+    for p in pedidos:
+        if p.id is None or p.id in asignado or sin_efecto(p) or not _dia(p.fecha):
+            continue
+        if any(_cod(por_id[id_c].codigo_cliente) == _cod(p.codigo_cliente) and _dia(p.fecha) >= desde
+               for id_c, desde in huerfanas.items()):
+            reemplazos.append(p)
+
+    # Pedidos que pueden venir de una cotizacion: del cliente de alguna, desde su primera cotizacion
+    candidatos = []
+    for p in pedidos:
+        dp, desde = _dia(p.fecha), clientes.get(_cod(p.codigo_cliente))
+        if p.id is None or not dp or not desde or dp < desde:
+            continue
+        if leida and p.id not in asignado:
+            continue                                # la base dice como se unen: los demas no vienen de cotizacion
+        candidatos.append(p)
+    ya = {p.id for p in candidatos}
+    candidatos += [p for p in reemplazos if p.id not in ya]
+    avances = servicio.gestion_pedidos.avance([p.id for p in candidatos]) if candidatos else {}
+
+    def cods_de(p) -> set:
+        return {_cod(r["codigo"]) for r in (avances.get(p.id) or {}).get("renglones") or [] if r.get("codigo")}
+
+    if not leida:
+        for p in candidatos:
+            if p.id in asignado or p.id not in avances:
+                continue
+            cods = cods_de(p)
+            mejor = _parecidas(p, cods, cots_vivas, renglones)[:1] if cods else []
+            if mejor:
+                asignado[p.id] = (mejor[0].id, "parecido")
+    huerfanas = sin_pedido_que_valga()
+    for p in sorted(reemplazos, key=lambda p: p.fecha or ""):
+        if p.id in asignado:
+            continue
+        cods, mejor, puntaje = cods_de(p), None, 0
+        for id_c, desde in huerfanas.items():
+            c = por_id[id_c]
+            if _cod(c.codigo_cliente) != _cod(p.codigo_cliente) or _dia(p.fecha) < desde:
+                continue
+            n = len(cods & {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])})
+            if n > puntaje:
+                mejor, puntaje = id_c, n
+        if mejor is not None:
+            asignado[p.id] = (mejor, "reemplazo")
+
     res: dict[int, dict] = {}
     for id_p, (id_c, segun) in asignado.items():
         p = pedidos_por_id.get(id_p)
@@ -332,11 +406,9 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             r["segun"] = "parecido" if "parecido" in (segun, r["segun"]) else segun
         renglones_p = (avances.get(id_p) or {}).get("renglones") or []
         remitos_p = rem_por_pedido.get(id_p, []) if remitos_leidos else []
-        # Cerrado o anulado sin haber entregado nada: ese pedido no cuenta, falta el nuevo
-        sin_efecto = (p.estado in SIN_ENTREGA and not remitos_p and not p.numero_remito
-                      and sum(float(x.get("entregado") or 0) for x in renglones_p) <= EPS)
-        r["pedidos"].append(_ped_dict(p, sin_efecto=sin_efecto))
-        if sin_efecto:
+        no_vale = sin_efecto(p)
+        r["pedidos"].append(_ped_dict(p, segun if segun == "reemplazo" else None, sin_efecto=no_vale))
+        if no_vale:
             continue
         cods_cot = {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])}
         for x in renglones_p:

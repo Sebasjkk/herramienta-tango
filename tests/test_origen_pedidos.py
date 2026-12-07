@@ -155,6 +155,42 @@ class TestOrigenPedidos(unittest.TestCase):
             o, _ = origen_pedidos.de_pedido(s, 50)
             self.assertEqual([x["id"] for x in o["otros_de_cotizacion"]], [52])
 
+    def test_pedido_anulado_que_tango_da_por_entregado(self):
+        """Como la BA3212 con el pedido 48: al anularlo Tango deja en 0 lo que faltaba descargar, entonces el
+        pedido parece entregado entero aunque no tenga remitos. Va tachado y el nuevo, hecho a mano, al lado."""
+        s = servicio_caso()
+        s.gestion_pedidos = GestionConAvance({48: [("1072676", 72.64, 72.64)], 60: [("ZZZ", 1, 0)]})
+        s.remitos = lambda f=False: ([], 1.0)
+        s._p = [ped(48, fecha="2026-12-04", estado=5), ped(60, oc="999")]
+        base = {"origen": "GVA21.N_COTIZ", "pares": [{"pedido": 48, "cotizacion": 12}]}
+        sin_remitos = {"relacion": True, "remitos": {}, "facturas": {}}
+        with mock.patch.object(base_tango, "cotizacion_pedido", return_value=base), \
+                mock.patch.object(base_tango, "remitos_con_pedido", return_value=sin_remitos):
+            d, _ = origen_pedidos.circuito(s)
+            c = d["cotizaciones"][12]
+            self.assertEqual([(p["id"], p["sin_efecto"], p["motivo"]) for p in c["pedidos"]], [(48, True, "anulado")])
+            self.assertEqual((c["entregado"], c["remitos"]), (0, []))
+            # Se carga el pedido nuevo a mano (sin unir a la cotizacion en Tango)
+            origen_pedidos._cache.clear()
+            s._p += [ped(52, fecha="2026-12-09"), ped(53, fecha="2026-12-01")]   # el 53 es anterior al anulado
+            s.gestion_pedidos.renglones[52] = [("1072676", 40, 0)]
+            s.gestion_pedidos.renglones[53] = [("1072676", 5, 0)]
+            d, _ = origen_pedidos.circuito(s)
+            c = d["cotizaciones"][12]
+            self.assertEqual([(p["id"], p["sin_efecto"]) for p in c["pedidos"]], [(48, True), (52, False)])
+            self.assertEqual(c["segun"], "reemplazo")
+            self.assertEqual((c["pedido"], c["falta"], c["renglones_pedidos"]), (40, 40, 1))
+            self.assertEqual(d["cotizaciones"][13]["pedidos"], [])
+            # Las fichas dicen lo mismo
+            o, _ = origen_pedidos.de_cotizacion(s, 12)
+            self.assertEqual([(p["id"], p["sin_efecto"]) for p in o["pedidos"]], [(48, True), (52, False)])
+            self.assertEqual([x["pedido"] for x in o["renglones"][0]["pedidos"]], ["52"])
+            o, _ = origen_pedidos.de_pedido(s, 52)
+            self.assertEqual([(x["numero_corto"], x["segun"]) for x in o["cotizaciones"]], [("BA3212", "reemplazo")])
+            self.assertEqual([x["id"] for x in o["otros_de_cotizacion"]], [48])
+            o, _ = origen_pedidos.de_pedido(s, 48)
+            self.assertEqual([x["id"] for x in o["otros_de_cotizacion"]], [52])
+
     def test_base_sql_encuentra_columna(self):
         b = BaseFalsa([("INFORMATION_SCHEMA", [{"t": "GVA21", "c": "ID_GVA21"}, {"t": "GVA21", "c": "NRO_PEDIDO"},
                                                {"t": "GVA03", "c": "NRO_PEDIDO"}, {"t": "GVA03", "c": "N_COTIZ"},
