@@ -25,7 +25,6 @@ from herramienta_tango.tango.modelos import Articulo, Cotizacion, DatosEnvio, Pe
 from herramienta_tango.tango.servicio import ServicioTango
 from herramienta_tango.web.servidor import crear_servidor
 
-os.environ["HERRAMIENTA_TANGO_SQL_SIMPLE"] = "1"   # en las pruebas, sin PowerShell abierto
 
 CFG = config.Config(servidor="http://tango-prueba:17000", company="3", timeout=5, puerto=0,
                     vigencia_saldos=60, repo_actualizaciones="", actualizacion_automatica=False,

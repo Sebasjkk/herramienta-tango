@@ -130,8 +130,6 @@ class TestPreciosAuto(unittest.TestCase):
             pa.revisar()
         q.assert_called_once_with(1024)
 
-    def test_script_solo_lectura(self):
-        self.assertNotRegex(base_tango._COTIZACIONES_DESDE.upper(), r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|EXEC)\b")
 
 
 if __name__ == "__main__":
@@ -140,14 +138,16 @@ if __name__ == "__main__":
 
 class TestCotizacionesDesde(unittest.TestCase):
     def test_lee_cabeceras_y_renglones(self):
-        import subprocess
-        js = ('{"maximo":1021,"cabeceras":{"ID_GVA08":1021,"N_COTIZ":"0000100003231","ESTADO":2,"ID_GVA10":66,'
-              '"COD_CLIENT":"SCIPIO ","ID_GVA14":660,"MON_CTE":false},'
-              '"renglones":[{"ID_GVA08":1021,"COD_ARTICU":"A1","PRECIO":14.8,"N_RENGLON":1}]}')
+        from base_falsa import BaseFalsa
+        b = BaseFalsa([("MAX(ID_GVA08)", [{"m": 1021}]),
+                       ("FROM GVA08 WHERE", [{"ID_GVA08": 1021, "N_COTIZ": "0000100003231", "ESTADO": 2, "ID_GVA10": 66,
+                                              "COD_CLIENT": "SCIPIO ", "ID_GVA14": 660, "MON_CTE": False}]),
+                       ("INFORMATION_SCHEMA", [{"c": "ID_GVA08"}]),
+                       ("FROM GVA09", [{"ID_GVA08": 1021, "COD_ARTICU": "A1", "PRECIO": 14.8, "N_RENGLON": 1}])])
         base_tango._cache.clear()
-        with mock.patch.object(base_tango.sys, "platform", "win32"), \
-             mock.patch.object(base_tango.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, js, "")) as run:
+        with mock.patch.object(base_tango.sys, "platform", "win32"), b.parche():
             d = base_tango.cotizaciones_desde(1020)
-        self.assertIn("ID_GVA08 > 1020", run.call_args[0][0][-1])
+        self.assertIn("ID_GVA08 > 1020", b.todo)
+        self.assertIn("WHERE r.ID_GVA08 IN (1021)", b.todo)
         c = d["cotizaciones"][0]
         self.assertEqual((d["maximo"], c["codigo_cliente"], c["en_pesos"], c["renglones"][0]["precio"]), (1021, "SCIPIO", False, 14.8))

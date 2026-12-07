@@ -20,7 +20,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 
 Las páginas para los usuarios comparten `comun.css` y `comun.js` (navegación: barra lateral en la PC, pestañas abajo en el celular con "Más" para los módulos que no entran; esqueletos de carga, errores que dicen si falló la red, Tango o la Herramienta, colores de estado comunes).
 
-Velocidad: el servidor trae lo más usado al arrancar y renueva los datos de Tango en segundo plano (nadie espera a Tango salvo la primera vez o con «Actualizar»); las páginas de Tango se piden de a 4 en paralelo; las consultas a la base SQL usan un PowerShell que queda abierto (con `HERRAMIENTA_TANGO_SQL_SIMPLE=1` vuelve a abrir uno por consulta).
+Velocidad: el servidor trae lo más usado al arrancar y renueva los datos de Tango en segundo plano (nadie espera a Tango salvo la primera vez o con «Actualizar»); las páginas de Tango se piden de a 4 en paralelo; las consultas a la base SQL las hace un programa chico en C# (`recursos/consultas_sql.cs`, ConsultasSql.exe) que queda abierto y conectado; si no está o no arranca, se usa PowerShell como antes (`HERRAMIENTA_TANGO_SQL_MOTOR=powershell` lo fuerza).
 
 Las pantallas muestran al instante lo último que se vio en ese equipo (guardado en el navegador, con su hora) mientras piden lo nuevo a Tango. Lo que se ve se puede exportar a Excel (`POST /api/exportar`, el .xlsx lo arma `xlsx.py` sin librerías). Precios: después de cambiar o quitar un precio queda unos segundos un botón Deshacer. Mezclas: Repetir copia una mezcla anterior y se sugiere la última partida usada de cada polvo. Buscar: filtro «En camino» y sección Importaciones en la ficha (lo que viene en carpetas abiertas y el último precio de compra; `importaciones.py`). Stock: «Comparar con inventario Excel» sube el Inventario_Metco y muestra las diferencias con Tango (`inventario.py`; los .xls viejos los lee `xls.py`, sin librerías). Pedidos: entregas parciales (etiqueta, barra de avance y filtro), y en la ficha pedido / entregado / falta por artículo con los remitos del pedido.
 
@@ -59,7 +59,10 @@ herramienta_tango/
   actualizador.py              actualización automática desde los Releases
   contexto.py                  estado del programa y acciones de Configuración
   sistema.py                   Windows: instalación, inicio automático, accesos directos, avisos
+  base_tango.py                consultas a la base SQL de Tango (solo SELECT), una función _sql_* por consulta
+  sql_tango.py                 motor de esas consultas: ConsultasSql.exe abierto (o PowerShell si no está)
 recursos/icono.ico             ícono de los accesos directos
+recursos/consultas_sql.cs      ConsultasSql.exe: lee la base de Tango, solo lectura, sin ventana
 scripts/armar_paquete.ps1      arma el paquete para Windows (lo usa el workflow)
 tests/                         pruebas (sin Tango real)
 ```

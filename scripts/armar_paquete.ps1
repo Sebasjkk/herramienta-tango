@@ -5,7 +5,7 @@
 #     Abrir Herramienta Sianco.cmd  lo mismo, por si el antivirus bloquea el .exe
 #     README.md
 #     python\                        Python oficial embebido (pythonw.exe firmado por la PSF)
-#     app\                           codigo del programa
+#     app\                           codigo del programa (con recursos\ConsultasSql.exe, el lector de la base)
 #
 #   dist\HerramientaSianco.zip             todo, para la primera instalacion
 #   dist\HerramientaTango-app.zip          solo app\, lo que baja el actualizador (nombre viejo a proposito:
@@ -54,6 +54,12 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $raiz 'Herramienta Sianco.exe'
 & $csc /nologo /target:winexe /optimize+ /win32icon:recursos\icono.ico /r:System.Windows.Forms.dll "/out:$exe" recursos\lanzador.cs
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar el lanzador .exe' }
+
+# Lector de la base de Tango (recursos/consultas_sql.cs): va dentro de app\recursos para que llegue con
+# cada actualizacion. La Herramienta corre una copia fuera de app (ver sql_tango.py).
+$consultas = Join-Path $app 'recursos\ConsultasSql.exe'
+& $csc /nologo /target:winexe /optimize+ /r:System.Data.dll "/out:$consultas" recursos\consultas_sql.cs
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar ConsultasSql.exe' }
 Copy-Item README.md $raiz
 
 # --- Zips ----------------------------------------------------------------------------

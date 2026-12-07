@@ -1,6 +1,5 @@
 """Pruebas del precio sugerido (sin Tango ni base reales)."""
 
-import os
 import subprocess
 import unittest
 from types import SimpleNamespace
@@ -8,7 +7,6 @@ from unittest import mock
 
 from herramienta_tango import base_tango, precio_sugerido as ps
 
-os.environ["HERRAMIENTA_TANGO_SQL_SIMPLE"] = "1"   # en las pruebas, sin PowerShell abierto
 
 
 def salida(stdout="", rc=0):
@@ -92,12 +90,15 @@ class TestVentasBase(unittest.TestCase):
             p.start(); self.addCleanup(p.stop)
 
     def test_pasa_a_dolares(self):
-        js = ('{"filas":[{"F_FECHA":"2026-10-01","F_CLIENTE":"SCIPIO","F_RAZON":"SCIPIO SA","F_MON_CTE":true,"F_COTIZ":1000,'
-              '"T_COMP":"FAC","N_COMP":"A000100001234","CANTIDAD":2,"PRECIO_NET":241780,"PREC_ULC_E":150},'
-              '{"F_FECHA":"2026-09-01","F_CLIENTE":"X","F_MON_CTE":false,"T_COMP":"FAC","N_COMP":"A000100001200","CANTIDAD":1,"PRECIO_NET":250}]}')
-        with mock.patch.object(base_tango.subprocess, "run", return_value=salida(js)) as run:
+        from base_falsa import BaseFalsa
+        b = BaseFalsa([("FROM GVA53", [
+            {"F_FECHA": "2026-10-01", "F_CLIENTE": "SCIPIO", "F_RAZON": "SCIPIO SA", "F_MON_CTE": True, "F_COTIZ": 1000,
+             "T_COMP": "FAC", "N_COMP": "A000100001234", "CANTIDAD": 2, "PRECIO_NET": 241780, "PREC_ULC_E": 150},
+            {"F_FECHA": "2026-09-01", "F_CLIENTE": "X", "F_MON_CTE": False, "T_COMP": "FAC", "N_COMP": "A000100001200",
+             "CANTIDAD": 1, "PRECIO_NET": 250}])])
+        with b.parche():
             d = base_tango.ventas_articulo("0039812")
-        self.assertIn("r.COD_ARTICU = '0039812'", run.call_args[0][0][-1])
+        self.assertIn("r.COD_ARTICU = '0039812'", b.todo)
         self.assertEqual(d["filas"][0]["precio_usd"], 241.78)
         self.assertEqual(d["filas"][0]["costo_al_vender_usd"], 150)
         self.assertEqual(d["filas"][1]["precio_usd"], 250)
