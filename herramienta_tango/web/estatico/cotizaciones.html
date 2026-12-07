@@ -440,13 +440,6 @@
       return { pasos: P, estado: "Pedido sin efecto", que: `El pedido ${n} se ${sinEfecto[0].motivo === "anulado" ? "anuló" : "cerró"} sin entregar nada: falta el nuevo.`,
                quien: "Fran · hacer el pedido nuevo", alerta: true, clase: "vencida", actual: 2 };
     }
-    // Pedidos que figuran en la cotizacion pero no tienen ningun articulo de ella: no son avance, hay que mirarlos
-    if (!peds.length && r.sospechosos && r.sospechosos.length) {
-      const nombres = r.sospechosos.map(p => p.numero).join(", ");
-      P[1] = { e: "ahora", alerta: true, quien: "Revisar", det: `Pedido ${nombres} figura en esta cotización, pero no tiene ningún artículo de ella.` };
-      P[2] = { e: "falta", quien: "Fran", det: "Revisar si ese pedido es de esta cotización." };
-      return { pasos: P, estado: "Revisar pedido", que: `El pedido ${nombres} no tiene artículos de esta cotización.`, quien: "", alerta: true, clase: "vencida", actual: 1 };
-    }
     if (!peds.length) {
       P[1] = { e: "ahora", alerta: vencida, quien: "Cliente",
                det: c.estado === 4 ? "Tango la marca como procesada, pero no se encontró el pedido." : vencida ? "Venció sin que el cliente mandara la OC." : "Esperando que el cliente acepte y mande la OC." };
@@ -456,9 +449,7 @@
       else { estado = "Esperando OC"; que = `Vigente hasta el ${fecha(c.vigencia)}.`; quien = "Cliente"; clase = "autorizada"; }
       return { pasos: P, estado, que, quien, alerta, clase, actual: 1 };
     }
-    // La OC cuenta como recibida solo si el pedido tiene articulos de esta cotizacion
-    P[1] = { e: r.renglones_pedidos > 0 ? "hecho" : "ahora", alerta: !(r.renglones_pedidos > 0), quien: "Cliente",
-             det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
+    P[1] = { e: "hecho", quien: "Cliente", det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
              (r.renglones ? ` · pidió ${r.renglones_pedidos} de ${r.renglones} renglones${parcialRenglones ? " (el resto quedó sin pedir)" : ""}` : "") + "." };
     const dp = el("span");
     if (sinEfecto.length) dp.append(tachados(), " → ");

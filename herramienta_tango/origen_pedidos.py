@@ -145,15 +145,11 @@ def de_pedido(servicio, id_pedido: int, forzar: bool = False) -> dict:
     cods_ped = {_cod(r.get("codigo")) for r in d.get("renglones") or [] if r.get("codigo")}
 
     pares, leida, aviso = _pares_base()
-    renglones = _renglones_cot(servicio, forzar)
-    def en_comun(c) -> bool:
-        return bool({_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])} & cods_ped)
     elegidas = [(por_id[x["cotizacion"]], "base") for x in pares if x["pedido"] == id_pedido and x["cotizacion"] in por_id]
-    elegidas = [(c, s_) for c, s_ in elegidas if en_comun(c)]
     if not elegidas:
         textos = list(p.leyendas) + list(d.get("leyendas") or []) + [d.get("observaciones"), p.orden_compra_cliente]
         elegidas = [(por_corto[n], "leyenda") for n in sorted(_menciones(textos)) if n in por_corto]
-        elegidas = [(c, s_) for c, s_ in elegidas if en_comun(c)]
+    renglones = _renglones_cot(servicio, forzar)
     if not elegidas and cods_ped:
         elegidas = [(c, "parecido") for c in _parecidas(p, cods_ped, cots, renglones)[:2]]
 
@@ -203,7 +199,6 @@ def de_cotizacion(servicio, id_cotizacion: int, forzar: bool = False) -> dict:
 
     pares, leida, aviso = _pares_base()
     elegidos = [(por_id[x["pedido"]], "base") for x in pares if x["cotizacion"] == id_cotizacion and x["pedido"] in por_id]
-    elegidos = [(p, s_) for p, s_ in elegidos if cods_cot & {_cod(r.get("codigo")) for r in (_detalle(servicio, p.id) or {}).get("renglones") or []}]
     if not elegidos:
         elegidos = [(p, "leyenda") for p in pedidos
                     if c.numero_corto.upper() in _menciones(list(p.leyendas) + [p.orden_compra_cliente])]
@@ -300,19 +295,6 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             continue                                # la base dice como se unen: los demas no vienen de cotizacion
         candidatos.append(p)
     avances = servicio.gestion_pedidos.avance([p.id for p in candidatos]) if candidatos else {}
-    pedidos_por_id = {p.id: p for p in pedidos}
-    # Un pedido asociado (por la base o por su leyenda) que no tiene ningun articulo de la cotizacion no es
-    # avance de esa cotizacion: se separa como sospechoso para revisarlo a mano.
-    sospechosos: dict[int, list] = {}
-    for id_p, (id_c, segun) in list(asignado.items()):
-        if segun == "parecido" or id_p not in avances or id_p not in pedidos_por_id:
-            continue
-        c = por_id.get(id_c)
-        cods_cot = {_cod(x.codigo_articulo) for x in renglones.get(c.numero.strip(), [])} if c else set()
-        cods_ped = {_cod(x.get("codigo")) for x in avances[id_p].get("renglones") or []}
-        if not (cods_cot & cods_ped):
-            sospechosos.setdefault(id_c, []).append(pedidos_por_id[id_p])
-            del asignado[id_p]
     if not leida:
         for p in candidatos:
             if p.id in asignado or p.id not in avances:
@@ -337,6 +319,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
     except base_tango.BaseNoDisponible:
         remitos_leidos = False
 
+    pedidos_por_id = {p.id: p for p in pedidos}
     res: dict[int, dict] = {}
     for id_p, (id_c, segun) in asignado.items():
         p = pedidos_por_id.get(id_p)
@@ -373,17 +356,16 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
     for c in cots:
         r = res.get(c.id)
         total = len(renglones.get(c.numero.strip(), []))
-        sosp = [_ped_dict(p) for p in sospechosos.get(c.id, [])]
         if not r:
             salida[c.id] = {"pedidos": [], "renglones": total, "renglones_pedidos": 0, "remitos": [], "segun": None,
-                            "pedido": 0, "entregado": 0, "falta": 0, "remitos_leidos": remitos_leidos, "sospechosos": sosp}
+                            "pedido": 0, "entregado": 0, "falta": 0, "remitos_leidos": remitos_leidos}
             continue
         r["remitos"].sort(key=lambda x: x["fecha"] or "")
         r["pedidos"].sort(key=lambda x: x["fecha"] or "")
         salida[c.id] = {"pedidos": r["pedidos"], "renglones": total, "renglones_pedidos": len(r["pedidos_cods"]),
                         "remitos": r["remitos"], "segun": r["segun"], "pedido": round(r["pedido"], 4),
                         "entregado": round(r["entregado"], 4), "falta": round(r["falta"], 4),
-                        "remitos_leidos": remitos_leidos, "sospechosos": sosp}
+                        "remitos_leidos": remitos_leidos}
     out = {"cotizaciones": salida, "base_leida": leida,
            "aviso": "" if leida else ("Los pedidos se asocian por parecido (mismo cliente y artículos en común). " + aviso_base).strip()}
     with _lock:
