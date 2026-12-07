@@ -337,7 +337,7 @@ window.HT = (() => {
     marca.innerHTML = '<span class="logo-sianco"><span class="logo-cubo" aria-hidden="true"><img src="/logo-espiral.png" alt=""></span><span class="logo-texto">sianco</span></span>';
     // Buscar en todo (Ctrl K): arriba de la columna
     const atajo = el("button", "boton-riel");
-    atajo.type = "button"; atajo.title = "Buscar pantalla, artículo o cliente (Ctrl K)"; atajo.setAttribute("aria-label", "Buscar (Ctrl K)");
+    atajo.type = "button"; atajo.title = "Buscar en todo: artículos, clientes, pedidos, proveedores… (Ctrl K)"; atajo.setAttribute("aria-label", "Buscar (Ctrl K)");
     atajo.innerHTML = svg("buscar");
     atajo.addEventListener("click", () => paleta());
     const ul = el("ul", "nav-lista");
@@ -562,7 +562,8 @@ window.HT = (() => {
   function cargarPaleta() {
     if (datosPaleta) return datosPaleta;
     const pedir = r => fetch(r).then(x => x.json()).then(j => j.datos || []).catch(() => []);
-    datosPaleta = Promise.all([pedir("/api/articulos"), pedir("/api/clientes")]);
+    // articulos, clientes, pedidos, cotizaciones, remitos e importaciones (carpetas y proveedores)
+    datosPaleta = Promise.all(["/api/articulos", "/api/clientes", "/api/pedidos", "/api/cotizaciones", "/api/remitos", "/api/importaciones"].map(pedir));
     return datosPaleta;
   }
   function paleta() {
@@ -571,7 +572,7 @@ window.HT = (() => {
     const caja = el("div", "paleta-buscar");
     caja.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>';
     const input = el("input");
-    input.type = "search"; input.placeholder = "Buscar pantalla, artículo o cliente…"; input.setAttribute("aria-label", "Buscar");
+    input.type = "search"; input.placeholder = "Buscar en todo: artículo, cliente, pedido, cotización, remito, proveedor…"; input.setAttribute("aria-label", "Buscar");
     // Escanear la etiqueta de un articulo (foto): abre Buscar articulo con lo leido
     const esc = el("button", "paleta-escanear"); esc.type = "button";
     esc.title = "Escanear un código (sacar o elegir una foto)"; esc.setAttribute("aria-label", "Escanear un código");
@@ -585,7 +586,7 @@ window.HT = (() => {
     const cerrar = () => { if (d.open) d.close(); d.remove(); };
     d.addEventListener("close", () => d.remove());
     d.addEventListener("click", e => { if (e.target === d) cerrar(); });
-    let opciones = [], elegida = 0, articulos = [], clientes = [];
+    let opciones = [], elegida = 0, articulos = [], clientes = [], otros = [];
     const ir = o => { cerrar(); location.href = o.href; };
     function marcar(i) {
       elegida = Math.max(0, Math.min(i, opciones.length - 1));
@@ -600,13 +601,15 @@ window.HT = (() => {
       const mods = MODULOS.filter(m => !q || coincide(sinTildes(m.titulo + " " + (m.grupo || ""))))
         .map(m => ({ titulo: m.titulo, sub: m.grupo || "", href: m.href, icono: m.icono }));
       if (mods.length) grupos.push(["Pantallas", mods]);
-      if (q.length >= 2) {
-        const arts = articulos.filter(a => coincide(sinTildes(`${a.codigo} ${a.descripcion} ${a.sinonimo || ""} ${a.codigo_barras || ""}`))).slice(0, 8)
-          .map(a => ({ titulo: a.descripcion || a.codigo, sub: a.codigo, href: "/buscar?art=" + encodeURIComponent(a.codigo), icono: "stock" }));
-        if (arts.length) grupos.push(["Artículos", arts]);
-        const clis = clientes.filter(c => coincide(sinTildes(`${c.codigo} ${c.razon_social} ${c.cuit || ""}`))).slice(0, 6)
-          .map(c => ({ titulo: c.razon_social, sub: c.codigo, href: "/clientes?ver=" + encodeURIComponent(c.codigo), icono: "persona" }));
-        if (clis.length) grupos.push(["Clientes", clis]);
+      if (q.length >= 1) {
+        // Mismo criterio que el autocompletar: primero lo que empieza con lo escrito
+        const qn = norm(input.value), ts = tokens(input.value);
+        const mejores = (lista, n) => lista.map(it => [puntaje(it, qn, ts), it]).filter(x => x[0] >= 0)
+          .sort((a, b) => a[0] - b[0] || a[1]._t.localeCompare(b[1]._t, "es", { numeric: true })).slice(0, n).map(x => x[1]);
+        const pon = (nombre, lista, n) => { const m = mejores(lista, n); if (m.length) grupos.push([nombre, m.map(it => ({ titulo: it.t, sub: [it.c, it.s].filter(Boolean).join(" · "), href: it.href, icono: it.icono }))]); };
+        pon("Artículos", articulos, 6);
+        pon("Clientes", clientes, 5);
+        for (const [g, n] of [["Pedidos", 4], ["Cotizaciones", 4], ["Remitos", 4], ["Proveedores", 3], ["Carpetas de importación", 3]]) pon(g, otros.filter(x => x.g === g), n);
         grupos.push(["Buscar en todo", [{ titulo: `Buscar «${input.value.trim()}» en artículos`, sub: "", href: "/buscar?q=" + encodeURIComponent(input.value.trim()), icono: "buscar" }]]);
       }
       opciones = [];
@@ -636,7 +639,20 @@ window.HT = (() => {
     d.showModal();
     input.focus();
     pintar();
-    cargarPaleta().then(([a, c]) => { articulos = a; clientes = c; if (d.isConnected) pintar(); });
+    cargarPaleta().then(([a, c, ped, cot, rem, imp]) => {
+      const corto = n => String(n || "").trim().slice(-8).replace(/^0+/, "") || "0";
+      articulos = a.map(x => ({ t: x.descripcion || x.codigo, c: x.codigo, claves: [x.sinonimo, x.codigo_barras].filter(Boolean).join(" "), href: "/buscar?art=" + encodeURIComponent(x.codigo), icono: "stock" }));
+      clientes = c.map(x => ({ t: x.razon_social || x.codigo, c: x.codigo, claves: x.cuit || "", href: "/clientes?ver=" + encodeURIComponent(x.codigo), icono: "persona" }));
+      const carpetas = (imp && imp.carpetas) || [];
+      otros = [
+        ...ped.map(x => ({ g: "Pedidos", t: "Pedido " + corto(x.numero), c: "", s: x.cliente, claves: [corto(x.numero), x.cliente, x.orden_compra_cliente].join(" "), href: "/pedidos?ver=" + x.id, icono: "pedidos" })),
+        ...cot.map(x => ({ g: "Cotizaciones", t: "Cotización " + x.numero_corto, s: x.cliente, claves: [x.numero_corto, x.cliente].join(" "), href: "/cotizaciones?ver=" + x.id, icono: "cotizaciones" })),
+        ...rem.map(x => ({ g: "Remitos", t: "Remito " + x.numero_corto, s: x.cliente, claves: [x.numero_corto, x.cliente, x.orden_compra].join(" "), href: "/remitos?q=" + encodeURIComponent(x.numero), icono: "remitos" })),
+        ...[...new Set(carpetas.map(x => x.proveedor).filter(Boolean))].map(pr => ({ g: "Proveedores", t: pr, href: "/importaciones?q=" + encodeURIComponent(pr), icono: "barco" })),
+        ...carpetas.map(x => ({ g: "Carpetas de importación", t: "Carpeta " + x.corto, s: x.proveedor, claves: [x.corto, x.proveedor, x.referencia].join(" "), href: "/importaciones?ver=" + encodeURIComponent(x.id), icono: "barco" })),
+      ];
+      if (d.isConnected) pintar();
+    });
   }
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); paleta(); }

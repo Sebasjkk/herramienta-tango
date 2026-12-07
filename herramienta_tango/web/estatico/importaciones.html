@@ -548,6 +548,8 @@
   }
 
   HT.conectarBuscador($("q"), $("limpiar"), () => { if (vista === "carpetas") { elegida = null; $("contenido").classList.remove("viendo"); } render(); });
+  // Link con lo que hay que buscar (la busqueda global abre /importaciones?q=PROVEEDOR)
+  if (params.get("q")) { $("q").value = params.get("q"); $("limpiar").hidden = false; }
   // Autocompletar: proveedores, carpetas y articulos
   HT.autocompletar($("q"), () => !datos ? [] : datos.carpetas.flatMap(c => [
     { g: "Proveedores", t: c.proveedor },
