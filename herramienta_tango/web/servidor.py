@@ -74,6 +74,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     POST /api/exportar               {"nombre", "columnas": [{"titulo", "tipo"}], "filas": [[...]]} -> .xlsx
     GET /api/cotizaciones            todas las cotizaciones (consulta 17948)
     GET /api/cotizaciones/<numero>/renglones
+    GET /api/cotizaciones/circuito   por cotizacion: pedidos, entregado/falta, remitos y facturas (pasos de la lista)
     GET /api/cotizaciones/<id>/pedidos  a que pedidos paso la cotizacion, por renglon (entregado / falta)
     GET /api/listas/<id>/comprobantes?anio=  comprobantes de venta de un año con esa lista (base, solo lectura)
     GET /api/base/{usos,comprobantes,renglones}  lo mismo, para la Herramienta de otra PC
@@ -398,6 +399,10 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except ValueError as e:
             raise PedidoInvalido(str(e)) from None
 
+    def _circuito_cot(serv, forzar: bool):
+        from .. import origen_pedidos
+        return origen_pedidos.circuito(serv, forzar)
+
     def _remitos_vista(forzar: bool):
         from .. import remitos as rem
         return rem.vista(s(), forzar)
@@ -417,6 +422,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/ventas": ventas,
         "/api/listas": lambda qs, f: (s().editor.listas(f), time.time()),
         "/api/cotizaciones": lambda qs, f: s().cotizaciones(f),
+        "/api/cotizaciones/circuito": lambda qs, f: _circuito_cot(s(), f),
         "/api/remitos": lambda qs, f: s().remitos(f),
         "/api/remitos/vista": lambda qs, f: _remitos_vista(f),
         "/api/remitos/diagnostico": lambda qs, f: _remitos_diag(),
