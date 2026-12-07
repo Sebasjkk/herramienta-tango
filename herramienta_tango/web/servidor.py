@@ -524,7 +524,7 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
     if ruta == "/api/costos/importar":
         return "importaciones", "Costos importados de la planilla", f"{r.get('importados', 0)} cálculos nuevos", "/costos"
     if ruta == "/api/costos/inventario-fisico":
-        return "importaciones", "Inventario físico cargado en la valorización", f"{r.get('nombre', '')} · {r.get('articulos', 0)} artículos", "/valorizacion"
+        return "stock", "Inventario físico cargado en la valorización", f"{r.get('nombre', '')} · {r.get('articulos', 0)} artículos", "/valorizacion"
     if ruta == "/api/costos/costo":
         antes = r.get("antes")
         cambio = (f"{antes:.4f}".rstrip("0").rstrip(".") + " → " if antes is not None else "") + f"{r.get('costo_stock', 0):.4f}".rstrip("0").rstrip(".")
@@ -533,7 +533,7 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
     if ruta == "/api/costos/costo/borrar":
         return "importaciones", "Costo cargado a mano borrado", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/costos"
     if ruta == "/api/costos/inventario-fisico/quitar":
-        return "importaciones", "La valorización deja de usar el inventario físico", "", "/valorizacion"
+        return "stock", "La valorización deja de usar el inventario físico", "", "/valorizacion"
     if ruta == "/api/duplicados/deshabilitar":
         return "inventario", "Artículo duplicado deshabilitado", f"{r.get('codigo', '')} {r.get('descripcion_original', '')} · usar {r.get('usar', '')}", "/duplicados"
     if ruta == "/api/duplicados/excel":

@@ -624,6 +624,9 @@ def _importaciones_local() -> dict:
 
 def importaciones_datos(forzar: bool = False) -> dict:
     """Carpetas de importacion y, por articulo, lo que esta en camino y el precio de compra."""
+    if _es_demo():
+        from . import demo_base
+        return demo_base.importaciones()
     if forzar:
         _cache.pop(("importaciones",), None)
     if es_servidor():

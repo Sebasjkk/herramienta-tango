@@ -158,3 +158,33 @@ def ultimos_movimientos(codigos: list[str]) -> dict:
         dias = r.randint(300, 900) if cod.startswith("0") else r.randint(1, 60)
         salida[cod] = {"fecha": (hoy - timedelta(days=dias)).isoformat(), "cantidad": r.randint(1, 80)}
     return salida
+
+
+def importaciones() -> dict:
+    """Carpetas de importacion inventadas, una en cada punto del circuito (pedido, en viaje, parcial, sin costo...)."""
+    from . import importaciones as imp
+    c = _cliente()
+    r = _semilla("importaciones")
+    hoy = date.today()
+    # (estado en Tango, dias desde la apertura, que llego: 0 nada, .5 una parte, 1 todo, partida vacia)
+    casos = [("C", 120, 1, True), ("A", 6, 0, True), ("V", 25, 0, True), ("V", 40, .5, True), ("V", 55, 1, True),
+             ("V", 70, 1, False), ("A", 800, 0, True), ("C", 300, 1, True), ("V", 150, 1, True), ("C", 420, 1, True)]
+    proveedores = [("P0101", "ZINC INTERNACIONAL LTD"), ("P0102", "METAL POWDERS INC"), ("P0103", "SPRAY TECH GMBH")]
+    carpetas, renglones, despachos = [], [], []
+    for i, (estado, dias, llego, con_partida) in enumerate(casos, 1):
+        idc = f"00001{1040 - i:08d}"
+        cod, nom = proveedores[i % len(proveedores)]
+        apertura = hoy - timedelta(days=dias)
+        carpetas.append({"ID_CARPETA": idc, "ESTADO_CAR": estado, "FEC_APERT": apertura.isoformat(), "FEC_VIGENC": "1800-01-01",
+                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}",
+                         "COD_PROVEE": cod, "NOMBRE_PROVEEDOR": nom})
+        for a in r.sample(c.articulos, r.randint(2, 6)):
+            pedido = float(r.choice([20, 50, 100, 200]))
+            renglones.append({"ID_CARPETA": idc, "COD_ARTICU": a["COD_STA11"], "CANT_PEDID": pedido, "CANT_NACIO": pedido * llego,
+                              "CANT_FACTU": 0 if estado == "A" else pedido, "PREC_ORIG": c.base_precio[a["ID_STA11"]], "CAN_EQUIVA": 1})
+        if llego:
+            despachos.append({"ID_CARPETA": idc, "N_DESPACHO": f"{(hoy.year - 2000):02d}001IC04{100000 + i:06d}K",
+                              "N_PARTIDA": f"{apertura:%y}-{i:04d}" if con_partida else "",
+                              "FECHA": (apertura + timedelta(days=min(30, dias // 2))).isoformat()})
+    return imp.armar({"carpetas": carpetas, "renglones": renglones, "despachos": despachos,
+                      "proveedores": [{"COD_PROVEE": x, "NOM_PROVEE": n} for x, n in proveedores]}, hoy)
