@@ -73,6 +73,10 @@
   .seg-cot .der { text-align: right; font-size: .85rem; color: var(--plomo); white-space: nowrap; }
   .seg-cot .meta { grid-column: 2 / span 2; font-size: .8rem; color: var(--plomo); }
   .seg .tabla-envoltura { overflow-x: auto; }
+  .peds-cot { margin: 0 0 10px; padding-left: 18px; font-size: .92rem; }
+  .tabla tr.sin-pedir td { color: var(--plomo); }
+  .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
+  .tabla tr.parcial td:first-child { box-shadow: inset 3px 0 0 var(--ambar-fuerte); }
 </style>
 </head>
 <body>
@@ -125,7 +129,7 @@
     { id: "vencida", titulo: "Vencidas", f: c => c.estado === 2 && c.vigencia && c.vigencia < hoy,
       ayuda: "Vencidas: se emitieron, pero ya pasó su fecha de vigencia sin que se convirtieran en pedido. Para venderle al cliente conviene hacerle una nueva." },
     { id: "procesada", titulo: "Procesadas", f: c => c.estado === 4,
-      ayuda: "Procesadas: el cliente aceptó y la cotización ya se pasó a pedido en Tango. Desde ahí sigue el circuito de pedido, remito y factura." },
+      ayuda: "Procesadas: el cliente aceptó (toda o una parte) y la cotización ya se pasó a pedido en Tango. En cada una se ve a qué pedido fue, qué renglones no se pidieron y cuánto falta entregar." },
     { id: "anulada", titulo: "Anuladas", f: c => c.estado === 5,
       ayuda: "Anuladas: se dieron de baja en Tango (por error, por un cambio o porque el cliente no siguió). Quedan solo como registro." },
     { id: "todas", titulo: "Todas", f: () => true },
@@ -140,6 +144,7 @@
   let grupo = GRUPOS.some(g => g.id === recordada.valores.grupo) ? recordada.valores.grupo : "autorizada";
   let elegida = null;
   const renglones = new Map();   // numero -> lista | "cargando" | Error
+  const pedidosDe = new Map();   // id -> { pedidos, renglones, aviso } | "cargando" | Error
 
   async function cargar(forzar) {
     $("contenido").classList.add("cargando");
@@ -152,7 +157,7 @@
     };
     try {
       const d = await pedir("/api/cotizaciones", forzar, { previo: g => { previo = g; usar(g); } });
-      if (forzar) renglones.clear();
+      if (forzar) { renglones.clear(); pedidosDe.clear(); }
       usar(d);
     } catch (e) {
       if (previo) { $("estado").textContent = HT.textoDatos(previo).replace("actualizando…", "sin conexión con Tango"); return; }
@@ -297,6 +302,59 @@
       .then(() => { if (elegida === c.id) dibujarFicha(); });
   }
 
+  // A que pedido paso (solo las procesadas): por renglon, en que pedido esta, cuanto se entrego y cuanto falta
+  const ESTADOS_PED = { 1: "Ingresado", 2: "Aprobado", 3: "Cumplido", 4: "Cerrado", 5: "Anulado", 6: "Desaprobado" };
+  function seccionPedidos(c) {
+    const s = el("section", "seccion");
+    s.append(el("h3", "", "Pedido y entregas"));
+    if (!pedidosDe.has(c.id)) {
+      pedidosDe.set(c.id, "cargando");
+      pedir("/api/cotizaciones/" + c.id + "/pedidos").then(x => pedidosDe.set(c.id, x.datos), e => pedidosDe.set(c.id, e))
+        .then(() => { if (elegida === c.id) dibujarFicha(); });
+    }
+    const o = pedidosDe.get(c.id);
+    if (o === "cargando") { s.append(HT.esqueleto(2, "plano")); return s; }
+    if (o instanceof Error) { s.append(el("p", "nota", "No se pudo ver a qué pedido pasó: " + textoError(o))); return s; }
+    if (!o.pedidos.length) {
+      s.append(el("p", "nota", "No se encontró el pedido de esta cotización."));
+      if (o.aviso) s.append(el("p", "nota", o.aviso));
+      return s;
+    }
+    const ul = el("ul", "peds-cot");
+    for (const p of o.pedidos) {
+      const li = el("li"); const a = el("a", "", "Pedido " + p.numero); a.href = "/pedidos?ver=" + p.id;
+      li.append(a, ` · ${ESTADOS_PED[p.estado] || p.estado} · ${fecha(p.fecha)}`, p.orden_compra ? ` · OC ${p.orden_compra}` : " · sin OC cargada");
+      ul.append(li);
+    }
+    s.append(ul);
+    const tabla = el("table", "tabla"); const th = el("tr");
+    for (const [x, cl] of [["Artículo", ""], ["Cotizado", "der"], ["Pedido", ""], ["Entregado", "der"], ["Falta", "der"]]) th.append(el("th", cl, x));
+    const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    for (const r of o.renglones) {
+      const art = el("td"); art.append(el("div", "", r.descripcion || r.codigo)); art.firstChild.style.fontWeight = "600";
+      if (!r.pedidos.length) {
+        const tr = el("tr", "sin-pedir");
+        tr.append(art, el("td", "der", fmt.format(r.cantidad || 0)), el("td", "nota", "No se pidió"), el("td", "der", "—"), el("td", "der", "—"));
+        tb.append(tr); continue;
+      }
+      r.pedidos.forEach((x, i) => {
+        const tr = el("tr", x.pendiente && x.falta > 0 && x.entregado > 0 ? "parcial" : "");
+        tr.append(i ? el("td") : art, el("td", "der", i ? "" : fmt.format(r.cantidad || 0)),
+                  el("td", "", `${x.pedido}${x.orden_compra ? " · OC " + x.orden_compra : ""} (${fmt.format(x.cantidad || 0)})`),
+                  el("td", "der", x.entregado ? fmt.format(x.entregado) : "—"),
+                  el("td", "der falta" + (x.pendiente && x.falta > 0 ? " hay" : ""), x.pendiente && x.falta > 0 ? fmt.format(x.falta) : "—"));
+        tb.append(tr);
+      });
+    }
+    tabla.append(thead, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla);
+    s.append(env);
+    const sin = o.renglones.filter(r => !r.pedidos.length).length;
+    if (sin) s.append(el("p", "nota", `${sin} de ${o.renglones.length} renglones no pasaron a ningún pedido: el cliente no los pidió (todavía).`));
+    if (o.aviso) s.append(el("p", "nota", o.aviso));
+    return s;
+  }
+
   function dibujarFicha() {
     const c = cots.find(x => x.id === elegida);
     const cont = $("detalle");
@@ -353,6 +411,7 @@
       s.append(env, el("div", "total-cot", `Total sin impuestos: ${c.moneda} ${fmtPrecio.format(total)}`));
     }
     t.append(s);
+    if (c.estado === 4) t.append(seccionPedidos(c));
     cont.replaceChildren(t);
   }
 

@@ -288,7 +288,7 @@ def _remitos_pedido_local(id_pedido: int) -> dict:
     for f in _filas(datos):
         t = str(f.get("T_COMP") or "").strip()
         n = str(f.get("N_COMP") or "")
-        c = comprobantes.setdefault((t, n), {"t_comp": t, "tipo": _TIPOS.get(t, t), "numero": _numero_comprobante(n),
+        c = comprobantes.setdefault((t, n), {"t_comp": t, "tipo": _TIPOS.get(t, t), "numero": _numero_comprobante(n), "n_comp": n.strip(),
                                              "fecha": f.get("FECHA"), "renglones": []})
         try:
             cant = abs(float(f.get("CANTIDAD") or 0))
@@ -589,6 +589,88 @@ def remitos_pedido(id_pedido: int) -> dict:
     if es_servidor():
         return _remitos_pedido_local(id_pedido)
     return _remoto("remitos_pedido", {"id": id_pedido})
+
+
+# ------------------------------------------------------------------ cotizacion de origen de cada pedido
+# Al pasar una cotizacion a pedido, Tango guarda la referencia en algun lado (la API de pedidos
+# habla de "la cotizacion asociada" al anular), pero no se sabe en que tabla ni con que columna.
+# Se buscan columnas de cotizacion (N_COTIZ, ID_GVA08...) en tablas que tambien tengan una del
+# pedido (NRO_PEDIDO, ID_GVA21), empezando por el pedido (GVA21) y sus renglones (GVA03), y se usa
+# la primera que une algo. Si ninguna une nada, la Herramienta lo deduce por parecido (origen_pedidos.py).
+_COLS_COTIZ = ("ID_GVA08", "N_COTIZ", "NRO_COTIZ", "N_COTIZACION", "NRO_COTIZACION")
+_COLS_PEDIDO = ("ID_GVA21", "NRO_PEDIDO", "N_PEDIDO")
+
+
+def _sql_cotizacion_pedido(q) -> dict:
+    out: dict = {"candidatos": [], "errores": []}
+    en = ",".join(f"'{c}'" for c in _COLS_COTIZ + _COLS_PEDIDO + ("TALON_PED",))
+    cols = q("SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS c JOIN INFORMATION_SCHEMA.TABLES x "
+             f"ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' WHERE c.COLUMN_NAME IN ({en})")
+    por_tabla: dict[str, set] = {}
+    for x in cols:
+        por_tabla.setdefault(str(x.get("t") or "").upper(), set()).add(str(x.get("c") or "").upper())
+    orden = sorted(por_tabla, key=lambda t: ({"GVA21": 0, "GVA03": 1}.get(t, 2), t))
+    for t in orden:
+        cs = por_tabla[t]
+        if not re.fullmatch(r"[A-Z0-9_]+", t):
+            continue
+        for cc in (c for c in _COLS_COTIZ if c in cs):
+            for cp in (c for c in _COLS_PEDIDO if c in cs):
+                if t == "GVA21" and cp in ("ID_GVA21", "NRO_PEDIDO"):
+                    lado_p = "x"                   # el propio pedido
+                    union_p = ""
+                elif cp == "ID_GVA21":
+                    lado_p, union_p = "p", "JOIN GVA21 p ON p.ID_GVA21 = x.ID_GVA21"
+                else:
+                    talon = " AND p.TALON_PED = x.TALON_PED" if "TALON_PED" in cs else ""
+                    lado_p, union_p = "p", f"JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = x.{cp} COLLATE DATABASE_DEFAULT{talon}"
+                if cc == "ID_GVA08":
+                    union_c = "JOIN GVA08 q ON q.ID_GVA08 = x.ID_GVA08"
+                else:
+                    union_c = (f"JOIN GVA08 q ON q.N_COTIZ COLLATE DATABASE_DEFAULT = x.{cc} COLLATE DATABASE_DEFAULT "
+                               f"AND LEN(RTRIM(x.{cc})) > 0")
+                sql = (f"SELECT DISTINCT {lado_p}.ID_GVA21 AS ID_PEDIDO, q.ID_GVA08 AS ID_COT, q.N_COTIZ AS N_COTIZ "
+                       f"FROM {t} x {union_p} {union_c}")
+                nombre = f"{t}.{cc} + {t}.{cp}"
+                out["candidatos"].append(nombre)
+                try:
+                    filas = q(sql)
+                except ErrorSQL as e:
+                    out["errores"].append(f"{nombre}: {e}")
+                    continue
+                if filas:
+                    out["filas"] = filas
+                    out["origen"] = nombre
+                    return out
+    out["filas"] = []
+    out["origen"] = None
+    return out
+
+
+def _cotizacion_pedido_local() -> dict:
+    clave = ("cotizacion_pedido",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA:
+        return _cache[clave][1]
+    datos = _correr(_sql_cotizacion_pedido)
+    pares = []
+    for f in _como_lista(datos.get("filas")):
+        try:
+            pares.append({"pedido": int(f.get("ID_PEDIDO")), "cotizacion": int(f.get("ID_COT")),
+                          "numero": str(f.get("N_COTIZ") or "").strip()})
+        except (TypeError, ValueError):
+            continue
+    res = {"origen": datos.get("origen"), "pares": pares, "candidatos": datos.get("candidatos") or [],
+           "errores": datos.get("errores") or []}
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def cotizacion_pedido() -> dict:
+    """Pares {pedido: ID_GVA21, cotizacion: ID_GVA08} segun la base (solo lectura). origen = None si
+    no se encontro en la base como se unen (entonces pares viene vacio)."""
+    if es_servidor():
+        return _cotizacion_pedido_local()
+    return _remoto("cotizacion_pedido", {})
 
 
 # ------------------------------------------------------------------ importaciones
@@ -1715,6 +1797,8 @@ def responder_remoto(ruta: str, qs: dict):
         return _renglones_remito_local(int(p("id")))
     if ruta == "remitos_pedido":
         return _remitos_pedido_local(int(p("id")))
+    if ruta == "cotizacion_pedido":
+        return _cotizacion_pedido_local()
     if ruta == "traza_articulo":
         return _traza_articulo_local(p("art"), p("desde"), p("hasta"))
     if ruta == "traza_partida":

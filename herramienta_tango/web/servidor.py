@@ -42,6 +42,7 @@ de la empresa consulte Tango sin conocer su API:
     GET /api/pedidos/<id>            detalle completo (renglones con entregado y falta, notas, lista, cliente)
     GET /api/pedidos/avance          cuanto se entrego de cada pedido pendiente (sin entregar / parcial / entregado)
     GET /api/pedidos/<id>/remitos    remitos y devoluciones hechos contra el pedido (base, solo lectura)
+    GET /api/pedidos/<id>/origen     cotizacion de donde salio el pedido y otros pedidos con la misma OC
     GET/POST /api/opciones           opciones para todos los equipos ({"clave", "valor"})
     GET  /api/duplicados             articulos que parecen el mismo (codigo sin ceros adelante o misma descripcion)
     POST /api/duplicados/deshabilitar {"id", "usar"}  inhabilita el duplicado y le pone "NO USAR" (ver duplicados.py)
@@ -73,6 +74,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     POST /api/exportar               {"nombre", "columnas": [{"titulo", "tipo"}], "filas": [[...]]} -> .xlsx
     GET /api/cotizaciones            todas las cotizaciones (consulta 17948)
     GET /api/cotizaciones/<numero>/renglones
+    GET /api/cotizaciones/<id>/pedidos  a que pedidos paso la cotizacion, por renglon (entregado / falta)
     GET /api/listas/<id>/comprobantes?anio=  comprobantes de venta de un año con esa lista (base, solo lectura)
     GET /api/base/{usos,comprobantes,renglones}  lo mismo, para la Herramienta de otra PC
     GET /api/comprobantes/renglones?t=&n=   renglones de un comprobante (base, solo lectura)
@@ -659,10 +661,30 @@ def ruta_variable(contexto, ruta: str):
         id_pedido = int(partes[2])
         def remitos(qs, f):
             try:
-                return base_tango.remitos_pedido(id_pedido), time.time()
+                r = base_tango.remitos_pedido(id_pedido)
             except base_tango.BaseNoDisponible as e:
                 raise PedidoInvalido(str(e)) from None
+            # La factura de cada remito (misma lectura que la pantalla de Remitos); si falla, sin facturas
+            try:
+                facturas = base_tango.remitos_con_pedido().get("facturas") or {}
+            except base_tango.BaseNoDisponible:
+                facturas = None
+            for c in r.get("comprobantes") or []:
+                c["facturas"] = None if facturas is None else facturas.get(str(c.get("n_comp") or "").strip(), [])
+            return r, time.time()
         return remitos
+    if len(partes) == 4 and partes[:2] == ["api", "pedidos"] and partes[2].isdigit() and partes[3] == "origen":
+        id_pedido = int(partes[2])
+        def origen(qs, f):
+            from .. import origen_pedidos
+            return origen_pedidos.de_pedido(contexto.servicio(), id_pedido, f)
+        return origen
+    if len(partes) == 4 and partes[:2] == ["api", "cotizaciones"] and partes[2].isdigit() and partes[3] == "pedidos":
+        id_cot = int(partes[2])
+        def pedidos_cot(qs, f):
+            from .. import origen_pedidos
+            return origen_pedidos.de_cotizacion(contexto.servicio(), id_cot, f)
+        return pedidos_cot
     if len(partes) == 3 and partes[:2] == ["api", "pedidos"] and partes[2].isdigit():
         id_pedido = int(partes[2])
         return lambda qs, f: (contexto.servicio().gestion_pedidos.detalle(id_pedido), time.time())
