@@ -23,6 +23,11 @@
   .bloque-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 2px 8px; }
   .bloque-cab h2 { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--plomo); margin: 0; }
   .tabla-envoltura { overflow-x: auto; }
+  .lista-arts tbody tr { cursor: pointer; }
+  .lista-arts tbody tr:hover td { background: color-mix(in srgb, var(--patina) 8%, transparent); }
+  .lista-arts .cod { font-weight: 600; white-space: nowrap; }
+  .lista-arts td.der, .lista-arts th.der { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lista-arts-pie { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .tabla a { color: inherit; }
   .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
   .mov-entra { color: var(--verde); }
@@ -310,6 +315,60 @@
     } else if (e.key === "Escape") cerrarSug();
   });
 
+  // ---------------------------------------------------------------- articulo: lista sin buscar nada
+  // Antes de elegir, se ven los articulos (los que tienen stock primero) y se filtran con lo que se escribe.
+  let saldos = null, verTodos = false;
+  const POR_PAGINA = 100;
+  async function cargarSaldos() {
+    if (!saldos) {
+      saldos = new Map();
+      try { for (const x of (await pedir("/api/stock/articulos")).datos) saldos.set(x.codigo_articulo, (saldos.get(x.codigo_articulo) || 0) + (x.saldo || 0)); }
+      catch { saldos = null; return new Map(); }
+    }
+    return saldos;
+  }
+  async function listaInicial() {
+    if (codigoArt || modo !== "articulo") return;
+    if (!articulos) cont.replaceChildren(HT.esqueleto(8));
+    let arts, st;
+    try { [arts, st] = await Promise.all([cargarArticulos(), cargarSaldos()]); }
+    catch (e) { if (!codigoArt) cont.replaceChildren(cajaError(e, () => listaInicial())); return; }
+    if (codigoArt || modo !== "articulo") return;
+    const ts = tokens($("art").value);
+    const conStock = a => (st.get(a.codigo) || 0) > 0;
+    const lista = arts.filter(a => ts.every(t => a._t.includes(t)))
+      .sort((a, b) => conStock(b) - conStock(a) || a.codigo.localeCompare(b.codigo, "es", { numeric: true }));
+    if (!lista.length) { cont.replaceChildren(el("p", "aviso", "No hay artículos con eso.")); return; }
+    const vis = verTodos ? lista : lista.slice(0, POR_PAGINA);
+    const filas = vis.map(a => {
+      const tr = el("tr");
+      const s = st.get(a.codigo);
+      tr.append(el("td", "cod", a.codigo), el("td", "", a.descripcion),
+                el("td", "der", s === undefined ? "—" : num(s) + (a.unidad ? " " + unidad(a.unidad) : "")));
+      tr.tabIndex = 0;
+      const abrir = () => elegir(a);
+      tr.addEventListener("click", abrir);
+      tr.addEventListener("keydown", e => { if (e.key === "Enter") abrir(); });
+      return tr;
+    });
+    const t = tabla([["Código"], ["Artículo"], ["Stock", "der"]], filas);
+    t.classList.add("lista-arts");
+    const pie = el("div", "lista-arts-pie");
+    pie.append(el("span", "nota", ts.length
+      ? `${fmt.format(lista.length)} ${lista.length === 1 ? "artículo" : "artículos"} con “${$("art").value.trim()}”. Tocá uno para ver su recorrido.`
+      : `${fmt.format(lista.length)} artículos, primero los que tienen stock. Tocá uno para ver su recorrido, o escribí arriba para filtrar.`));
+    if (lista.length > vis.length) {
+      const b = el("button", "boton chico", `Ver los ${fmt.format(lista.length)}`); b.type = "button";
+      b.addEventListener("click", () => { verTodos = true; listaInicial(); });
+      pie.append(b);
+    }
+    cont.replaceChildren(t, pie);
+  }
+  $("art").addEventListener("input", () => {
+    if (!$("art").value.trim() && codigoArt) { buscarArticulo("", false); return; }   // borro el articulo: vuelve la lista
+    if (!codigoArt) { verTodos = false; listaInicial(); }
+  });
+
   // ---------------------------------------------------------------- articulo: periodo
   const PERIODOS = [["todo", "Todo"], ["12m", "Últimos 12 meses"], ["anio", "Este año"], ["mes", "Este mes"], ["otro", "Elegir fechas"]];
   const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -348,7 +407,7 @@
     history.replaceState(null, "", "/partidas" + (qs.toString() ? "?" + qs : ""));
     if (!codigoArt) {
       $("estado").textContent = ""; $("actualizar").hidden = true;
-      cont.replaceChildren(el("p", "aviso", "Elegí un artículo para ver por dónde pasó: cuánto entró, cuánto salió y a quién se le dio."));
+      listaInicial();
       return;
     }
     const n = ++pedidoN;
