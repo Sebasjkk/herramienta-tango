@@ -116,6 +116,11 @@ dice quien hace el cambio y queda en el registro junto con la IP):
     POST /api/mezclas/crear          {"referencia": "...", "renglones": [{"articulo", "partida", "cantidad"}]}
     POST /api/mezclas/subidas        {"ids": [..]}   ya se importaron en Tango
     POST /api/mezclas/borrar         {"id": n}       solo las que no se subieron
+    GET  /api/cotizaciones/para-cargar   cotizaciones armadas en la Herramienta para cargar en Tango
+    POST /api/cotizaciones/para-cargar/guardar  {"id": n|null, "datos": {cliente, moneda, vigencia, renglones, notas}}
+    POST /api/cotizaciones/para-cargar/cargada  {"id": n, "numero": "BA...", "id_tango": n|null}
+    POST /api/cotizaciones/para-cargar/reabrir  {"id": n}
+    POST /api/cotizaciones/para-cargar/borrar   {"id": n}
     POST /api/listas/eliminar        {"lista": id, "confirmar": "NOMBRE"}
 
 Con ?refrescar=1 se saltea la cache. Las respuestas tienen la forma
@@ -187,6 +192,8 @@ class PedidoInvalido(Exception):
 RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quitar",
              "/api/listas/crear", "/api/listas/eliminar", "/api/listas/asignar",
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
+             "/api/cotizaciones/para-cargar/guardar", "/api/cotizaciones/para-cargar/cargada",
+             "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
              "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones",
@@ -438,6 +445,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/remitos/diagnostico": lambda qs, f: _remitos_diag(),
         "/api/precios/cambios": lambda qs, f: (s().editor.registro.ultimos(300), time.time()),
         "/api/mezclas": lambda qs, f: (s().mezclas.registro.todas(), time.time()),
+        "/api/cotizaciones/para-cargar": lambda qs, f: (s().para_cargar.todas(), time.time()),
         "/api/recuentos": lambda qs, f: (_lista_recuentos(), time.time()),
         "/api/ajustes": lambda qs, f: (_lista_ajustes(), time.time()),
         "/api/actividad": lambda qs, f: (_actividad(qs), time.time()),
@@ -507,6 +515,16 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Mezclas marcadas como subidas a Tango", f"{n} {'mezcla' if n == 1 else 'mezclas'}", "/mezclas"
     if ruta == "/api/mezclas/borrar":
         return "stock", "Mezcla borrada", f"Mezcla {texto('id')}", "/mezclas"
+    if ruta.startswith("/api/cotizaciones/para-cargar/"):
+        cli = (r.get("cliente") or {}).get("nombre", "")
+        enlace = f"/cotizaciones?cargar={r.get('id', '')}"
+        if ruta.endswith("/guardar"):
+            return "ventas", "Cotización para cargar " + ("modificada" if datos.get("id") else "armada"), cli, enlace
+        if ruta.endswith("/cargada"):
+            return "ventas", "Cotización cargada en Tango", f"{cli} · {r.get('numero_tango') or 'sin número'}", enlace
+        if ruta.endswith("/reabrir"):
+            return "ventas", "Cotización vuelta a «para cargar»", cli, enlace
+        return "ventas", "Cotización para cargar borrada", cli, "/cotizaciones"
     if ruta == "/api/categorias/inventario":
         return "stock", "Grupos de artículos actualizados", f"Desde «{texto('nombre')}» · {r.get('articulos', 0)} artículos", "/buscar"
     if ruta == "/api/recuentos/crear":
@@ -1240,6 +1258,14 @@ def crear_manejador(contexto):
                     log.info(f"Duplicados: {quien} volvió a habilitar {r['codigo']}")
                 elif ruta.startswith("/api/faltantes/"):
                     r = self._post_faltantes(ruta, datos, texto, entero, quien)
+                elif ruta == "/api/cotizaciones/para-cargar/guardar":
+                    r = contexto.servicio().para_cargar.guardar(entero("id"), datos.get("datos"), quien)
+                elif ruta == "/api/cotizaciones/para-cargar/cargada":
+                    r = contexto.servicio().para_cargar.marcar_cargada(entero("id"), texto("numero"), entero("id_tango"), quien)
+                elif ruta == "/api/cotizaciones/para-cargar/reabrir":
+                    r = contexto.servicio().para_cargar.reabrir(entero("id"), quien)
+                elif ruta == "/api/cotizaciones/para-cargar/borrar":
+                    r = contexto.servicio().para_cargar.borrar(entero("id"), quien)
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":

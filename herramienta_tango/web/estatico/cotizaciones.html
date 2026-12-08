@@ -133,12 +133,13 @@
         <section class="detalle" id="detalle" aria-live="polite"></section>
       </div>
       <div id="seguimiento" hidden></div>
-      <p class="pie">Solo lectura. Las cotizaciones se cargan, anulan y modifican en Tango. «Vencida» es una cotización autorizada cuya vigencia ya pasó.</p>
+      <p class="pie">Las cotizaciones de Tango se cargan, anulan y modifican en Tango; las que se arman por fuera quedan en «Para cargar en Tango» hasta que alguien las carga. «Vencida» es una cotización autorizada cuya vigencia ya pasó.</p>
     </div>
   </div>
 </div>
 
 <script src="/comun.js"></script>
+<script src="/para-cargar.js"></script>
 <script>
 (() => {
   "use strict";
@@ -160,6 +161,8 @@
   const GRUPOS = [
     { id: "seguimiento", titulo: "Seguimiento", f: prontas, especial: true,
       ayuda: "Seguimiento: las que vencen esta semana (para llamar al cliente a tiempo), las que vencieron sin respuesta y cuántas terminan en pedido por cliente." },
+    { id: "para-cargar", titulo: "Para cargar en Tango", especial: true, f: () => false, cuenta: () => HT.paraCargar.cuenta(),
+      ayuda: "Para cargar en Tango: las cotizaciones que se armaron por fuera de Tango y alguien tiene que cargar. Quedan guardadas en la PC de la oficina; cuando se cargan en Tango se marcan como cargadas con su número." },
     { id: "autorizada", titulo: "En curso", f: c => c.estado === 2 && !(c.vigencia && c.vigencia < hoy),
       ayuda: "En curso: cotizaciones emitidas, todavía vigentes, que no se pasaron a pedido. Son las que hay que seguir con el cliente." },
     { id: "vencida", titulo: "Vencidas", f: c => c.estado === 2 && c.vigencia && c.vigencia < hoy,
@@ -200,6 +203,7 @@
 
   async function cargar(forzar) {
     cargarCircuito(forzar);
+    HT.paraCargar.cargar(forzar);
     $("contenido").classList.add("cargando");
     $("estado").textContent = "Consultando Tango…";
     let previo = null;
@@ -303,7 +307,7 @@
     const ts = tokens($("q").value);
     const p = $("pestanas"); p.replaceChildren();
     for (const g of GRUPOS) {
-      const n = cots.filter(c => g.f(c) && ts.every(t => norm([c.numero_corto, c.numero, c.cliente, c.codigo_cliente, c.vendedor].join(" ")).includes(t))).length;
+      const n = g.cuenta ? g.cuenta() : cots.filter(c => g.f(c) && ts.every(t => norm([c.numero_corto, c.numero, c.cliente, c.codigo_cliente, c.vendedor].join(" ")).includes(t))).length;
       if (cots.length && !n && !g.especial && g !== GRUPOS[0] && g.id !== grupo) continue;   // lo que esta en cero no se muestra
       const b = el("button", "pestana", g.titulo); b.type = "button"; b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(g.id === grupo));
@@ -315,7 +319,7 @@
     $("explica").textContent = (g && g.ayuda) || "Todas: las cotizaciones de cualquier estado.";
     $("contenido").style.display = g && g.especial ? "none" : "";
     $("seguimiento").hidden = !(g && g.especial);
-    if (g && g.especial) { dibujarSeguimiento(); return; }
+    if (g && g.especial) { if (g.id === "para-cargar") HT.paraCargar.dibujar($("seguimiento"), cots); else dibujarSeguimiento(); return; }
     const lista = filtradas();
     const col = $("col-lista");
     if (!lista.length) {
@@ -704,6 +708,9 @@
   window.addEventListener("popstate", () => { if (!location.hash.startsWith("#cot=")) $("contenido").classList.remove("viendo"); });
   // /cotizaciones?ver=<id>: abrir esa cotizacion (enlace desde Precios > Donde se usa)
   const verId = Number(new URLSearchParams(location.search).get("ver")) || null;
+  const cargarId = Number(new URLSearchParams(location.search).get("cargar")) || null;
+  if (cargarId) { grupo = "para-cargar"; HT.paraCargar.abrir(cargarId); }
+  HT.paraCargar.alCambiar(() => render());
   if (verId) { verPendiente = verId; if (!window.matchMedia("(min-width: 960px)").matches) $("contenido").classList.add("viendo"); }
   if (location.hash.startsWith("#cot=")) history.replaceState(null, "", location.pathname);
   render();
