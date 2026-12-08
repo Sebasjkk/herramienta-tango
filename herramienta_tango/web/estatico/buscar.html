@@ -405,15 +405,18 @@
   }
 
   // Los articulos con partidas se ven por lote; los demas, por deposito (consulta 17668)
+  // Los lotes marcados "Deshabilitada" en Tango (lotes confundidos) no se listan, pero el total sigue
+  // siendo el de Tango: si no, un lote en -750 escondido haria ver 750 kg que no hay.
   function stockDe(cod) {
-    const lotes = stockPor.get(cod) || [];
+    const todos = stockPor.get(cod) || [];
+    const lotes = todos.filter(l => !l.deshabilitada);
     const a = arts.get(cod);
-    if (!lotes.length && a && a.usaPart === false && stockArt.has(cod)) {
+    if (!todos.length && a && a.usaPart === false && stockArt.has(cod)) {
       const deps = stockArt.get(cod);
       return { lotes: [], deps, porDeposito: true, total: deps.reduce((s, d) => s + d.saldo, 0), conSaldo: [] };
     }
-    const total = lotes.reduce((s, l) => s + l.saldo, 0);
-    return { lotes, total, conSaldo: lotes.filter(l => Math.abs(l.saldo) > EPS) };
+    const total = todos.reduce((s, l) => s + l.saldo, 0);
+    return { lotes, total, conSaldo: lotes.filter(l => Math.abs(l.saldo) > EPS), ocultos: todos.length - lotes.length };
   }
 
   // ---------------------------------------------------------------- busqueda

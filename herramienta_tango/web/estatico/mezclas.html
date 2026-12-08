@@ -158,7 +158,7 @@
                                      return { ...x, _t: t + " " + t.replace(/[^\p{L}\p{N} ]/gu, "") }; });
       partidasDe = new Map();
       for (const s of p.datos) {
-        if (!(s.saldo > EPS) || !s.partida) continue;
+        if (!(s.saldo > EPS) || !s.partida || s.deshabilitada) continue;
         const l = partidasDe.get(s.codigo_articulo) || [];
         const x = l.find(y => y.partida === s.partida);
         if (x) x.saldo += s.saldo; else l.push({ partida: s.partida, saldo: s.saldo, unidad: s.unidad, deposito: s.deposito });

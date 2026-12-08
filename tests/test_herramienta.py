@@ -141,11 +141,13 @@ class TestServicio(unittest.TestCase):
     def test_cache(self):
         cliente = ClienteFalso()
         servicio = ServicioTango(cliente)
+        saldos = lambda: [x for x in cliente.llamadas if x[0] == procesos.LIVE_SALDOS_POR_PARTIDA]
         servicio.saldos_por_partida()
         servicio.saldos_por_partida()
-        self.assertEqual(len(cliente.llamadas), 1, "la segunda consulta tiene que salir de la cache")
+        self.assertEqual(len(saldos()), 1, "la segunda consulta tiene que salir de la cache")
+        self.assertEqual(len(cliente.llamadas), 2)          # saldos + partidas deshabilitadas (proceso 3457)
         servicio.saldos_por_partida(forzar=True)
-        self.assertEqual(len(cliente.llamadas), 2)
+        self.assertEqual(len(saldos()), 2)
 
     def test_ventas_por_rango(self):
         cliente = ClienteFalso()

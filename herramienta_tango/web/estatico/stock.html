@@ -106,6 +106,7 @@
             <option value="">Todos los depósitos</option>
           </select>
           <label class="chip"><input type="checkbox" id="vacios"> Mostrar lotes vacíos</label>
+          <label class="chip" id="chip-deshab" hidden title="Lotes marcados «Deshabilitada» en la partida en Tango (Modificación de datos de partidas)"><input type="checkbox" id="deshab"> Mostrar deshabilitados <span class="cant" id="cantDeshab"></span></label>
           <button type="button" class="chip chip-neg" id="negativos" aria-pressed="false">Ver negativos <span class="cant" id="cantNeg"></span></button>
           <span class="acciones-barra">
             <button type="button" class="boton-texto" id="exportar">Excel</button>
@@ -129,7 +130,7 @@
   HT.iniciar("stock");
   const $ = id => document.getElementById(id);
   const ui = {
-    q: $("q"), limpiar: $("limpiar"), deposito: $("deposito"), vacios: $("vacios"),
+    q: $("q"), limpiar: $("limpiar"), deposito: $("deposito"), vacios: $("vacios"), deshab: $("deshab"), chipDeshab: $("chip-deshab"), cantDeshab: $("cantDeshab"),
     negativos: $("negativos"), cantNeg: $("cantNeg"), resultados: $("resultados"),
     estado: $("estado"), actualizar: $("actualizar"),
   };
@@ -163,7 +164,7 @@
     const usar = d => {
       filas = d.datos.map(x => {
         const f = { id: x.id_partida, art: x.codigo_articulo, desc: x.descripcion, dep: x.deposito,
-                    part: x.partida, desp: x.despacho, venc: x.vencimiento, um: x.unidad, s: x.saldo };
+                    part: x.partida, desp: x.despacho, venc: x.vencimiento, um: x.unidad, s: x.saldo, dh: !!x.deshabilitada };
         f._txt = norm([f.art, f.desc, f.part, f.desp].join(" "));
         f._art = sinCeros(norm(f.art));
         return f;
@@ -207,7 +208,11 @@
     }
     for (const g of grupos.values()) {
       g.lotes.sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+      // Los lotes marcados "Deshabilitada" en Tango (lotes confundidos) no se listan salvo que se pidan,
+      // pero el total sigue siendo el de Tango: un -750 escondido no puede hacer ver 750 kg que no hay.
       g.total = g.lotes.reduce((a, f) => a + f.s, 0);
+      g.ocultos = ui.deshab.checked ? [] : g.lotes.filter(f => f.dh);
+      if (g.ocultos.length) g.lotes = g.lotes.filter(f => !f.dh);
       g.conSaldo = g.lotes.filter(f => Math.abs(f.s) > EPS);
       g.negativos = g.lotes.filter(f => f.s < -EPS);
       // Un negativo solo se compensa con stock del mismo deposito
@@ -381,6 +386,9 @@
     const negs = agrupar(filasDelDeposito()).reduce((a, g) => a + g.negativos.length, 0);
     ui.cantNeg.textContent = negs ? `(${negs})` : "";
     ui.negativos.hidden = !negs && !modoNegativos;
+    const nDh = filas.filter(f => f.dh).length;
+    ui.chipDeshab.hidden = !nDh && !ui.deshab.checked;
+    ui.cantDeshab.textContent = nDh ? `(${nDh})` : "";
     ui.negativos.setAttribute("aria-pressed", String(modoNegativos));
     if (!filas.length) return;
     visibles = [];
@@ -442,6 +450,10 @@
 
     const n = g.lotes.filter(f => f.s > EPS).length;
     let nota = n === 0 ? "Sin stock" : n === 1 ? "1 lote con stock" : `${n} lotes con stock`;
+    if (g.ocultos && g.ocultos.length) {
+      const s = g.ocultos.reduce((a, f) => a + f.s, 0);
+      nota += ` · el total incluye ${g.ocultos.length === 1 ? "un lote deshabilitado" : g.ocultos.length + " lotes deshabilitados"} (${num(s)} ${unidad(g.um)})`;
+    }
     const notaEl = el("div", "art-nota");
     notaEl.textContent = nota;
     // Lotes en negativo: una etiqueta corta; la explicacion al apoyar el mouse
@@ -464,7 +476,7 @@
       const todos = !ui.deposito.value;
       for (const f of mostrar) {
         const li = el("li", "lote" + (f.s < -EPS ? " neg" : Math.abs(f.s) <= EPS ? " vacio" : ""));
-        li.append(el("div", "lote-num", "Lote " + (f.part || "sin número")),
+        li.append(el("div", "lote-num", "Lote " + (f.part || "sin número") + (f.dh ? " · deshabilitado" : "")),
                   el("div", "lote-saldo", num(f.s) + " " + unidad(f.um)));
         const meta = el("div", "lote-meta");
         if (todos) meta.append(el("span", "lote-dep", f.dep));
@@ -514,6 +526,7 @@
   ui.deposito.addEventListener("change", recordar);
   ui.vacios.addEventListener("change", recordar);
   ui.vacios.addEventListener("change", render);
+  ui.deshab.addEventListener("change", render);
   ui.negativos.addEventListener("click", () => {
     modoNegativos = !modoNegativos;
     if (modoNegativos) ui.q.value = "";
