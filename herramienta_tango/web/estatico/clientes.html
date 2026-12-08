@@ -72,7 +72,18 @@
   }
   .form-cliente { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; margin: 8px 0; }
   .campo-cli { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; }
-  .campo-cli input:not([type=checkbox]), .campo-cli textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 6px; }
+  .campo-cli input:not([type=checkbox]), .campo-cli textarea, .campo-cli select { font: inherit; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 6px; width: 100%; box-sizing: border-box; }
+  .campo-cli.ancho { grid-column: 1 / -1; }
+  .campo-cli.cambiado > span { color: var(--patina); font-weight: 600; }
+  .campo-cli.cambiado > span::after { content: " · modificado"; font-weight: 400; font-size: .75rem; }
+  .campo-cli.casilla { flex-direction: row; align-items: center; gap: 8px; }
+  .campo-cli.casilla input { width: 17px; height: 17px; accent-color: var(--patina-fondo); margin: 0; }
+  .dias-cli { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid var(--linea); border-radius: 8px; padding: 8px 12px; margin: 0; }
+  .dias-cli legend { font-size: .85rem; padding: 0 4px; }
+  dialog.editar-cli { width: min(760px, calc(100vw - 24px)); max-width: min(760px, calc(100vw - 24px)); }
+  .editar-cli .filtros { margin: 4px 0 6px; }
+  .editar-cli .solapa-cli[hidden] { display: none; }
+  .cabecera .datos #nuevo-cli { padding: 3px 11px; align-self: center; margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -83,7 +94,7 @@
       <header class="cabecera">
         <div class="cabecera-sup">
           <h1>Clientes</h1>
-          <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+          <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button><button type="button" class="boton chico primario" id="nuevo-cli">Nuevo cliente</button></div>
         </div>
       </header>
       <div class="barra">
@@ -99,7 +110,7 @@
         <div class="col-lista" id="col-lista" aria-live="polite"></div>
         <section class="detalle" id="detalle" aria-live="polite"></section>
       </div>
-      <p class="pie">Junta lo que Tango tiene de cada cliente (lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega). Con «Modificar datos» se cambia la ficha del cliente en Tango (domicilio, teléfonos, e-mail, CUIT…). Para asignarle otra lista, usá Listas de precios.</p>
+      <p class="pie">Junta lo que Tango tiene de cada cliente (lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega). Con «Modificar datos» se cambia la ficha del cliente en Tango, con las mismas solapas que el Tango web: datos principales, vendedor, zona, condición de venta, lista de precios, transporte, cobranza y observaciones.</p>
     </div>
   </div>
 </div>
@@ -289,40 +300,119 @@
   }
 
   // ---------------------------------------------------------------- modificar la ficha en Tango (Update del proceso 2117)
+  // Igual que el ABM de clientes del Tango web: los datos agrupados en solapas
+  // (Principal · Comerciales · Cobranza · Observaciones) y lo que sale de una tabla, en desplegables.
+  // El mismo formulario sirve para el alta («Nuevo cliente»): ahi se mandan todos los campos cargados.
   function modificarCliente(c) {
-    HT.ventana("Modificar " + (c.razon_social || c.codigo), async (d, cerrar) => {
-      const cuerpo = el("div"); cuerpo.append(HT.esqueleto(4, "plano")); d.append(cuerpo);
+    return formularioCliente("Modificar " + (c.razon_social || c.codigo), "/api/clientes/" + c.id + "/campos", false,
+      cambios => HT.escribir("/api/clientes/modificar", { id: c.id, cambios }).then(() => cargar(true)));
+  }
+
+  function nuevoCliente() {
+    return formularioCliente("Nuevo cliente", "/api/clientes/nuevo", true, async datos => {
+      const r = await HT.escribir("/api/clientes/crear", { datos });
+      const cod = (r && (r.datos || r).codigo) || datos.COD_GVA14;
+      elegido = cod; $("q").value = cod; $("q").dispatchEvent(new Event("input", { bubbles: true }));
+      await cargar(true);
+    });
+  }
+
+  function formularioCliente(titulo, origen, nuevo, enviar) {
+    const d0 = HT.ventana(titulo, async (d, cerrar) => {
+      const cuerpo = el("div"); cuerpo.append(HT.esqueleto(6, "plano")); d.append(cuerpo);
       let ficha;
-      try { ficha = (await pedir("/api/clientes/" + c.id + "/campos", true)).datos; }
+      try { ficha = (await pedir(origen, true)).datos; }
       catch (e) { cuerpo.replaceChildren(el("p", "mensaje-error", textoError(e))); return; }
-      const form = el("div", "form-cliente"); const entradas = new Map();
-      for (const f of ficha.campos) {
-        const lab = el("label", "campo-cli"); lab.append(el("span", "", f.etiqueta));
+
+      const entradas = new Map();
+      const leer = (f, inp) => f.tipo === "si_no" || f.tipo === "sn" ? inp.checked
+        : f.tipo === "opcion" ? (inp.value === "" ? null : Number(inp.value))
+        : f.tipo === "numero" ? Number(String(inp.value).replace(",", ".") || 0)
+        : inp.value.trim();
+      const distinto = (f, inp) => leer(f, inp) !== f.valor;
+      const contarCambios = () => { if (nuevo) return 0; let n = 0; for (const [, [f, inp, lab]] of entradas) { const m = distinto(f, inp); lab.classList.toggle("cambiado", m); n += m; } return n; };
+
+      function control(f) {
         let inp;
-        if (f.tipo === "si_no") { inp = el("input"); inp.type = "checkbox"; inp.checked = f.valor; }
-        else { inp = el(f.tipo === "largo" ? "textarea" : "input"); inp.value = f.valor; if (f.largo) inp.maxLength = f.largo; if (f.tipo === "largo") inp.rows = 3; }
-        lab.append(inp); form.append(lab); entradas.set(f.campo, [f, inp]);
+        if (f.tipo === "si_no" || f.tipo === "sn") { inp = el("input"); inp.type = "checkbox"; inp.checked = f.valor; }
+        else if (f.tipo === "opcion") {
+          inp = el("select");
+          inp.append(new Option("(ninguno)", ""));
+          for (const o of f.opciones) inp.append(new Option(o.texto, o.id));
+          inp.value = f.valor === null ? "" : String(f.valor);
+        } else if (f.tipo === "numero") {
+          inp = el("input"); inp.type = "number"; inp.step = "any"; inp.inputMode = "decimal"; inp.value = f.valor;
+          if (f.minimo !== null) inp.min = f.minimo; if (f.maximo !== null) inp.max = f.maximo;
+        } else {
+          inp = el(f.tipo === "largo" ? "textarea" : "input"); inp.value = f.valor;
+          if (f.largo) inp.maxLength = f.largo; if (f.tipo === "largo") inp.rows = 6;
+          if (f.campo.includes("MAIL")) { inp.type = "email"; inp.autocomplete = "off"; }
+        }
+        if (f.obligatorio) inp.required = true;
+        if (f.campo === "COD_GVA14") {
+          inp.autocapitalize = "characters"; inp.spellcheck = false; inp.style.textTransform = "uppercase";
+          inp.pattern = "[A-Za-z0-9._\\-]+"; inp.title = "Letras o números, sin espacios";
+        }
+        inp.addEventListener(inp.tagName === "SELECT" || inp.type === "checkbox" ? "change" : "input", contarCambios);
+        return inp;
       }
+
+      // solapas en el orden en que vienen los campos
+      const solapas = [];
+      for (const f of ficha.campos) if (!solapas.includes(f.solapa)) solapas.push(f.solapa);
+      const barra = el("div", "filtros"); barra.setAttribute("role", "tablist");
+      const paneles = new Map();
+      for (const s of solapas) {
+        const b = el("button", "filtro", s); b.type = "button"; b.setAttribute("aria-pressed", "false");
+        b.addEventListener("click", () => mostrar(s));
+        barra.append(b);
+        paneles.set(s, [b, el("div", "form-cliente solapa-cli")]);
+      }
+      function mostrar(s) { for (const [k, [b, p]] of paneles) { b.setAttribute("aria-pressed", String(k === s)); p.hidden = k !== s; } }
+
+      let dias = null;
+      for (const f of ficha.campos) {
+        const panel = paneles.get(f.solapa)[1];
+        const inp = control(f);
+        if (f.campo.startsWith("COBRA_")) {          // días de cobranza: casillas juntas
+          if (!dias) { dias = el("fieldset", "dias-cli"); dias.append(el("legend", "", "Días de cobranza")); panel.append(dias); }
+          const lab = el("label", "campo-cli casilla"); lab.append(inp, el("span", "", f.etiqueta.replace(/^Cobranza: /, "")));
+          dias.append(lab); entradas.set(f.campo, [f, inp, lab]); continue;
+        }
+        const lab = el("label", "campo-cli" + (f.tipo === "si_no" || f.tipo === "sn" ? " casilla" : "") + (f.tipo === "largo" ? " ancho" : ""));
+        if (f.tipo === "si_no" || f.tipo === "sn") lab.append(inp, el("span", "", f.etiqueta));
+        else lab.append(el("span", "", f.etiqueta + (f.obligatorio ? " *" : "")), inp);
+        panel.append(lab); entradas.set(f.campo, [f, inp, lab]);
+      }
+      d.classList.add("editar-cli");
+      mostrar(solapas[0]);
+
       const err = el("p", "mensaje-error"); err.hidden = true;
       const acc = el("div", "acciones");
       const no = el("button", "boton", "Cancelar"); no.type = "button"; no.addEventListener("click", cerrar);
-      const si = el("button", "boton primario", "Guardar en Tango"); si.type = "button";
+      const textoBoton = nuevo ? "Crear en Tango" : "Guardar en Tango";
+      const si = el("button", "boton primario", textoBoton); si.type = "button";
       si.addEventListener("click", async () => {
         const cambios = {};
         for (const [k, [f, inp]] of entradas) {
-          const v = f.tipo === "si_no" ? inp.checked : inp.value.trim();
-          if (v !== f.valor) cambios[k] = v;
+          if (inp.reportValidity && !inp.checkValidity()) { mostrar(f.solapa); inp.reportValidity(); return; }
+          const v = leer(f, inp);
+          if (nuevo ? v !== null && v !== "" : distinto(f, inp)) cambios[k] = k === "COD_GVA14" ? v.toUpperCase() : v;
         }
         if (!Object.keys(cambios).length) { cerrar(); return; }
         err.hidden = true; si.disabled = true; si.textContent = "Guardando…";
         try {
-          await HT.escribir("/api/clientes/modificar", { id: c.id, cambios });
-          cerrar(); cargar(true);
-        } catch (e) { err.textContent = textoError(e); err.hidden = false; si.disabled = false; si.textContent = "Guardar en Tango"; }
+          await enviar(cambios);
+          cerrar();
+        } catch (e) { err.textContent = textoError(e); err.hidden = false; si.disabled = false; si.textContent = textoBoton; }
       });
       acc.append(no, si);
-      cuerpo.replaceChildren(form, err, el("p", "nota", "Se cambia en Tango solo lo que modifiques; la ficha anterior queda guardada en el registro."), acc);
+      cuerpo.replaceChildren(barra, ...[...paneles.values()].map(x => x[1]), err,
+        el("p", "nota", nuevo
+          ? "Los campos con * son obligatorios. Tango arma solo la dirección de entrega principal con el domicilio; lo que no está acá queda como en la mayoría de los clientes."
+          : "Se cambia en Tango solo lo que modifiques (queda marcado como «modificado»); la ficha anterior queda guardada en el registro."), acc);
     });
+    return d0;
   }
 
   function dibujarFicha() {
@@ -464,6 +554,7 @@
   // Autocompletar: razon social (o codigo / CUIT) mientras se escribe
   HT.autocompletar($("q"), () => clientes.map(c => ({ t: c.razon_social || c.codigo, c: c.codigo, s: c.cuit || "", claves: c.lista_precios })));
   $("actualizar").addEventListener("click", () => { envios.clear(); cargar(true); });
+  $("nuevo-cli").addEventListener("click", nuevoCliente);
   window.addEventListener("popstate", () => { if (location.hash !== "#cli") $("contenido").classList.remove("viendo"); });
   if (location.hash === "#cli") history.replaceState(null, "", location.pathname + location.search);
   render();

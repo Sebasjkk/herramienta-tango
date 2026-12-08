@@ -161,7 +161,8 @@ class ServicioTango:
         """Trae lo mas usado al arrancar, para que la primera pantalla no espere a Tango."""
         from concurrent.futures import ThreadPoolExecutor
         tareas = [self.saldos_por_partida, self.articulos, self.clientes, self.pedidos,
-                  self.listas_precios, self.depositos, self.cotizaciones]
+                  self.listas_precios, self.depositos, self.cotizaciones,
+                  self.edicion_clientes.opciones]       # desplegables de «Modificar datos» del cliente
         def una(f):
             try:
                 f()
