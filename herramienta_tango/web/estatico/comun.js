@@ -57,6 +57,7 @@ window.HT = (() => {
     { id: "cotizaciones", seccion: "ventas", titulo: "Cotizaciones", href: "/cotizaciones", icono: "cotizaciones" },
     { id: "pedidos", seccion: "ventas", titulo: "Pedidos", href: "/pedidos", icono: "pedidos" },
     { id: "remitos", seccion: "ventas", titulo: "Remitos", href: "/remitos", icono: "remitos" },
+    { id: "pendientes", seccion: "ventas", titulo: "Pendientes", href: "/pendientes", icono: "pedidos" },
     { id: "etiquetas", seccion: "ventas", titulo: "Etiquetas de envío", href: "/etiquetas", icono: "etiquetas" },
     { id: "precios", seccion: "precios", titulo: "Listas de precios", href: "/precios", icono: "precios" },
     { id: "precio-sugerido", seccion: "precios", titulo: "Precio sugerido", href: "/precio-sugerido", icono: "sugerido" },
