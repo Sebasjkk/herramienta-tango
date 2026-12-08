@@ -113,6 +113,18 @@
   .vista .hoja { border: 1px dashed #9AA6AF; transform-origin: top left; }
   .vista .hoja > .rotulo { border: 0; }
 
+  /* Editor libre: se escribe sobre la etiqueta */
+  .editor-et { max-width: min(1150px, calc(100% - 24px)); }
+  .editor-et b { color: inherit; }
+  .barra-ed { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 10px; }
+  .barra-ed .boton { min-width: 40px; padding: 6px 11px; }
+  .barra-ed .sep { width: 1px; align-self: stretch; background: var(--linea); margin: 0 4px; }
+  .lienzo-ed { overflow: hidden; margin: 0 auto 6px; }
+  .lienzo-ed .hoja { border: 1px dashed #9AA6AF; transform-origin: top left; }
+  .lienzo-ed [contenteditable] { outline: 2px dashed #2F80C0; outline-offset: -1px; cursor: text; }
+  .lienzo-ed [contenteditable]:focus { outline-style: solid; }
+  .manual-et { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; font-size: .88rem; }
+
   #impresion { display: none; }
   @media print {
     html, body { background: #fff !important; margin: 0; }
@@ -211,6 +223,7 @@
   let elegido = null;
   let envio = null;          // datos del cliente del remito elegido
   const f = {};              // valores del formulario
+  let manual = {};           // texto editado a mano, por diseño: { sianco: html, simple: html }
 
   async function cargar(forzar) {
     $("estado").textContent = "Consultando Tango…";
@@ -250,7 +263,7 @@
   }
 
   async function elegir(r) {
-    elegido = r; envio = null;
+    elegido = r; envio = null; manual = {};
     dibujarLista();
     $("armado").replaceChildren(el("p", "aviso", "Buscando la dirección de entrega…"));
     try { envio = (await pedir(`/api/clientes/${r.id_cliente}/envio`)).datos; }
@@ -373,11 +386,14 @@
     t.append(s5);
 
     const s4 = el("div", "seccion-et"); s4.append(el("h3", "", "Vista previa"));
+    const man = el("div", "manual-et"); man.id = "manual-et"; s4.append(man);
     const v = el("div", "vista"); v.id = "vista"; s4.append(v);
     const acc = el("div", "acciones-et");
     const imp = el("button", "boton primario", "Imprimir"); imp.type = "button"; imp.id = "imprimir";
     imp.addEventListener("click", imprimir);
-    acc.append(imp, el("span", "nota", ""));
+    const ed = el("button", "boton", "Editar la etiqueta…"); ed.type = "button";
+    ed.addEventListener("click", editor);
+    acc.append(imp, ed, el("span", "nota", ""));
     acc.lastChild.id = "cuantas";
     s4.append(acc);
     t.append(s4);
@@ -408,8 +424,11 @@
     const e = el("div", "rotulo sianco " + T().clase);
     const marco = el("div", "s-marco");
     const caja = el("div", "s-caja");
-    datosDestino(caja, [15, 17, 20]);
-    if (f.remito) caja.append(el("div", "s-rem", "Remito " + elegido.numero_corto));
+    if (manual.sianco != null) caja.innerHTML = manual.sianco;
+    else {
+      datosDestino(caja, [15, 17, 20]);
+      if (f.remito) caja.append(el("div", "s-rem", "Remito " + elegido.numero_corto));
+    }
     const lado = el("div", "s-lado");
     const logo = el("img", "s-logo"); logo.src = "/logo-sianco-etiqueta.png"; logo.alt = "sianco";
     const datos = el("div", "s-datos");
@@ -424,21 +443,10 @@
   function etiqueta(nBulto, total) {
     if (diseno === "sianco") return etiquetaSianco(nBulto, total);
     const e = el("div", "rotulo " + T().clase);
-    const nom = el("div", "et-nombre", f.nombre);
-    const largo = (f.nombre || "").length;
-    nom.style.fontSize = Math.round((largo > 42 ? 18 : largo > 30 ? 21 : 25) * T().escala) + "pt";
-    e.append(nom);
-    const dir = el("div", "et-dir");
-    if (f.direccion) dir.append(f.direccion, el("br"));
-    const linea = [f.cp ? `(${f.cp})` : "", f.localidad].filter(Boolean).join(" ");
-    dir.append([linea, f.provincia].filter(Boolean).join(" – "));
-    e.append(dir);
-    const extra = el("div", "et-extra");
-    if (f.usarOc && f.oc) extra.append(el("div", "", "OC: " + f.oc));
-    if (f.usarAt && f.at) extra.append(el("div", "", "At.: " + f.at));
-    if (f.usarTexto && f.texto) extra.append(el("div", "", f.texto));
-    if (extra.childNodes.length) e.append(extra);
-    if (f.retira) { const r = el("div"); r.append(el("span", "et-retira", "RETIRA EN DEPÓSITO")); e.append(r); }
+    const cuerpo = el("div", "et-cuerpo");
+    if (manual.simple != null) cuerpo.innerHTML = manual.simple;
+    else datosDestino(cuerpo, [18, 21, 25]);
+    e.append(cuerpo);
     const pie = el("div", "et-pie");
     const rte = el("div", "et-rte");
     rte.append("Rte: ", el("b", "", REMITENTE[0]), el("br"), REMITENTE[1]);
@@ -461,7 +469,100 @@
     const escala = Math.min(1, (v.clientWidth - 4) / ancho, alto > 600 ? 560 / alto : 1);
     h.style.transform = `scale(${escala})`;
     v.style.height = Math.ceil(alto * escala + 10) + "px";
+    const m = $("manual-et");
+    if (manual[diseno] != null) {
+      const b = el("button", "boton-texto", "Volver al automático"); b.type = "button";
+      b.addEventListener("click", () => { delete manual[diseno]; vista(); });
+      m.replaceChildren(el("span", "nota", "Etiqueta editada a mano: lo que cambies en el formulario ya no se aplica."), b);
+    } else m.replaceChildren();
     $("cuantas").textContent = total === 1 ? "Sale 1 etiqueta." : `Salen ${total} etiquetas (bulto 1 de ${total} a ${total} de ${total}).`;
+  }
+
+  // Editor libre: la etiqueta en grande, se escribe directo sobre el recuadro de los datos.
+  // El logo, los datos de la empresa y el "bulto N de M" siguen saliendo solos.
+  function editor() {
+    const t = T();
+    const total = f.porBulto ? f.bultos : 1;
+    const h = enHoja(etiqueta(1, total), t.alto);
+    h.style.width = t.ancho + "mm"; h.style.height = t.alto + "mm";
+    const area = h.querySelector(".s-caja, .et-cuerpo");
+    area.contentEditable = "true"; area.spellcheck = false;
+    const lienzo = el("div", "lienzo-ed"); lienzo.append(h);
+
+    // Agranda o achica: lo seleccionado, o el renglón donde está el cursor
+    function tam(factor) {
+      const sel = getSelection();
+      if (!sel.rangeCount || !area.contains(sel.anchorNode)) { area.focus(); return; }
+      const r = sel.getRangeAt(0);
+      let blancos;
+      const renglon = n => { if (n.nodeType === 3) n = n.parentNode; while (n !== area && n.parentNode !== area) n = n.parentNode; return n; };
+      if (r.collapsed) blancos = [renglon(r.startContainer)];
+      else if (renglon(r.startContainer) === renglon(r.endContainer) && renglon(r.startContainer) !== area &&
+               r.toString().trim() !== renglon(r.startContainer).textContent.trim()) {
+        const sp = document.createElement("span");
+        sp.append(r.extractContents()); r.insertNode(sp); sel.selectAllChildren(sp);
+        blancos = [sp];
+      } else blancos = [...area.childNodes].filter(n => n.nodeType === 1 && r.intersectsNode(n));
+      if (!blancos.length) blancos = [area];
+      const todos = blancos.flatMap(b => [b, ...b.querySelectorAll("*")]);
+      const antes = todos.map(n => parseFloat(getComputedStyle(n).fontSize));
+      todos.forEach((n, i) => { n.style.fontSize = Math.max(6, Math.min(200, antes[i] * factor)).toFixed(1) + "px"; });
+    }
+    const cmd = (c, v) => { area.focus(); document.execCommand(c, false, v); };
+    const botonEd = (texto, titulo, accion, estilo) => {
+      const b = el("button", "boton", texto); b.type = "button"; b.title = titulo; b.setAttribute("aria-label", titulo);
+      if (estilo) b.style.cssText = estilo;
+      b.addEventListener("mousedown", e => e.preventDefault());       // que no se pierda la selección
+      b.addEventListener("click", accion);
+      return b;
+    };
+    const barra = el("div", "barra-ed");
+    barra.append(
+      botonEd("B", "Negrita", () => cmd("bold"), "font-weight:800"),
+      botonEd("S", "Subrayado", () => cmd("underline"), "text-decoration:underline"),
+      el("span", "sep"),
+      botonEd("A−", "Letra más chica", () => tam(1 / 1.15)),
+      botonEd("A+", "Letra más grande", () => tam(1.15), "font-size:1.1rem"),
+      el("span", "sep"),
+      botonEd("Izquierda", "Alinear a la izquierda", () => cmd("justifyLeft")),
+      botonEd("Centro", "Centrar", () => cmd("justifyCenter")),
+      el("span", "sep"),
+      botonEd("Recuadro negro", "Texto blanco sobre negro (como RETIRA EN DEPÓSITO)", () => {
+        const sel = getSelection();
+        if (!sel.rangeCount || sel.isCollapsed || !area.contains(sel.anchorNode)) { HT.avisar("Seleccioná el texto primero"); return; }
+        const r = sel.getRangeAt(0);
+        const sp = el("span", "et-retira"); sp.style.marginTop = "0";
+        const base = r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer;
+        sp.style.fontSize = getComputedStyle(base).fontSize;        // del tamaño del texto elegido
+        sp.append(r.extractContents()); r.insertNode(sp); sel.selectAllChildren(sp);
+      }),
+      botonEd("Deshacer", "Deshacer (Ctrl+Z)", () => cmd("undo")),
+    );
+    // pegar siempre como texto, sin formato de otro lado
+    area.addEventListener("paste", e => { e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); });
+
+    const dlg = HT.ventana("Editar la etiqueta", (d, cerrar) => {
+      d.classList.add("editor-et");
+      d.append(el("p", "nota", "Escribí directo sobre el recuadro marcado: podés borrar, cambiar o agregar renglones. Seleccioná texto para ponerlo en negrita o cambiarle el tamaño."), barra, lienzo);
+      const acc = el("div", "acciones");
+      const auto = el("button", "boton-texto", "Volver al automático"); auto.type = "button";
+      auto.addEventListener("click", () => { delete manual[diseno]; cerrar(); vista(); });
+      const c = el("button", "boton", "Cancelar"); c.type = "button"; c.addEventListener("click", cerrar);
+      const ok = el("button", "boton primario", "Usar esta etiqueta"); ok.type = "button";
+      ok.addEventListener("click", () => {
+        area.removeAttribute("contenteditable"); area.removeAttribute("spellcheck");
+        manual[diseno] = area.innerHTML; cerrar(); vista();
+      });
+      if (manual[diseno] != null) acc.append(auto);
+      acc.append(c, ok);
+      d.append(acc);
+    });
+    // escalar la etiqueta para que entre en la ventana (ya abierta: se puede medir)
+    const ancho = t.ancho * 3.7795, alto = t.alto * 3.7795;
+    const esc = Math.min(1.4, (lienzo.clientWidth || dlg.clientWidth - 48) / ancho, (innerHeight - 280) / alto);
+    h.style.transform = `scale(${esc})`;
+    lienzo.style.width = Math.floor(ancho * esc) + "px"; lienzo.style.height = Math.ceil(alto * esc) + "px";
+    area.focus();
   }
 
   async function imprimir() {
