@@ -106,7 +106,10 @@ def describir(accion: str, d: dict) -> str:
         partes.append(f"cliente {d.get('razon_social') or d.get('cliente')}")
     if d.get("pedido"):
         partes.append(f"pedido {str(d['pedido']).lstrip('0')}")
-    if "antes" in d and "despues" in d:
+    ficha = isinstance(d.get("despues"), dict) and "precio" not in d["despues"]   # cambio de ficha (cliente, articulo)
+    if ficha:
+        partes.append(", ".join(str(k) for k in d["despues"]))
+    elif "antes" in d and "despues" in d:
         partes.append(f"{precio(d['antes'])} → {precio(d['despues'])}")
     elif "despues" in d:
         partes.append(f"precio {precio(d['despues'])}")

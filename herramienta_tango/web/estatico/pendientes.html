@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Pendientes | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .resumen { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 6px 0 18px; }
+  .cta { border: 1px solid var(--linea); border-radius: 12px; padding: 10px 12px; background: var(--papel); color: inherit; text-decoration: none; min-width: 0; }
+  a.cta:hover { border-color: var(--patina); }
+  .cta span { display: block; font-size: .76rem; color: var(--plomo); }
+  .cta b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .cta small { display: block; font-size: .76rem; color: var(--plomo); margin-top: 2px; }
+  .cta.mal { border-color: var(--ambar); }
+  .cta.mal b { color: var(--ambar); }
+  .bloque { margin: 0 0 22px; }
+  .bloque-cab { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .bloque-cab h2 { font-size: 1.05rem; margin: 0; }
+  .bloque-cab .nota { margin: 0; flex: 1 1 260px; }
+  .tabla-envoltura { overflow-x: auto; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--papel); }
+  .tabla td.der, .tabla th.der { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tabla td a { color: var(--patina); font-weight: 600; text-decoration: none; }
+  .atraso { color: var(--ambar); font-weight: 700; }
+  .ok { color: var(--patina); font-weight: 600; }
+  .falta { color: var(--oxido); font-weight: 700; }
+  .nota { font-size: .86rem; color: var(--plomo); }
+  .filtros { margin: 2px 0 8px; }
+  .mas { margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Pendientes</h1>
+          <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div id="contenido" aria-live="polite"></div>
+      <p class="pie">Junta lo que está en Pedidos (pendientes y lo que falta entregar de cada renglón), el stock de Tango y los remitos sin facturar de Remitos. Solo consulta: los pedidos, remitos y facturas se hacen en Tango.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("pendientes");
+  const { $, el, fmt, fecha, pedir, textoError, cajaError } = HT;
+  const corto = n => (n || "").trim().slice(-8).replace(/^0+/, "") || "0";   // sin el prefijo de sucursal
+  const EPS = 1e-6;
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const dias = f => { if (!f) return null; const d = new Date(f.slice(0, 10) + "T00:00:00"); return Math.round((hoy - d) / 864e5); };
+  const LIMITE = 40;
+
+  let pedidos = null, avances = null, stock = null, remitos = null, errores = [];
+  let filtroArt = "faltan";            // faltan | todos
+  let verTodosAtrasados = false, verTodosArt = false;
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando Tango…";
+    errores = [];
+    const traer = (ruta, usar) => pedir(ruta, forzar, { previo: d => { usar(d); dibujar(); } })
+      .then(d => { usar(d); dibujar(); return d; }, e => { errores.push(e); dibujar(); return null; });
+    const listos = (await Promise.all([
+      traer("/api/pedidos", d => { pedidos = d.datos; }),
+      traer("/api/pedidos/avance", d => { avances = new Map(d.datos.map(a => [a.id, a])); }),
+      traer("/api/stock/articulos", d => { stock = d.datos; }),
+    ])).filter(Boolean);
+    $("estado").textContent = listos.length ? HT.textoDatos(listos.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0]) : "Sin datos";
+    // los remitos se leen de la base (mas lento): no frena lo demas
+    pedir("/api/remitos/vista", forzar).then(d => { remitos = d.datos.remitos || []; dibujar(); },
+      e => { remitos = e instanceof Error ? e : new Error(String(e)); dibujar(); });
+  }
+
+  // ------------------------------------------------------------------ calculos
+  function pendientes() {
+    return (pedidos || []).filter(p => p.estado === 1 || p.estado === 2);
+  }
+
+  function porArticulo(pends) {
+    const m = new Map();
+    for (const p of pends) {
+      const av = avances && avances.get(p.id);
+      if (!av) continue;
+      for (const r of av.renglones || []) {
+        if (!(r.falta > EPS)) continue;
+        const x = m.get(r.codigo) || { codigo: r.codigo, descripcion: r.descripcion, falta: 0, pedidos: new Set(), clientes: new Set(), masViejo: null };
+        x.falta += r.falta; x.pedidos.add(p.id); x.clientes.add(p.cliente || p.codigo_cliente);
+        if (p.fecha && (!x.masViejo || p.fecha < x.masViejo)) x.masViejo = p.fecha;
+        m.set(r.codigo, x);
+      }
+    }
+    const saldo = new Map(), unidad = new Map();
+    for (const s of stock || []) {
+      saldo.set(s.codigo_articulo, (saldo.get(s.codigo_articulo) || 0) + (s.saldo || 0));
+      if (s.unidad) unidad.set(s.codigo_articulo, s.unidad);
+    }
+    return [...m.values()].map(x => {
+      const st = saldo.has(x.codigo) ? saldo.get(x.codigo) : null;
+      return { ...x, stock: st, unidad: unidad.get(x.codigo) || "", alcanza: st !== null && st + EPS >= x.falta,
+               faltante: st === null ? x.falta : Math.max(0, x.falta - Math.max(0, st)) };
+    }).sort((a, b) => (b.faltante > EPS) - (a.faltante > EPS) || (a.masViejo || "").localeCompare(b.masViejo || ""));
+  }
+
+  // ------------------------------------------------------------------ dibujo
+  function tabla(columnas, filas) {
+    const env = el("div", "tabla-envoltura"); const t = el("table", "tabla");
+    const tr = el("tr"); for (const [tit, cl] of columnas) tr.append(el("th", cl || "", tit));
+    const th = el("thead"); th.append(tr); const tb = el("tbody");
+    for (const f of filas) tb.append(f);
+    t.append(th, tb); env.append(t); return env;
+  }
+  const td = (contenido, cl) => { const c = el("td", cl || ""); if (contenido instanceof Node) c.append(contenido); else c.textContent = contenido ?? ""; return c; };
+  const linkPedido = p => { const a = el("a", "", corto(p.numero)); a.href = "/pedidos?ver=" + p.id; return a; };
+  const cant = (n, u) => fmt.format(Math.round(n * 100) / 100) + (u ? " " + u.toLowerCase() : "");
+
+  function tarjeta(titulo, valor, sub, href, mal) {
+    const x = el(href ? "a" : "div", "cta" + (mal ? " mal" : ""));
+    if (href) x.href = href;
+    x.append(el("span", "", titulo), el("b", "", valor), ...(sub ? [el("small", "", sub)] : []));
+    return x;
+  }
+
+  function dibujar() {
+    const cont = $("contenido");
+    if (!pedidos) {
+      cont.replaceChildren(errores.length ? cajaError(errores[0], () => cargar(true)) : HT.esqueleto(6));
+      return;
+    }
+    const pends = pendientes();
+    const atrasados = pends.map(p => ({ p, atraso: dias(p.fecha_entrega), av: avances && avances.get(p.id) }))
+      .filter(x => x.atraso !== null && x.atraso > 0).sort((a, b) => b.atraso - a.atraso);
+    const parciales = pends.filter(p => ((avances && avances.get(p.id)) || {}).estado_entrega === "parcial").length;
+    const arts = avances && stock ? porArticulo(pends) : null;
+    const sinStock = arts ? arts.filter(a => a.faltante > EPS) : null;
+    const sinFac = Array.isArray(remitos) ? remitos.filter(r => r.sin_facturar === true) : null;
+
+    // resumen
+    const res = el("div", "resumen");
+    res.append(
+      tarjeta("Pedidos pendientes", fmt.format(pends.length), parciales ? `${parciales} con entrega parcial` : "ingresados o aprobados", "/pedidos"),
+      tarjeta("Atrasados", fmt.format(atrasados.length), atrasados.length ? `el más viejo, ${atrasados[0].atraso} días` : "ninguno pasó la fecha de entrega", null, atrasados.length > 0),
+      tarjeta("Artículos sin stock suficiente", sinStock ? fmt.format(sinStock.length) : "…", arts ? `de ${arts.length} con algo por entregar` : "leyendo stock", null, sinStock && sinStock.length > 0),
+      tarjeta("Remitos sin facturar", sinFac ? fmt.format(sinFac.length) : remitos instanceof Error ? "—" : "…",
+        remitos instanceof Error ? "no se pudo leer la base" : "ver en Remitos", "/remitos", sinFac && sinFac.length > 0));
+
+    // atrasados
+    const bAtr = el("section", "bloque");
+    const cabA = el("div", "bloque-cab"); cabA.append(el("h2", "", "Atrasados"),
+      el("p", "nota", "Pedidos pendientes cuya fecha de entrega ya pasó, del más atrasado al más nuevo."));
+    bAtr.append(cabA);
+    if (!atrasados.length) bAtr.append(el("p", "nota", "No hay pedidos pendientes con la fecha de entrega vencida."));
+    else {
+      const vis = verTodosAtrasados ? atrasados : atrasados.slice(0, LIMITE);
+      bAtr.append(tabla([["Pedido"], ["Cliente"], ["Fecha"], ["Entrega"], ["Atraso", "der"], ["Entregado", "der"]],
+        vis.map(({ p, atraso, av }) => {
+          const tr = el("tr");
+          tr.append(td(linkPedido(p)), td(HT.linkCliente(p.codigo_cliente, p.cliente)), td(fecha(p.fecha)), td(fecha(p.fecha_entrega)),
+            td(`${atraso} ${atraso === 1 ? "día" : "días"}`, "der atraso"),
+            td(av ? `${Math.round(av.porcentaje ?? (av.pedido ? 100 * av.entregado / av.pedido : 0))} %` : "—", "der"));
+          return tr;
+        })));
+      if (atrasados.length > LIMITE && !verTodosAtrasados) {
+        const b = el("button", "boton chico mas", `Ver los ${atrasados.length}`); b.type = "button";
+        b.addEventListener("click", () => { verTodosAtrasados = true; dibujar(); }); bAtr.append(b);
+      }
+    }
+
+    // por articulo
+    const bArt = el("section", "bloque");
+    const cabB = el("div", "bloque-cab"); cabB.append(el("h2", "", "Por artículo"),
+      el("p", "nota", "Lo que falta entregar de cada artículo sumando todos los pedidos pendientes, contra el stock total en Tango (todos los depósitos)."));
+    bArt.append(cabB);
+    if (!arts) bArt.append(errores.length ? el("p", "nota", "No se pudo leer: " + textoError(errores[0])) : HT.esqueleto(4, "plano"));
+    else {
+      const filtros = el("div", "filtros");
+      for (const [id, tit, n] of [["faltan", "Sin stock suficiente", sinStock.length], ["todos", "Todos", arts.length]]) {
+        const b = el("button", "filtro", tit); b.type = "button"; b.append(el("b", "", fmt.format(n)));
+        b.setAttribute("aria-pressed", String(filtroArt === id));
+        b.addEventListener("click", () => { filtroArt = id; verTodosArt = false; dibujar(); });
+        filtros.append(b);
+      }
+      const lista = filtroArt === "faltan" ? sinStock : arts;
+      const exp = HT.botonExportar(() => HT.exportar("Pendientes por artículo",
+        [["Código"], ["Artículo"], ["Falta entregar", "numero"], ["Stock", "numero"], ["Falta conseguir", "numero"], ["Pedidos", "numero"], ["Pedido más viejo"]],
+        lista.map(a => [a.codigo, a.descripcion, a.falta, a.stock, a.faltante, a.pedidos.size, fecha(a.masViejo)])));
+      filtros.append(exp);
+      bArt.append(filtros);
+      if (!lista.length) bArt.append(el("p", "nota", filtroArt === "faltan" ? "Hay stock para todo lo que falta entregar." : "No hay renglones pendientes de entrega."));
+      else {
+        const vis = verTodosArt ? lista : lista.slice(0, LIMITE);
+        bArt.append(tabla([["Artículo"], ["Falta entregar", "der"], ["Stock", "der"], ["Falta conseguir", "der"], ["Pedidos", "der"], ["Más viejo"]],
+          vis.map(a => {
+            const tr = el("tr");
+            const art = el("div"); const l = el("a", "", a.codigo); l.href = "/buscar?art=" + encodeURIComponent(a.codigo);
+            art.append(l, el("div", "nota", a.descripcion || ""));
+            tr.append(td(art), td(cant(a.falta, a.unidad), "der"), td(a.stock === null ? "—" : cant(a.stock, a.unidad), "der"),
+              td(a.faltante > EPS ? cant(a.faltante, a.unidad) : "alcanza", "der " + (a.faltante > EPS ? "falta" : "ok")),
+              td(fmt.format(a.pedidos.size), "der"), td(fecha(a.masViejo)));
+            return tr;
+          })));
+        if (lista.length > LIMITE && !verTodosArt) {
+          const b = el("button", "boton chico mas", `Ver los ${lista.length}`); b.type = "button";
+          b.addEventListener("click", () => { verTodosArt = true; dibujar(); }); bArt.append(b);
+        }
+      }
+    }
+    cont.replaceChildren(res, bAtr, bArt);
+  }
+
+  $("actualizar").addEventListener("click", () => cargar(true));
+  HT.alReconectar(() => cargar(false));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

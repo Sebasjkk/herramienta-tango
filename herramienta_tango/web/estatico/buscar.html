@@ -180,6 +180,7 @@
   @media (hover: none) { .sug-pie { display: none; } }
   @media (max-width: 599px) { .sug-lista button { grid-template-columns: auto 1fr; } .sug-lista .s { grid-column: 2; justify-self: start; } }
   @media (prefers-reduced-motion: reduce) { .sug-cod { animation: none; } }
+  .cabecera .datos #nuevo-art { padding: 3px 11px; align-self: center; margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -190,7 +191,7 @@
       <header class="cabecera">
         <div class="cabecera-sup">
           <h1>Buscar artículo</h1>
-          <div class="datos"><span id="datos">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+          <div class="datos"><span id="datos">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button><button type="button" class="boton chico primario" id="nuevo-art">Nuevo artículo</button></div>
         </div>
       </header>
       <div class="barra">
@@ -246,6 +247,7 @@
 </div>
 
 <script src="/comun.js"></script>
+<script src="/ficha-tango.js"></script>
 <script src="/escaner.js"></script>
 <script src="/codigo128.js"></script>
 <script src="/etiqueta-codigo.js"></script>
@@ -325,6 +327,26 @@
   }
 
 
+  // «Modificar datos» y «Nuevo artículo»: el formulario con solapas de ficha-tango.js. El alta copia la
+  // configuracion de otro articulo (impuestos, unidades, partidas) como «copiar» en Tango.
+  function modificarArticulo(a) {
+    return HT.formularioFicha({ titulo: "Modificar " + a.cod, origen: "/api/articulos/" + a.id + "/campos",
+      enviar: cambios => HT.escribir("/api/articulos/modificar", { id: a.id, cambios }).then(() => { cargar(true); }) });
+  }
+
+  function nuevoArticulo(modelo) {
+    return HT.formularioFicha({ titulo: "Nuevo artículo", nuevo: true,
+      origen: "/api/articulos/nuevo" + (modelo && modelo.id ? "?modelo=" + modelo.id : ""),
+      nota: "Los campos con * son obligatorios. Se copia la configuración del artículo modelo (impuestos, unidades, partidas, perfil); "
+        + "no se copian precios ni proveedores. Conviene usar de modelo un artículo cargado hace poco.",
+      antes: f => f.modelo ? el("p", "nota", `Modelo: ${f.modelo.codigo} · ${f.modelo.descripcion}`) : null,
+      enviar: async datos => {
+        const r = await HT.escribir("/api/articulos/crear", { datos });
+        const cod = (r && (r.datos || r).codigo) || datos.COD_STA11;
+        cargar(true).then(() => { if (arts.has(cod)) abrir(cod); });     // sin esperar: el formulario se cierra ya
+      } });
+  }
+
   function asegurar(codigo, desc) {
     if (!arts.has(codigo)) arts.set(codigo, { cod: codigo, desc: desc || "", adic: "", sin: "", barras: "", um: "", ncm: "", usaPart: null });
     return arts.get(codigo);
@@ -332,7 +354,7 @@
   function indexarArticulos(lista) {
     for (const x of lista) {
       const a = asegurar(x.codigo, x.descripcion);
-      Object.assign(a, { desc: x.descripcion, adic: x.descripcion_adicional, sin: x.sinonimo, barras: x.codigo_barras,
+      Object.assign(a, { id: x.id, desc: x.descripcion, adic: x.descripcion_adicional, sin: x.sinonimo, barras: x.codigo_barras,
                          um: x.unidad, ncm: x.ncm, usaPart: x.usa_partidas, puntoPedido: x.punto_pedido });
     }
     reindexarTexto();
@@ -855,6 +877,15 @@
     const sug = el("a", "boton chico", "Precio sugerido"); sug.href = "/precio-sugerido?art=" + encodeURIComponent(a.cod);
     sug.title = "A cuánto se vendió, en qué listas está y cuánto cuesta";
     acc.append(link, sug);
+    if (a.id) {
+      const mod = el("button", "boton chico", "Modificar datos"); mod.type = "button";
+      mod.title = "Descripción, sinónimo, código de barras, stock mínimo y punto de pedido, en Tango";
+      mod.addEventListener("click", () => modificarArticulo(a));
+      const cop = el("button", "boton chico", "Nuevo copiando este"); cop.type = "button";
+      cop.title = "Da de alta otro artículo con la misma configuración (impuestos, unidades, partidas)";
+      cop.addEventListener("click", () => nuevoArticulo(a));
+      acc.append(mod, cop);
+    }
     t.append(acc);
 
     // El stock queda abierto; lo demas plegado, con un resumen de una linea (cada equipo recuerda lo que abre)
@@ -1440,6 +1471,7 @@
 
   selOrden.addEventListener("change", () => { orden = selOrden.value; mostrar = PAGINA; render(); });
   $("actualizar").addEventListener("click", () => { preciosArt.clear(); cotizArt.clear(); movsArt.clear(); cargar(true); });
+  $("nuevo-art").addEventListener("click", () => nuevoArticulo(seleccion && arts.get(seleccion)));
   window.addEventListener("popstate", () => {
     if (!location.hash.startsWith("#art=")) $("busqueda").classList.remove("viendo-ficha");
   });

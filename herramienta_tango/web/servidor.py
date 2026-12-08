@@ -91,6 +91,10 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     POST /api/clientes/modificar     {"id": n, "cambios": {"DOMICILIO": "..."}}  copia en cambios_clientes.jsonl
     GET /api/clientes/nuevo          campos del alta de un cliente (vacios o con lo mas usado)
     POST /api/clientes/crear         {"datos": {"COD_GVA14": "...", "RAZON_SOCI": "...", ...}}  api/Create del 2117
+    GET /api/articulos/<id>/campos   datos de la ficha del articulo que se pueden modificar
+    POST /api/articulos/modificar    {"id": n, "cambios": {"COD_BARRA": "..."}}  copia en cambios_articulos.jsonl
+    GET /api/articulos/nuevo?modelo=<id>  campos del alta (copia la configuracion del modelo)
+    POST /api/articulos/crear        {"datos": {"COD_STA11": "...", "MODELO": "codigo", "DESCRIPCIO": "...", ...}}
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
     GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
     GET /api/precios/cambios         registro de cambios hechos desde la herramienta
@@ -184,7 +188,8 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/listas/crear", "/api/listas/eliminar", "/api/listas/asignar",
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
-             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear", "/api/opciones",
+             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
+             "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
@@ -705,6 +710,14 @@ def ruta_variable(contexto, ruta: str):
             todos, momento = contexto.servicio().renglones_cotizaciones(f)
             return [r for r in todos if r.numero.strip() == numero], momento
         return renglones
+    if partes == ["api", "articulos", "nuevo"]:
+        def plantilla_articulo(qs, f):
+            m = (qs.get("modelo") or [""])[0]
+            return contexto.servicio().edicion_articulos.plantilla_alta(int(m) if m.isdigit() else None), time.time()
+        return plantilla_articulo
+    if len(partes) == 4 and partes[:2] == ["api", "articulos"] and partes[2].isdigit() and partes[3] == "campos":
+        id_articulo = int(partes[2])
+        return lambda qs, f: (contexto.servicio().edicion_articulos.campos(id_articulo), time.time())
     if partes == ["api", "clientes", "nuevo"]:
         return lambda qs, f: (contexto.servicio().edicion_clientes.plantilla_alta(), time.time())
     if len(partes) == 4 and partes[:2] == ["api", "clientes"] and partes[2].isdigit() and partes[3] == "campos":
@@ -1127,6 +1140,10 @@ def crear_manejador(contexto):
                     r = contexto.servicio().edicion_clientes.modificar(entero("id"), datos.get("cambios"), quien)
                 elif ruta == "/api/clientes/crear":
                     r = contexto.servicio().edicion_clientes.crear(datos.get("datos"), quien)
+                elif ruta == "/api/articulos/modificar":
+                    r = contexto.servicio().edicion_articulos.modificar(entero("id"), datos.get("cambios"), quien)
+                elif ruta == "/api/articulos/crear":
+                    r = contexto.servicio().edicion_articulos.crear(datos.get("datos"), quien)
                 elif ruta == "/api/pedidos/crear":
                     if not opciones.leer()["pedidos_eliminar"]:
                         raise DatoInvalido("Crear pedidos desde la Herramienta está desactivado (Opciones de Pedidos). "
