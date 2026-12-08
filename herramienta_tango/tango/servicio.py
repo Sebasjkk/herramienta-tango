@@ -164,6 +164,14 @@ class ServicioTango:
             self._mezclas = EditorMezclas(self)
         return self._mezclas
 
+    @property
+    def para_cargar(self):
+        """Cotizaciones armadas en la Herramienta que falta cargar en Tango."""
+        if getattr(self, "_para_cargar", None) is None:
+            from ..cotizaciones_para_cargar import CotizacionesParaCargar
+            self._para_cargar = CotizacionesParaCargar(self)
+        return self._para_cargar
+
     def precargar(self) -> None:
         """Trae lo mas usado al arrancar, para que la primera pantalla no espere a Tango."""
         from concurrent.futures import ThreadPoolExecutor
