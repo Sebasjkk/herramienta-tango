@@ -89,6 +89,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/remitos/<id>/renglones  articulos y partidas de un remito (base, solo lectura)
     GET /api/clientes/<id>/campos    datos de la ficha que se pueden modificar, con su valor
     POST /api/clientes/modificar     {"id": n, "cambios": {"DOMICILIO": "..."}}  copia en cambios_clientes.jsonl
+    GET /api/clientes/nuevo          campos del alta de un cliente (vacios o con lo mas usado)
+    POST /api/clientes/crear         {"datos": {"COD_GVA14": "...", "RAZON_SOCI": "...", ...}}  api/Create del 2117
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
     GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
     GET /api/precios/cambios         registro de cambios hechos desde la herramienta
@@ -182,7 +184,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/listas/crear", "/api/listas/eliminar", "/api/listas/asignar",
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
-             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/opciones",
+             "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear", "/api/opciones",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
@@ -703,6 +705,8 @@ def ruta_variable(contexto, ruta: str):
             todos, momento = contexto.servicio().renglones_cotizaciones(f)
             return [r for r in todos if r.numero.strip() == numero], momento
         return renglones
+    if partes == ["api", "clientes", "nuevo"]:
+        return lambda qs, f: (contexto.servicio().edicion_clientes.plantilla_alta(), time.time())
     if len(partes) == 4 and partes[:2] == ["api", "clientes"] and partes[2].isdigit() and partes[3] == "campos":
         id_cliente = int(partes[2])
         return lambda qs, f: (contexto.servicio().edicion_clientes.campos(id_cliente), time.time())
@@ -1121,6 +1125,8 @@ def crear_manejador(contexto):
                     r = contexto.servicio().gestion_pedidos.cerrar(entero("id"), quien)
                 elif ruta == "/api/clientes/modificar":
                     r = contexto.servicio().edicion_clientes.modificar(entero("id"), datos.get("cambios"), quien)
+                elif ruta == "/api/clientes/crear":
+                    r = contexto.servicio().edicion_clientes.crear(datos.get("datos"), quien)
                 elif ruta == "/api/pedidos/crear":
                     if not opciones.leer()["pedidos_eliminar"]:
                         raise DatoInvalido("Crear pedidos desde la Herramienta está desactivado (Opciones de Pedidos). "
