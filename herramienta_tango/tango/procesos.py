@@ -19,6 +19,8 @@ DEPOSITOS = 2941
 CLIENTES = 2117             # tambien responde 2567
 PEDIDOS = 19845             # encabezados de pedidos de venta
 LISTAS_PRECIOS = 984
+PARTIDAS = 3457             # Stock > Movimientos > Mantenimiento de partidas > Modificacion de datos (STA08).
+                            # Trae el campo adicional CA_DESHABILITADA ("S"/"N"), creado en Tango el 08/12/2026
 
 # Consultas Live (endpoint api/GetApiLiveQueryData)
 LIVE_SALDOS_POR_PARTIDA = 17686

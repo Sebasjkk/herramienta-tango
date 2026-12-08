@@ -235,7 +235,7 @@
       const info = new Map();
       for (const a of arts.datos) info.set(a.codigo, { usa: a.usa_partidas, pp: a.punto_pedido, total: 0, lotesNeg: 0 });
       const dato = cod => { if (!info.has(cod)) info.set(cod, { usa: true, pp: 0, total: 0, lotesNeg: 0 }); return info.get(cod); };
-      for (const l of part.datos) { const x = dato(l.codigo_articulo); x.total += l.saldo; if (l.saldo < -EPS) x.lotesNeg++; }
+      for (const l of part.datos) { const x = dato(l.codigo_articulo); x.total += l.saldo; if (l.saldo < -EPS && !l.deshabilitada) x.lotesNeg++; }
       for (const s of porArt.datos) { const x = info.get(s.codigo_articulo); if (x && x.usa === false) x.total += s.saldo; }
       const todos = [...info.values()];
       const negs = todos.filter(x => x.total < -EPS || x.lotesNeg).length;

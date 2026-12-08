@@ -51,6 +51,9 @@ class SaldoPartida:
     vencimiento: str | None
     unidad: str
     saldo: float
+    # Campo adicional "Deshabilitada" de la partida en Tango (lote confundido, que no se usa mas).
+    # Tango no lo mira: la Herramienta lo usa para no mostrar ese lote en las listas.
+    deshabilitada: bool = False
 
     @classmethod
     def desde_tango(cls, x: dict) -> "SaldoPartida":

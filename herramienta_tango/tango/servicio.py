@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import replace
 from datetime import date
 from typing import Callable, TypeVar
 
@@ -191,10 +192,21 @@ class ServicioTango:
 
     # --------------------------------------------------------------- stock
     def saldos_por_partida(self, forzar: bool = False) -> tuple[list[SaldoPartida], float]:
-        return self._cacheado("saldos_partida", "saldos_partida", lambda: [
-            SaldoPartida.desde_tango(x)
-            for x in self._cliente.consulta_live(procesos.LIVE_SALDOS_POR_PARTIDA)
-        ], forzar)
+        def cargar():
+            saldos = [SaldoPartida.desde_tango(x) for x in self._cliente.consulta_live(procesos.LIVE_SALDOS_POR_PARTIDA)]
+            fuera = self._partidas_deshabilitadas()
+            return [replace(s, deshabilitada=True) if s.id_partida in fuera else s for s in saldos] if fuera else saldos
+        return self._cacheado("saldos_partida", "saldos_partida", cargar, forzar)
+
+    def _partidas_deshabilitadas(self) -> set:
+        """ID_STA08 de las partidas marcadas "Deshabilitada" (campo adicional) en Tango. Si no se puede
+        leer, ninguna: los saldos se muestran igual."""
+        try:
+            return {x.get("ID_STA08") for x in self._cliente.listar(procesos.PARTIDAS)
+                    if str(x.get("CA_DESHABILITADA") or "").strip().upper() in ("S", "SI", "1", "TRUE")}
+        except TangoError as e:
+            log.warning(f"No se pudieron leer las partidas deshabilitadas: {e}")
+            return set()
 
     def saldos_por_articulo(self, forzar: bool = False) -> tuple[list[SaldoArticulo], float]:
         """Saldo por articulo y deposito: sirve para los articulos que no llevan partidas."""
