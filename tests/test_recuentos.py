@@ -42,7 +42,7 @@ class TestRecuentos(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.reg = Recuentos(Path(self.tmp.name) / "recuentos.json")
-        self.id = self.reg.crear("Recuento diciembre", "Gustavo (10.0.0.5)")["id"]
+        self.id = self.reg.crear("Recuento diciembre", "Usuario (10.0.0.5)")["id"]
 
     def tearDown(self):
         self.tmp.cleanup()

@@ -43,8 +43,8 @@ class TestParaCargar(unittest.TestCase):
         return CotizacionesParaCargar(servicio or Servicio(), RegistroParaCargar(self.ruta))
 
     def test_guarda_con_importes_y_datos_de_tango(self):
-        c = self.pc().guardar(None, DATOS, "Fran (10.0.0.2)")
-        self.assertEqual((c["id"], c["estado"], c["creada_por"]), (1, "para_cargar", "Fran (10.0.0.2)"))
+        c = self.pc().guardar(None, DATOS, "Usuario (10.0.0.2)")
+        self.assertEqual((c["id"], c["estado"], c["creada_por"]), (1, "para_cargar", "Usuario (10.0.0.2)"))
         self.assertEqual(c["cliente"], {"codigo": "SCIPIO", "nombre": "AMG SCIPIONI"})      # nombre de Tango
         self.assertEqual(c["renglones"][0]["descripcion"], "BELT 1250X50")
         self.assertEqual([r["importe"] for r in c["renglones"]], [2417.8, 225.0])
@@ -72,13 +72,13 @@ class TestParaCargar(unittest.TestCase):
 
     def test_editar_cargar_reabrir_borrar(self):
         pc = self.pc()
-        c = pc.guardar(None, DATOS, "Fran")
-        c = pc.guardar(c["id"], {**DATOS, "renglones": [{**DATOS["renglones"][0], "cantidad": 12}]}, "Fran")
-        self.assertEqual((c["total"], c["modificada_por"], c["creada_por"]), (2901.36, "Fran", "Fran"))
+        c = pc.guardar(None, DATOS, "Usuario")
+        c = pc.guardar(c["id"], {**DATOS, "renglones": [{**DATOS["renglones"][0], "cantidad": 12}]}, "Usuario")
+        self.assertEqual((c["total"], c["modificada_por"], c["creada_por"]), (2901.36, "Usuario", "Usuario"))
         c = pc.marcar_cargada(c["id"], "ba9999", 77, "Gus")
         self.assertEqual((c["estado"], c["numero_tango"], c["id_tango"], c["cargada_por"]), ("cargada", "BA9999", 77, "Gus"))
         with self.assertRaises(PedidoInvalido):
-            pc.guardar(c["id"], DATOS, "Fran")                      # ya cargada: no se edita
+            pc.guardar(c["id"], DATOS, "Usuario")                      # ya cargada: no se edita
         with self.assertRaises(PedidoInvalido):
             pc.marcar_cargada(c["id"], "", None, "Gus")
         c = pc.reabrir(c["id"], "Gus")
@@ -92,7 +92,7 @@ class TestParaCargar(unittest.TestCase):
 
     def test_numero_tango_invalido(self):
         pc = self.pc()
-        c = pc.guardar(None, DATOS, "Fran")
+        c = pc.guardar(None, DATOS, "Usuario")
         with self.assertRaises(PedidoInvalido):
             pc.marcar_cargada(c["id"], "<script>", None, "Gus")
 

@@ -1043,7 +1043,7 @@ def cuenta_cliente(codigo: str) -> dict:
 # (CPA77) o son de Aduana cerca de la fecha del despacho, y en que cuentas contables
 # quedaron. No se sabe de antemano en que tabla guarda Tango las imputaciones de
 # Compras: se buscan las tablas CPA con columnas de cuenta y de comprobante, y se
-# muestra lo que tengan para esos comprobantes. Sirve para que Estela diga que cuentas
+# muestra lo que tengan para esos comprobantes. Sirve para decidir que cuentas
 # son costo (derechos, tasa de estadistica) y cuales no (IVA, percepciones).
 def _sql_aduana(q, carpeta8: str) -> dict:
     out: dict = {}

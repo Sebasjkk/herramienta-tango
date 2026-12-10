@@ -48,7 +48,7 @@ class TestMezclas(unittest.TestCase):
         self.tmp.cleanup()
 
     def crear(self, renglones, referencia="Remito 0001-00001234 · SCIPIO"):
-        return self.editor.crear(referencia, renglones, "Gustavo (10.0.0.5)")
+        return self.editor.crear(referencia, renglones, "Usuario (10.0.0.5)")
 
     def test_mezcla_de_tres_polvos(self):
         m = self.crear([{"articulo": "1000089", "partida": "2120564", "cantidad": "3,5"},
@@ -80,12 +80,12 @@ class TestMezclas(unittest.TestCase):
     def test_subir_y_borrar(self):
         a = self.crear([{"articulo": "1000089", "partida": "2120564", "cantidad": 1}])
         b = self.crear([{"articulo": "1PAR00001", "cantidad": 2}])
-        self.editor.marcar_subidas([a["id"]], "Estela")
+        self.editor.marcar_subidas([a["id"]], "Usuario")
         with self.assertRaisesRegex(PedidoInvalido, "ya se subió"):
-            self.editor.borrar(a["id"], "Estela")
-        self.editor.borrar(b["id"], "Estela")
+            self.editor.borrar(a["id"], "Usuario")
+        self.editor.borrar(b["id"], "Usuario")
         todas = self.editor.registro.todas()
-        self.assertEqual([(m["id"], m["estado"], m.get("subida_por")) for m in todas], [(1, "subida", "Estela")])
+        self.assertEqual([(m["id"], m["estado"], m.get("subida_por")) for m in todas], [(1, "subida", "Usuario")])
 
     def test_planilla_respeta_la_plantilla(self):
         self.crear([{"articulo": "1000089", "partida": "2120564", "cantidad": 3.5},

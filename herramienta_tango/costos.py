@@ -470,7 +470,7 @@ class Costos:
             self._guardar_directos(datos)
         return r
 
-    # -------------------------------------------------------------- para valorizar y para Gustavo
+    # -------------------------------------------------------------- para valorizar y para el inventario
     def costos_por_articulo(self) -> dict[str, list[dict]]:
         """codigo -> ingresos con costo (del mas nuevo al mas viejo): los calculos por carpeta y los
         costos cargados a mano. Con la misma fecha manda el que se cargo ultimo."""
@@ -514,7 +514,7 @@ class Costos:
         return por
 
     def vigentes(self) -> list[dict]:
-        """El costo de cada articulo segun su ultimo ingreso (lo que hoy usa la planilla de Gustavo)."""
+        """El costo de cada articulo segun su ultimo ingreso (lo que hoy usa la planilla de inventario)."""
         salida = []
         for codigo, ingresos in self.costos_por_articulo().items():
             u = ingresos[0]
@@ -727,7 +727,7 @@ def desde_planilla(hojas: dict[str, list[list]], carpetas: list[dict], codigos_t
     return salida
 
 
-# ------------------------------------------------------------------ Excel de costos (para Gustavo)
+# ------------------------------------------------------------------ Excel de costos (para el inventario)
 def excel_vigentes(vigentes: list[dict]) -> bytes:
     from . import xlsx
     n, t = "numero", "texto"

@@ -30,7 +30,7 @@ de la empresa consulte Tango sin conocer su API:
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
     GET /api/costos/<id>             un calculo con el costo de cada producto
     GET /costos/<id>.xlsx            ese calculo en Excel
-    GET /costos/vigentes.xlsx        costo de ingreso vigente de cada articulo (lo que usa el inventario de Gustavo)
+    GET /costos/vigentes.xlsx        costo de ingreso vigente de cada articulo (lo que usa la planilla de inventario)
     POST /api/costos/{vista-previa,guardar,borrar,importar}
     POST /api/costos/costo           {"codigo","costo","unidad": kg|lb|un,"fecha","carpeta","proveedor","nota","id"?} costo cargado a mano
     POST /api/costos/costo/borrar    {"id"}

@@ -446,19 +446,19 @@
   // Pedido anulado o cerrado sin remitir: tachado (se puede abrir igual) y el motivo al lado
   const tachado = p => { const sp = el("span", "sin-efecto"); const s = el("s"); s.append(link("Pedido " + p.numero, "/pedidos?ver=" + p.id)); sp.append(s, ` (${p.motivo})`); return sp; };
 
-  // Estado de cada paso (e: hecho | parcial | ahora | falta | no), el resumen y quien sigue
+  // Estado de cada paso (e: hecho | parcial | ahora | falta | no), el resumen y lo que sigue
   function circuito(c) {
     const r = circ && !(circ instanceof Error) ? circ.cotizaciones[c.id] : null;
     const vencida = c.estado === 2 && c.vigencia && c.vigencia < hoy;
     const P = PASOS.map(() => ({ e: "falta", det: "" }));
-    P[0] = { e: "hecho", fecha: c.fecha, quien: c.vendedor, det: `Se cotizó a ${c.cliente || c.codigo_cliente}${c.vigencia ? ", vigente hasta el " + fecha(c.vigencia) : ""}.` };
+    P[0] = { e: "hecho", fecha: c.fecha, det: `Se cotizó a ${c.cliente || c.codigo_cliente}${c.vigencia ? ", vigente hasta el " + fecha(c.vigencia) : ""}.` };
     if (c.estado === 5) return { pasos: P.slice(0, 1).concat([{ e: "hecho", nombre: "Anulada", det: "Se anuló en Tango: el circuito termina acá." }]),
                                  estado: "Anulada", que: "Se anuló en Tango.", quien: "", clase: "anulada" };
     if (!r) {   // todavia no se leyo el circuito (o fallo): solo lo que dice la cotizacion
       const ahora = pasada(c) ? 2 : 1;
-      P[1] = { e: pasada(c) ? "hecho" : "ahora", alerta: vencida, quien: "Cliente", det: pasada(c) ? "El cliente aceptó." : vencida ? "Venció sin OC del cliente." : "Esperando la OC del cliente." };
-      if (c.estado === 4) P[2] = { e: "hecho", quien: "Fran", det: "Tango la marca como pasada a pedido." };
-      if (c.estado === 3) P[2] = { e: "parcial", nombre: "Pedido parcial", quien: "Fran", det: "Tango la marca como pasada a pedido en parte: el resto sigue pendiente en la cotización." };
+      P[1] = { e: pasada(c) ? "hecho" : "ahora", alerta: vencida, det: pasada(c) ? "El cliente aceptó." : vencida ? "Venció sin OC del cliente." : "Esperando la OC del cliente." };
+      if (c.estado === 4) P[2] = { e: "hecho", det: "Tango la marca como pasada a pedido." };
+      if (c.estado === 3) P[2] = { e: "parcial", nombre: "Pedido parcial", det: "Tango la marca como pasada a pedido en parte: el resto sigue pendiente en la cotización." };
       return { pasos: P, estado: textoEstado(c), que: circ === null ? "Leyendo pedidos y remitos…" : "", quien: "", clase: claseEstado(c), actual: ahora };
     }
     const todos = r.pedidos;
@@ -479,28 +479,28 @@
     if (!peds.length && sinEfecto.length) {
       // Hubo pedido pero se cerro o anulo sin entregar nada: hay que hacer el nuevo
       const d2 = el("span"); d2.append(tachados(), ". Falta el pedido nuevo con lo que sí se puede remitir.");
-      P[1] = { e: "hecho", quien: "Cliente", det: ocs.length ? "OC " + ocs.join(", ") + "." : "El cliente aceptó." };
-      P[2] = { e: "ahora", alerta: true, quien: "Fran", fecha: sinEfecto[0].fecha, det: d2 };
+      P[1] = { e: "hecho", det: ocs.length ? "OC " + ocs.join(", ") + "." : "El cliente aceptó." };
+      P[2] = { e: "ahora", alerta: true, fecha: sinEfecto[0].fecha, det: d2 };
       const n = sinEfecto.map(p => p.numero).join(", ");
       return { pasos: P, estado: "Pedido sin efecto", que: `El pedido ${n} se ${sinEfecto[0].motivo === "anulado" ? "anuló" : "cerró"} sin entregar nada: falta el nuevo.`,
-               quien: "Fran · hacer el pedido nuevo", alerta: true, clase: "vencida", actual: 2 };
+               quien: "Hacer el pedido nuevo", alerta: true, clase: "vencida", actual: 2 };
     }
     if (!peds.length) {
-      P[1] = { e: "ahora", alerta: vencida, quien: "Cliente",
+      P[1] = { e: "ahora", alerta: vencida,
                det: pasada(c) ? "Tango la marca como procesada, pero no se encontró el pedido." : vencida ? "Venció sin que el cliente mandara la OC." : "Esperando que el cliente acepte y mande la OC." };
-      P[2] = { e: "falta", quien: "Fran", det: "Se hace cuando llega la OC." };
+      P[2] = { e: "falta", det: "Se hace cuando llega la OC." };
       if (pasada(c)) { estado = "Sin pedido encontrado"; que = "Tango dice que pasó a pedido, pero no se encontró cuál."; clase = "vencida"; alerta = true; }
-      else if (vencida) { estado = "Vencida sin OC"; que = "Venció sin respuesta del cliente."; quien = (c.vendedor || "Vendedor") + " · llamar o hacer una nueva"; clase = "vencida"; alerta = true; }
-      else { estado = "Esperando OC"; que = `Vigente hasta el ${fecha(c.vigencia)}.`; quien = "Cliente"; clase = "autorizada"; }
+      else if (vencida) { estado = "Vencida sin OC"; que = "Venció sin respuesta del cliente."; quien = "Llamar al cliente o hacer una nueva"; clase = "vencida"; alerta = true; }
+      else { estado = "Esperando OC"; que = `Vigente hasta el ${fecha(c.vigencia)}.`; quien = ""; clase = "autorizada"; }
       return { pasos: P, estado, que, quien, alerta, clase, actual: 1 };
     }
-    P[1] = { e: "hecho", quien: "Cliente", det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
+    P[1] = { e: "hecho", det: (ocs.length ? "OC " + ocs.join(", ") : "Los pedidos no tienen la OC cargada") +
              (r.renglones ? ` · pidió ${r.renglones_pedidos} de ${r.renglones} renglones${parcialRenglones ? " (el resto quedó sin pedir)" : ""}` : "") + "." };
     const dp = el("span");
     if (sinEfecto.length) dp.append(tachados(), " → ");
     dp.append(lista(peds, p => link("Pedido " + p.numero, "/pedidos?ver=" + p.id)), ".");
     if (pedidoParcial) dp.append(` Pedido parcial: ${resto}${vigente ? "; cuando el cliente los pida, va otro pedido desde la misma cotización" : " y la cotización ya venció"}.`);
-    P[2] = { e: pedidoParcial ? "parcial" : "hecho", fecha: peds[0].fecha, quien: "Fran", det: dp };
+    P[2] = { e: pedidoParcial ? "parcial" : "hecho", fecha: peds[0].fecha, det: dp };
     if (pedidoParcial) P[2].nombre = "Pedido parcial";
     const rems = r.remitos;
     const algo = r.entregado > 0 || rems.length > 0;
@@ -537,7 +537,7 @@
       df.append(pago === "pagada" ? "Está pagada: ya se puede entregar." :
                 pago === "debe" ? `Falta que el cliente pague${debe ? " (" + c.moneda + " " + fmtPrecio.format(debe) + " pendiente)" : ""}.` :
                 "No se pudo saber si está pagada: revisalo en la cuenta corriente del cliente.");
-      P[4] = { e: "hecho", alerta: pago === "debe", fecha: fsr.length ? fsr[0].fecha : null, quien: pago === "debe" ? "Cliente" : "", det: df };
+      P[4] = { e: "hecho", alerta: pago === "debe", fecha: fsr.length ? fsr[0].fecha : null, det: df };
       dr.append(pago === "pagada" ? " Ya está facturada y pagada: falta remitir." : " Ya está facturada: se remite cuando el cliente pague.");
     }
     const abiertos = peds.filter(p => p.estado === 1 || p.estado === 2);
@@ -547,15 +547,15 @@
                   "Los pedidos están cumplidos o cerrados." + (faltaResto ? ` Falta el resto de la cotización: ${resto}.` : pedidoParcial ? " Lo que no se pidió quedó solo en la cotización." : "") };
     const pct = r.pedido > 0 ? Math.round(r.entregado / r.pedido * 100) : 0;
     if (adelantada && P[3].e !== "hecho") {
-      if (pago === "pagada") { estado = "Pagada, falta entregar"; que = "El cliente ya pagó: hay que remitir."; quien = "Fran · remitir"; alerta = true; clase = "vencida"; }
-      else if (pago === "debe") { estado = "Esperando el pago"; que = "Se facturó antes de entregar: se remite cuando pague."; quien = "Cliente · pagar"; clase = "autorizada"; }
+      if (pago === "pagada") { estado = "Pagada, falta entregar"; que = "El cliente ya pagó: hay que remitir."; quien = "Remitir"; alerta = true; clase = "vencida"; }
+      else if (pago === "debe") { estado = "Esperando el pago"; que = "Se facturó antes de entregar: se remite cuando pague."; quien = ""; clase = "autorizada"; }
       else { estado = "Facturada, falta entregar"; que = "Se facturó antes de entregar: revisá si ya pagó."; clase = "autorizada"; }
       if (algo) que += ` Ya se entregaron ${fmt.format(r.entregado)} de ${fmt.format(r.pedido)}.`;
     }
     else if (P[3].e !== "hecho") { estado = algo ? `Entrega parcial (${pct}%)` : "Sin entregar"; que = algo ? `Faltan ${fmt.format(r.falta)} de ${fmt.format(r.pedido)}.` : "Pedido hecho, falta remitir."; clase = algo ? "vencida" : "autorizada"; }
     else if (sinFac.length) { estado = "Falta facturar"; que = `Remito ${sinFac.map(x => x.numero).join(", ")} sin factura.`; alerta = true; clase = "vencida"; }
     else if (abiertos.length) { estado = "Falta cerrar"; que = "Se entregó todo; el pedido sigue abierto en Tango."; clase = "autorizada"; }
-    else if (faltaResto) { estado = "Falta pedir el resto"; que = "Lo pedido se entregó y facturó."; quien = "Cliente"; clase = "autorizada"; }
+    else if (faltaResto) { estado = "Falta pedir el resto"; que = "Lo pedido se entregó y facturó."; quien = ""; clase = "autorizada"; }
     else { estado = "Cumplida"; que = "Entregada y facturada."; clase = "procesada"; }
     if (pedidoParcial) que += ` Pedido parcial: ${resto}.`;
     // El paso que sigue: el pedido parcial ya se hizo, lo que se mueve es el remito o la factura

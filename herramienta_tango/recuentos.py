@@ -415,7 +415,7 @@ def _celda(ref: str, valor, estilo: str | None) -> str:
 
 # Tango no deja sumar mercaderia a una partida que nacio de un despacho de importacion ("No puede
 # agregar mercaderia ya que la partida corresponde a un despacho de importacion"). Lo que sobra de esas
-# partidas entra a la partida generica de repuestos viejos (la nomenclatura que definio Fran); las
+# partidas entra a la partida generica de repuestos viejos (la nomenclatura que se definio); las
 # partidas reales no se tocan. Las salidas si pueden ir a la partida del despacho.
 PARTIDA_GENERICA = "HIST-PO000"
 # La plantilla de Tango acepta hasta 2 decimales en Cantidad ("El valor de la columna Cantidad esta

@@ -139,65 +139,65 @@ class TestEditor(unittest.TestCase):
         self.assertEqual(ls["METCO"]["moneda"], "$")
 
     def test_cambiar_precio_especial(self):
-        r = self.editor.cambiar_precio(1351, "250,5", "Gustavo", id_cliente=660)
+        r = self.editor.cambiar_precio(1351, "250,5", "Usuario", id_cliente=660)
         self.assertEqual(r["despues"]["especiales"][0]["precio"], 250.5)
         self.assertEqual(self.tango.renglones[1351]["PRECIO"], 0)          # el de lista no se toca
         cambio = self.registro.ultimos()[0]
-        self.assertEqual((cambio["quien"], cambio["accion"]), ("Gustavo", "cambiar precio"))
+        self.assertEqual((cambio["quien"], cambio["accion"]), ("Usuario", "cambiar precio"))
         self.assertEqual(cambio["antes"]["especiales"][0]["precio"], 241.78)
 
     def test_cambiar_precio_de_lista(self):
-        self.editor.cambiar_precio(10, 4, "Gustavo")
+        self.editor.cambiar_precio(10, 4, "Usuario")
         self.assertEqual(self.tango.renglones[10]["PRECIO"], 4)
 
     def test_precio_invalido(self):
         for malo in ("abc", -1):
             with self.assertRaises(PedidoInvalido):
-                self.editor.cambiar_precio(10, malo, "Gustavo")
+                self.editor.cambiar_precio(10, malo, "Usuario")
         self.assertEqual(self.tango.escrituras, [])
 
     def test_agregar_a_lista_de_cliente_va_como_especial(self):
-        r = self.editor.agregar_articulo(6, "1000125", 100, "Gustavo")
+        r = self.editor.agregar_articulo(6, "1000125", 100, "Usuario")
         nuevo = self.tango.renglones[r["id"]]
         self.assertEqual(nuevo["PRECIO"], 0)
         self.assertEqual([(c["COD_CLIENT"], c["PRECIO"]) for c in nuevo["GVA13"]], [("SCIPIO", 100)])
 
     def test_agregar_a_lista_general_va_como_precio_de_lista(self):
-        r = self.editor.agregar_articulo(1, "1000125", 7.5, "Gustavo")
+        r = self.editor.agregar_articulo(1, "1000125", 7.5, "Usuario")
         nuevo = self.tango.renglones[r["id"]]
         self.assertEqual((nuevo["PRECIO"], nuevo["GVA13"]), (7.5, []))
 
     def test_agregar_repetido_o_inexistente(self):
         with self.assertRaises(PedidoInvalido):
-            self.editor.agregar_articulo(6, "0039812", 1, "Gustavo")
+            self.editor.agregar_articulo(6, "0039812", 1, "Usuario")
         with self.assertRaises(PedidoInvalido):
-            self.editor.agregar_articulo(6, "NO-EXISTE", 1, "Gustavo")
+            self.editor.agregar_articulo(6, "NO-EXISTE", 1, "Usuario")
 
     def test_quitar_saca_primero_los_especiales(self):
-        self.editor.quitar_articulo(1351, "Gustavo")
+        self.editor.quitar_articulo(1351, "Usuario")
         self.assertNotIn(1351, self.tango.renglones)
         self.assertEqual(self.tango.escrituras, [("actualizar", 20091, 1351, 0), ("borrar", 20091, 1351)])
 
     def test_crear_lista(self):
-        r = self.editor.crear_lista("nuevo cliente", "US$", "Gustavo")
+        r = self.editor.crear_lista("nuevo cliente", "US$", "Usuario")
         self.assertEqual((r["numero"], r["nombre"]), (11, "NUEVO CLIENTE"))
         creada = self.tango.listas[r["id"]]
         self.assertFalse(creada["MON_CTE"])
         with self.assertRaises(PedidoInvalido):
-            self.editor.crear_lista("Nuevo Cliente", "$", "Gustavo")      # nombre repetido
+            self.editor.crear_lista("Nuevo Cliente", "$", "Usuario")      # nombre repetido
         with self.assertRaises(PedidoInvalido):
-            self.editor.crear_lista("OTRA", "$", "Gustavo", numero=10)    # numero repetido
+            self.editor.crear_lista("OTRA", "$", "Usuario", numero=10)    # numero repetido
 
     def test_eliminar_lista_asignada_no_se_puede(self):
         with self.assertRaises(PedidoInvalido):
-            self.editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            self.editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertIn(6, self.tango.listas)
 
     def test_eliminar_lista(self):
         editor = EditorPrecios(self.tango, ServicioFalso(), self.registro)
         with self.assertRaises(PedidoInvalido):
-            editor.eliminar_lista(6, "SCIPI", "Gustavo")                  # nombre mal escrito
-        r = editor.eliminar_lista(6, "scipio", "Gustavo")
+            editor.eliminar_lista(6, "SCIPI", "Usuario")                  # nombre mal escrito
+        r = editor.eliminar_lista(6, "scipio", "Usuario")
         self.assertEqual(r["articulos_quitados"], 2)
         self.assertNotIn(6, self.tango.listas)
         self.assertFalse(any(x["ID_GVA10"] == 6 for x in self.tango.renglones.values()))
@@ -230,23 +230,23 @@ class TestEditor(unittest.TestCase):
         self.tango.pedidos[24]["ID_GVA10"] = 6                                # el pedido 37 usa SCIPIO
         antes = len(self.tango.renglones)
         with self.assertRaisesRegex(PedidoInvalido, "1 pedido en Tango.*37.*No se tocó nada"):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertEqual((len(self.tango.renglones), self.tango.escrituras), (antes, []))
         # Anulado: ya no frena de antemano. Si Tango rechaza por pedidos, no se toca nada.
         self.tango.pedidos[24]["ESTADO"] = 5
         self.tango.rechazar_borrar_lista = "No es posible eliminar el registro porque existen datos relacionados en Pedidos."
         with self.assertRaisesRegex(TangoError, "No se tocó nada.*Depuración de pedidos"):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertEqual(len(self.tango.renglones), antes)
         # Cotizaciones (o cualquier otro comprobante): tambien frena sin tocar nada
         self.tango.rechazar_borrar_lista = ("No es posible eliminar el registro porque existen datos relacionados "
                                             "en Cotizaciones de Ventas.")
         with self.assertRaisesRegex(TangoError, "Cotizaciones de Ventas. No se tocó nada"):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertEqual(len(self.tango.renglones), antes)
         # Si Tango la deja borrar, se borra con sus articulos
         self.tango.rechazar_borrar_lista = ""
-        editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+        editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertNotIn(6, self.tango.listas)
         self.assertFalse(any(r["ID_GVA10"] == 6 for r in self.tango.renglones.values()))
 
@@ -257,10 +257,10 @@ class TestEditor(unittest.TestCase):
         originales = {r["COD_ARTICU"]: (r["PRECIO"], [c["PRECIO"] for c in r["GVA13"]])
                       for r in self.tango.renglones.values() if r["ID_GVA10"] == 6}
         with self.assertRaises(TangoError):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertFalse(any(r["ID_GVA10"] == 6 for r in self.tango.renglones.values()))   # quedo vacia
         copia = next(c for c in self.registro.ultimos() if c["accion"] == "eliminar lista")
-        editor.restaurar_lista(copia["fecha"], "SCIPIO", "Gustavo")
+        editor.restaurar_lista(copia["fecha"], "SCIPIO", "Usuario")
         for _ in range(200):
             if not editor.estado_restauracion()["corriendo"]:
                 break
@@ -270,7 +270,7 @@ class TestEditor(unittest.TestCase):
         ahora = {r["COD_ARTICU"]: (r["PRECIO"], [c["PRECIO"] for c in r["GVA13"]])
                  for r in self.tango.renglones.values() if r["ID_GVA10"] == 6}
         self.assertEqual(ahora, originales)
-        editor.restaurar_lista(copia["fecha"], "SCIPIO", "Gustavo")         # otra vez: no duplica
+        editor.restaurar_lista(copia["fecha"], "SCIPIO", "Usuario")         # otra vez: no duplica
         for _ in range(200):
             if not editor.estado_restauracion()["corriendo"]:
                 break
@@ -281,7 +281,7 @@ class TestEditor(unittest.TestCase):
         editor = EditorPrecios(self.tango, ServicioFalso(), self.registro)
         self.tango.rechazar_borrar_lista = "La lista tiene comprobantes asociados"
         with self.assertRaisesRegex(TangoError, "comprobantes asociados.*quitado 2 de sus 2.*eliminala desde Tango"):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")
         self.assertIn(6, self.tango.listas)
         error, copia = self.registro.ultimos()[:2]
         self.assertEqual(error["accion"], "error al eliminar lista")
@@ -323,10 +323,10 @@ class TestEditor(unittest.TestCase):
         tango.fichas[309].update(ID_GVA10=6, NRO_LISTA=10)                 # AERARG usa SCIPIO
         editor = EditorPrecios(tango, ServicioConFichas(), self.registro)
         with self.assertRaisesRegex(PedidoInvalido, "AEROLINEAS ARG"):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo")                  # sin lista nueva: se niega
+            editor.eliminar_lista(6, "SCIPIO", "Usuario")                  # sin lista nueva: se niega
         with self.assertRaises(PedidoInvalido):
-            editor.eliminar_lista(6, "SCIPIO", "Gustavo", reasignar_a=6)   # la misma no vale
-        r = editor.eliminar_lista(6, "SCIPIO", "Gustavo", reasignar_a=1)
+            editor.eliminar_lista(6, "SCIPIO", "Usuario", reasignar_a=6)   # la misma no vale
+        r = editor.eliminar_lista(6, "SCIPIO", "Usuario", reasignar_a=1)
         self.assertEqual(r["clientes_reasignados"], ["AEROLINEAS ARG"])
         self.assertEqual((tango.fichas[309]["ID_GVA10"], tango.fichas[309]["NRO_LISTA"]), (1, 1))
         self.assertNotIn(6, tango.listas)
@@ -334,7 +334,7 @@ class TestEditor(unittest.TestCase):
         self.assertEqual(acciones[:2], ["eliminar lista", "asignar lista"])
 
     def test_asignar_lista_a_cliente(self):
-        r = self.editor.asignar_lista(6, 309, "Estela")
+        r = self.editor.asignar_lista(6, 309, "Usuario")
         ficha = self.tango.fichas[309]
         self.assertEqual((ficha["ID_GVA10"], ficha["NRO_LISTA"]), (6, 10))
         self.assertEqual(ficha["DIRECCION_ENTREGA"], [{"ID": 1}])        # se manda la ficha entera
@@ -342,13 +342,13 @@ class TestEditor(unittest.TestCase):
         c = self.registro.ultimos()[0]
         self.assertEqual((c["accion"], c["cliente"], c["lista_anterior"], c["lista"]), ("asignar lista", "AERARG", "METCO", "SCIPIO"))
         n = len(self.tango.escrituras)
-        self.assertTrue(self.editor.asignar_lista(6, 309, "Estela")["sin_cambios"])   # ya la tiene: no escribe
+        self.assertTrue(self.editor.asignar_lista(6, 309, "Usuario")["sin_cambios"])   # ya la tiene: no escribe
         self.assertEqual(len(self.tango.escrituras), n)
         with self.assertRaises(PedidoInvalido):
-            self.editor.asignar_lista(6, 999, "Estela")                   # cliente que no existe
+            self.editor.asignar_lista(6, 999, "Usuario")                   # cliente que no existe
 
     def test_crear_lista_para_un_cliente(self):
-        r = self.editor.crear_lista("aerarg", "US$", "Estela", id_cliente=309)
+        r = self.editor.crear_lista("aerarg", "US$", "Usuario", id_cliente=309)
         self.assertEqual(self.tango.fichas[309]["ID_GVA10"], r["id"])
         self.assertEqual(self.tango.fichas[309]["NRO_LISTA"], r["numero"])
         self.assertEqual(r["asignada"]["anterior"], "METCO")
@@ -402,7 +402,7 @@ class TestServidorPrecios(unittest.TestCase):
     def test_circuito(self):
         # Cualquiera de la red modifica; el nombre (si lo hay) va al registro con la IP
         estado, d = self._pedir("/api/precios/cambiar", {"renglon": 1351, "precio": 260, "cliente": 660},
-                                {"X-Nombre": "Gustavo%20Ruiz"})
+                                {"X-Nombre": "Usuario%20Dos"})
         self.assertEqual(estado, 200, d)
         self.assertEqual(self.tango.renglones[1351]["GVA13"][0]["PRECIO"], 260)
         estado, d = self._pedir("/api/precios/cambiar", {"renglon": 1351, "precio": "x", "cliente": 660})
@@ -410,7 +410,7 @@ class TestServidorPrecios(unittest.TestCase):
         estado, d = self._pedir("/api/listas/6")
         self.assertEqual(d["datos"]["cliente"]["codigo"], "SCIPIO")
         estado, d = self._pedir("/api/precios/cambios")
-        self.assertEqual(d["datos"][0]["quien"], "Gustavo Ruiz (127.0.0.1)")
+        self.assertEqual(d["datos"][0]["quien"], "Usuario Dos (127.0.0.1)")
         estado, d = self._pedir("/api/listas/asignar", {"lista": 6, "cliente": 309})
         self.assertEqual(estado, 200, d)
         self.assertEqual(self.tango.fichas[309]["NRO_LISTA"], 10)

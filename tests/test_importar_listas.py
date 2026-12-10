@@ -45,7 +45,7 @@ def excel(hojas: dict) -> bytes:
 
 
 CABECERA = ["Lista", "Cliente", "Razón social", "Artículo", "Descripción", "UM", "Precio USD", "Cargar",
-            "Precio corregido (Fran)", "Observaciones"]
+            "Precio corregido", "Observaciones"]
 LIBRO = {
     "Resumen": [["Concepto", "Valor"], ["Clientes", 2]],
     "Listas": [["Nro lista", "Descripción", "Cliente"], [10, "SCIPIO", "SCIPIO"], [24, "AERARG", "AERARG"]],
@@ -110,7 +110,7 @@ class TestImportador(unittest.TestCase):
 
     def test_carga_completa(self):
         plan = self.imp.analizar(excel(LIBRO))
-        self.imp.aplicar(plan["id"], "Estela", actualizar_distintos=True, saltear_observaciones=False)
+        self.imp.aplicar(plan["id"], "Usuario", actualizar_distintos=True, saltear_observaciones=False)
         fin = self.esperar()
         self.assertEqual(fin["errores"], [])
         self.assertEqual(fin["hechos"], fin["total"])
@@ -126,14 +126,14 @@ class TestImportador(unittest.TestCase):
         self.assertEqual((r["COD_ARTICU"], r["GVA13"][0]["PRECIO"], r["GVA13"][0]["ID_GVA14"]), ("1PAR00001", 12.5, 309))
         # el plan no se puede aplicar dos veces, y repetir la importacion no duplica
         with self.assertRaises(PedidoInvalido):
-            self.imp.aplicar(plan["id"], "Estela", True, False)
+            self.imp.aplicar(plan["id"], "Usuario", True, False)
         otra = self.imp.analizar(excel(LIBRO))
         self.assertEqual(otra["resumen"]["agregar"], 0)
         self.assertEqual(otra["resumen"]["distinto"], 0)
 
     def test_saltear_observaciones_y_sin_actualizar(self):
         plan = self.imp.analizar(excel(LIBRO))
-        self.imp.aplicar(plan["id"], "Estela", actualizar_distintos=False, saltear_observaciones=True)
+        self.imp.aplicar(plan["id"], "Usuario", actualizar_distintos=False, saltear_observaciones=True)
         self.esperar()
         self.assertEqual(self.tango.renglones[1352]["GVA13"][0]["PRECIO"], 241.78)    # no se toco
 

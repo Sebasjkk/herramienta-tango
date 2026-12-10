@@ -137,18 +137,18 @@
         <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
         <p class="explica" id="explica"></p>
         <p class="circuito" id="circuito" hidden><b>El circuito:</b>
-          <span>1 Pedido al proveedor <span class="quien">· Fran</span></span><span class="flecha" aria-hidden="true">→</span>
-          <span>2 Factura del proveedor <span class="quien">· Estela</span></span><span class="flecha" aria-hidden="true">→</span>
-          <span>3 Despacho <span class="quien">· Estela</span></span><span class="flecha" aria-hidden="true">→</span>
-          <span>4 Partidas en stock <span class="quien">· Fran / Gustavo</span></span><span class="flecha" aria-hidden="true">→</span>
-          <span>5 Costo <span class="quien">· Estela</span></span><span class="flecha" aria-hidden="true">→</span>
-          <span>6 Cerrar la carpeta <span class="quien">· Estela</span></span></p>
+          <span>1 Pedido al proveedor</span><span class="flecha" aria-hidden="true">→</span>
+          <span>2 Factura del proveedor</span><span class="flecha" aria-hidden="true">→</span>
+          <span>3 Despacho</span><span class="flecha" aria-hidden="true">→</span>
+          <span>4 Partidas en stock</span><span class="flecha" aria-hidden="true">→</span>
+          <span>5 Costo</span><span class="flecha" aria-hidden="true">→</span>
+          <span>6 Cerrar la carpeta</span></p>
       </div>
       <div class="contenido-car" id="contenido">
         <div class="col-lista" id="col-lista" aria-live="polite"></div>
         <section class="detalle" id="detalle" aria-live="polite"></section>
       </div>
-      <p class="pie">El circuito de cada carpeta: 1 Pedido al proveedor (Fran) → 2 Factura del proveedor (Estela) → 3 Despacho (Estela) → 4 Partidas en stock (Fran / Gustavo) → 5 Costo (Estela) → 6 Cerrar la carpeta (Estela).<br><br>Esta pantalla solo consulta: se lee de las carpetas de importación de Tango (cabecera, renglones y despachos) y de lo cargado en Costos. Los precios son los del proveedor, sin gastos de importación. Las cantidades de la carpeta están en la unidad de compra; «En camino» las pasa a la unidad de stock.</p>
+      <p class="pie">El circuito de cada carpeta: 1 Pedido al proveedor → 2 Factura del proveedor → 3 Despacho → 4 Partidas en stock → 5 Costo → 6 Cerrar la carpeta.<br><br>Esta pantalla solo consulta: se lee de las carpetas de importación de Tango (cabecera, renglones y despachos) y de lo cargado en Costos. Los precios son los del proveedor, sin gastos de importación. Las cantidades de la carpeta están en la unidad de compra; «En camino» las pasa a la unidad de stock.</p>
     </div>
   </div>
 </div>
@@ -186,14 +186,14 @@
   const desc = cod => (arts.get(cod) || {}).desc || "";
   const um = cod => unidad((arts.get(cod) || {}).um);
   // ---------------------------------------------------------------- el circuito de cada carpeta
-  // Los pasos de una importacion en Sianco y quien hace cada uno
+  // Los pasos de una importacion en Sianco
   const PASOS = [
-    { id: "pedido", nombre: "Pedido", largo: "Pedido al proveedor", quien: "Fran" },
-    { id: "factura", nombre: "Factura", largo: "Factura del proveedor", quien: "Estela" },
-    { id: "despacho", nombre: "Despacho", largo: "Despacho", quien: "Estela" },
-    { id: "stock", nombre: "En stock", largo: "Partidas en stock", quien: "Fran / Gustavo" },
-    { id: "costo", nombre: "Costo", largo: "Costo: flete, derechos y gastos", quien: "Estela" },
-    { id: "cerrada", nombre: "Cerrada", largo: "Cerrar la carpeta en Tango", quien: "Estela" },
+    { id: "pedido", nombre: "Pedido", largo: "Pedido al proveedor" },
+    { id: "factura", nombre: "Factura", largo: "Factura del proveedor" },
+    { id: "despacho", nombre: "Despacho", largo: "Despacho" },
+    { id: "stock", nombre: "En stock", largo: "Partidas en stock" },
+    { id: "costo", nombre: "Costo", largo: "Costo: flete, derechos y gastos" },
+    { id: "cerrada", nombre: "Cerrada", largo: "Cerrar la carpeta en Tango" },
   ];
   let costos = null;          // calculos guardados en Costos; null = todavia no se leyeron o no se pudo
   let costosError = false;
@@ -210,7 +210,7 @@
   const calculosDe = c => costos ? costos.filter(k => (k.carpeta && k.carpeta === c.id) || (!k.carpeta && sinCerosIzq(k.carpeta_corto) === c.corto)) : null;
   const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
 
-  // Para cada carpeta: en que estado esta cada paso, en que grupo va, que falta y quien lo hace.
+  // Para cada carpeta: en que estado esta cada paso, en que grupo va, que falta y que hay que hacer.
   // e: hecho | parcial (empezado) | falta | nose (no se pudo saber)
   const cacheCircuito = new Map();
   function circuito(c) {
@@ -266,26 +266,26 @@
     if (c.cerrada) r = { grupo: "fin", estado: "Terminada", falta: "Cerrada en Tango.", quien: "" };
     else if (c.sin_movimiento) r = { grupo: "viejas", estado: "Sin movimiento",
       falta: `Sigue abierta en Tango, pero no se mueve desde el ${fecha(c.ultimo_movimiento)}. No se cuenta como mercadería en camino.`,
-      quien: "Estela · ver si se espera algo; si no, cerrarla en Tango", persona: "estela" };
+      quien: "Ver si se espera algo; si no, cerrarla en Tango" };
     else if (sinPartida) r = { grupo: "algo", estado: "Partida sin número", alerta: true, paso: "stock",
-      falta: p.stock.det, quien: "Fran / Gustavo · poner el número de partida", persona: "fran" };
+      falta: p.stock.det, quien: "Poner el número de partida" };
     else if (llegoAlgo && costos && !costoCompleto) r = { grupo: "algo", estado: "Falta el costo", alerta: true, paso: "costo", accion: "costo",
-      falta: incompletos.length ? p.costo.det : "Llegó mercadería y todavía no se cargó su costo.", quien: "Estela · cargarlo en Costos", persona: "estela" };
+      falta: incompletos.length ? p.costo.det : "Llegó mercadería y todavía no se cargó su costo.", quien: "Cargarlo en Costos" };
     else if (llegoTodo) r = { grupo: "algo", estado: "Lista para cerrar", alerta: true, paso: "cerrada",
-      falta: costoCompleto ? "Llegó todo y el costo está completo." : "Llegó todo.", quien: "Estela · cerrar la carpeta en Tango", persona: "estela" };
+      falta: costoCompleto ? "Llegó todo y el costo está completo." : "Llegó todo.", quien: "Cerrar la carpeta en Tango" };
     else if (llegoDhl) r = { grupo: "algo", estado: env.etapa === "llego" ? "Llegó a Argentina" : "Pasó la aduana", alerta: true, paso: "despacho",
       falta: `Según DHL (${env.guia}), ${env.etapa === "llego" ? "llegó a Argentina" : env.etapa === "liberado" ? "ya se liberó en la aduana" : "ya se entregó"}`
         + `${env.ultimo && env.ultimo.fecha ? " el " + fechaDhl(env.ultimo.fecha) : ""}. Todavía no se cargó el despacho en Tango.`,
-      quien: "Estela · cargar el despacho", persona: "estela" };
+      quien: "Cargar el despacho" };
     else if (enPuerto) r = { grupo: "algo", estado: "Llegó a puerto", alerta: true, paso: "despacho",
       falta: `Según el embarque cargado en Tango, llegó a puerto el ${fecha(enPuerto)}. Todavía no se cargó el despacho.`,
-      quien: "Estela · cargar el despacho", persona: "estela" };
+      quien: "Cargar el despacho" };
     else if (llegoAlgo) r = { grupo: "espera", estado: `Llegó una parte (${a}%)`, paso: "despacho",
-      falta: "Falta que llegue el resto.", quien: "Estela · cargar el despacho cuando llegue" };
+      falta: "Falta que llegue el resto.", quien: "Cargar el despacho cuando llegue" };
     else if (!sinFactura || env || embs.length) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
-      falta: env || embs.length ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Estela · cargar el despacho cuando llegue" };
+      falta: env || embs.length ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Cargar el despacho cuando llegue" };
     else r = { grupo: "espera", estado: "Esperando la factura", paso: "factura",
-      falta: "Pedido hecho; falta la factura del proveedor.", quien: "Estela · cargarla en la carpeta cuando llegue" };
+      falta: "Pedido hecho; falta la factura del proveedor.", quien: "Cargarla en la carpeta cuando llegue" };
     r.pasos = p;
     cacheCircuito.set(c, r);
     return r;
@@ -296,10 +296,6 @@
     carpetas: [
       { id: "algo", titulo: "Necesitan algo", f: c => circuito(c).grupo === "algo",
         ayuda: "Carpetas en las que alguien de Sianco tiene que hacer algo: poner la partida, cargar el costo o cerrarla." },
-      { id: "estela", titulo: "Le toca a Estela", f: c => circuito(c).grupo === "algo" && circuito(c).persona === "estela",
-        ayuda: "Cargar el costo de lo que llegó o cerrar la carpeta en Tango." },
-      { id: "fran", titulo: "Le toca a Fran o Gustavo", f: c => circuito(c).grupo === "algo" && circuito(c).persona === "fran",
-        ayuda: "Despachos que entraron sin número de partida." },
       { id: "espera", titulo: "Esperando al proveedor", f: c => circuito(c).grupo === "espera",
         ayuda: "Pedidas, facturadas o en viaje: todavía falta que llegue mercadería. No hay nada para hacer hasta que llegue." },
       { id: "viejas", titulo: "Viejas para revisar", f: c => circuito(c).grupo === "viejas",
@@ -458,7 +454,7 @@
     }
     if (!lista.length) {
       col.replaceChildren(el("p", "aviso", !datos.carpetas.length ? "Tango no tiene carpetas de importación."
-        : filtro === "algo" || filtro === "estela" || filtro === "fran" ? "No hay nada pendiente en este grupo." : "No hay carpetas en este grupo."));
+        : filtro === "algo" ? "No hay nada pendiente en este grupo." : "No hay carpetas en este grupo."));
     } else {
       const ul = el("ul", "lista-car");
       for (const c of lista) {
@@ -510,7 +506,7 @@
         }
         medio.append(det);
         const der = el("div", "der");
-        der.append(p.fecha ? fecha(p.fecha) : (p.e === "hecho" ? "" : estadoTxt), el("br"), x.quien);
+        der.append(p.fecha ? fecha(p.fecha) : (p.e === "hecho" ? "" : estadoTxt));
         li.append(punto, medio, der);
       }
       ol.append(li);

@@ -130,7 +130,7 @@
       </details>
       <details class="tarjeta aduana" id="aduana">
         <summary>Impuestos de Aduana de una carpeta (prueba)</summary>
-        <p class="explica">Muestra los comprobantes de proveedor atados a una carpeta y los de Aduana cercanos a la fecha del despacho, con las cuentas contables en que quedaron. Sirve para comparar con el Excel de Estela y decidir qué cuentas son costo (derechos, tasa de estadística) y cuáles no (IVA, percepciones). Solo lectura.</p>
+        <p class="explica">Muestra los comprobantes de proveedor atados a una carpeta y los de Aduana cercanos a la fecha del despacho, con las cuentas contables en que quedaron. Sirve para comparar con el Excel de costos y decidir qué cuentas son costo (derechos, tasa de estadística) y cuáles no (IVA, percepciones). Solo lectura.</p>
         <form id="aduana-form" class="aduana-form">
           <label>Carpeta <input id="aduana-nro" inputmode="numeric" pattern="[0-9]*" placeholder="979" required></label>
           <button type="submit" class="boton">Consultar</button>
@@ -426,7 +426,7 @@
       sec("Proveedores que parecen Aduana", tablaCruda(d.proveedores_aduana));
       sec("Comprobantes atados a la carpeta (CPA77)", tablaCruda(d.cpa77), d.cpa77_error || "");
       sec("Comprobantes de proveedor encontrados (CPA04)", tablaCruda(d.comprobantes),
-          (d.comprobantes_error ? d.comprobantes_error + " " : "") + "Los de CPA77 más los de Aduana hasta 60 días antes o después del despacho. Estela puede reconocer el suyo por el número.");
+          (d.comprobantes_error ? d.comprobantes_error + " " : "") + "Los de CPA77 más los de Aduana hasta 60 días antes o después del despacho. El correcto se reconoce por el número.");
       const tablas = Object.keys(d.imputaciones || {});
       if (!tablas.length) frag.append(el("p", "nota", "No se encontraron renglones con cuenta contable para estos comprobantes."));
       for (const t of tablas) sec(`Renglones con cuenta contable: ${t}`, tablaCruda(d.imputaciones[t]));

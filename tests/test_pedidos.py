@@ -76,8 +76,8 @@ class TestPedidos(unittest.TestCase):
         t = TangoFalso()
         e = EditorPedidos(t, Servicio(), self.registro)
         with self.assertRaisesRegex(PedidoInvalido, "escribí su número: 31"):
-            e.eliminar(7, "13", "Fran")
-        e.eliminar(7, "0031", "Fran")
+            e.eliminar(7, "13", "Usuario")
+        e.eliminar(7, "0031", "Usuario")
         self.assertNotIn(7, t.datos[19845])
         self.assertEqual(self.registro.ultimos()[0]["copia"]["NRO_PEDIDO"], " 0000000000031")
 
@@ -85,7 +85,7 @@ class TestPedidos(unittest.TestCase):
         t = TangoFalso(rechazar="Su licencia no incluye el uso del API de Transacciones Tango Ventas.")
         e = EditorPedidos(t, Servicio(), self.registro)
         with self.assertRaisesRegex(TangoError, "pedido 31: .*licencia"):
-            e.eliminar(7, "31", "Fran")
+            e.eliminar(7, "31", "Usuario")
         self.assertIn(7, t.datos[19845])
         self.assertEqual([c["accion"] for c in self.registro.ultimos()], ["error al eliminar pedido", "eliminar pedido"])
 

@@ -129,7 +129,7 @@ class TestRegistro(unittest.TestCase):
         self.assertEqual(len(self.reg.todos()), 1)
         with self.assertRaises(PedidoInvalido):
             self.reg.uno(b["id"])
-        # Excel para Gustavo y del calculo
+        # Excel para Usuario y del calculo
         self.assertTrue(costos.excel_vigentes(self.reg.vigentes()).startswith(b"PK"))
         self.assertTrue(costos.excel_calculo(self.reg.uno(a["id"])).startswith(b"PK"))
 
@@ -138,11 +138,11 @@ class TestRegistro(unittest.TestCase):
         antes = {x["codigo"]: x["costo_stock"] for x in self.reg.vigentes()}["1000092"]
         # un articulo que no tiene carpeta, por libra: queda por kg (x 2,205 como la planilla)
         a = self.reg.cargar_costo({"codigo": "1000125", "descripcion": "METCO 130", "costo": "34,28", "unidad": "lb",
-                                   "fecha": "2026-11-20", "carpeta": "979", "proveedor": "Oerlikon"}, "Fran")
+                                   "fecha": "2026-11-20", "carpeta": "979", "proveedor": "Oerlikon"}, "Usuario")
         self.assertAlmostEqual(a["costo_stock"], 34.28 * 2.205)
         self.assertEqual((a["unidad_stock"], a["unidad_compra"], a["antes"]), ("kg", "lb", None))
         # uno que ya tenia costo de carpeta, con el codigo con ceros adelante: el mas nuevo manda
-        b = self.reg.cargar_costo({"codigo": "01000092", "costo": 200, "unidad": "un"}, "Fran")
+        b = self.reg.cargar_costo({"codigo": "01000092", "costo": 200, "unidad": "un"}, "Usuario")
         self.assertEqual(b["fecha"], date.today().isoformat())
         v = {x["codigo"]: x for x in self.reg.vigentes()}
         self.assertNotIn("01000092", v)

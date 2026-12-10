@@ -3,7 +3,7 @@ Importar listas de precios desde un Excel.
 
 Formato (el de "Listas_de_precios_69_clientes.xlsx", 19/11/2026):
   - hoja de precios: Lista, Cliente, Artículo, Precio USD, Cargar (SÍ/NO),
-    Precio corregido (Fran), Observaciones. Una fila por cliente + artículo.
+    Precio corregido, Observaciones. Una fila por cliente + artículo.
   - hoja "Listas" (opcional): Nro lista, Descripción, Cliente.
 
 Se respeta el esquema de las listas de cliente que ya hay en Tango: precio de

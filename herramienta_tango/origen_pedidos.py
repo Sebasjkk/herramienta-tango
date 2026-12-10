@@ -1,7 +1,7 @@
 """
 Cotizacion de origen de cada pedido, y que paso con cada cotizacion: a que pedido (o pedidos) fue,
 que renglones quedaron afuera y cuanto se entrego. Sirve para las entregas parciales por OC: el
-cliente acepta parte de una cotizacion (lo que hay en stock), Fran hace el pedido solo con eso y
+cliente acepta parte de una cotizacion (lo que hay en stock), se hace el pedido solo con eso y
 lo demas queda en la cotizacion.
 
 Solo lectura. El vinculo se busca en este orden:
