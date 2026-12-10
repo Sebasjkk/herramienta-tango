@@ -304,7 +304,7 @@ h2 { letter-spacing: -0.02em; font-weight: 600; }
 @media (min-width: 960px) { .cabecera { padding-top: 30px; padding-bottom: 18px; } h1 { font-size: 1.9rem; } }
 
 /* Barra con el buscador: queda pegada arriba al bajar (con vidrio, para que se vea el fondo) */
-.barra { position: sticky; top: 0; z-index: 5; padding: 8px 0 12px; margin: 0 -10px; padding-left: 10px; padding-right: 10px;
+.barra { position: sticky; top: var(--alto-franja, 0px); z-index: 5; padding: 8px 0 12px; margin: 0 -10px; padding-left: 10px; padding-right: 10px;
   background: color-mix(in srgb, var(--zinc) 62%, transparent); -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
   border-radius: 0 0 16px 16px; }
 .buscador { position: relative; }

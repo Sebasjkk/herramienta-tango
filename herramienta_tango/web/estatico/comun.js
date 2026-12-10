@@ -1121,6 +1121,31 @@ window.HT = (() => {
     explicaEnFiltros();
     revisarEstado();
     precargarPantallas();
+    medirBarras();
+  }
+
+  // Lo que queda pegado arriba al bajar (el aviso de conexion y la barra del buscador) tiene alto
+  // variable: pestañas, filtros abiertos, ancho de la ventana. Se mide y se deja en variables CSS
+  // para que la barra vaya debajo del aviso y las fichas de la derecha debajo de la barra, sin taparse.
+  //   --alto-franja: alto del aviso de conexion (0 si no se ve)
+  //   --alto-barra:  donde termina la barra (aviso + barra)
+  function medirBarras() {
+    const raiz = document.documentElement.style;
+    const medir = () => {
+      const franja = document.querySelector(".franja-conexion");
+      const hf = franja && franja.offsetParent !== null ? franja.offsetHeight : 0;
+      const barra = document.querySelector(".barra");
+      const hb = barra && barra.offsetParent !== null ? barra.offsetHeight : 0;
+      raiz.setProperty("--alto-franja", hf + "px");
+      raiz.setProperty("--alto-barra", (hf + hb) + "px");
+    };
+    medir();
+    if ("ResizeObserver" in window) {
+      const ro = new ResizeObserver(medir);
+      const observar = () => document.querySelectorAll(".franja-conexion, .barra").forEach(x => ro.observe(x));
+      observar();
+    }
+    window.addEventListener("resize", medir);
   }
 
   // Pasar de una pantalla a otra sin esperar: al apoyar el mouse sobre el menu (o tocarlo)

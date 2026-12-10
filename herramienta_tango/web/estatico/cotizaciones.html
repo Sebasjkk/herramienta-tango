@@ -50,7 +50,7 @@
 
   @media (min-width: 960px) {
     .contenido-cot { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px; align-items: start; }
-    .detalle { position: sticky; top: 130px; max-height: calc(100vh - 146px); overflow-y: auto; }
+    .detalle { position: sticky; top: calc(var(--alto-barra, 130px) + 8px); max-height: calc(100vh - var(--alto-barra, 130px) - 24px); overflow-y: auto; }   /* --alto-barra: comun.js */
   }
   @media (max-width: 959px) {
     .contenido-cot.viendo .col-lista { display: none; }

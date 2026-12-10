@@ -12,7 +12,7 @@
 <script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
   .conf-grilla { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 16px; align-items: start; }
-  .conf-columna { display: grid; gap: 16px; }
+  .conf-columna { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }   /* minmax: que una tarjeta ancha no estire la columna (en el celular se salia de la pantalla) */
   @media (max-width: 1099px) { .conf-grilla { grid-template-columns: minmax(0, 1fr); } }
   .conf-grilla .tarjeta, .conf-form.tarjeta { padding: 20px 22px; }
   .tarjeta h2 { font-size: 1.02rem; margin: 0 0 4px; }
@@ -30,7 +30,9 @@
   .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
   /* Filas de ajustes */
-  .fila { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 0; }
+  /* En pantallas angostas el boton baja debajo del texto en vez de salirse de la tarjeta */
+  .fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 13px 0; }
+  .fila > .fila-texto { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
   .fila:not(:first-of-type) { border-top: 1px solid var(--linea-suave); }
   .fila[hidden] + .fila { border-top: 0; }
   .fila-texto strong { display: block; font-weight: 600; }

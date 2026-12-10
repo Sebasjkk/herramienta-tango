@@ -259,13 +259,6 @@
   const { $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, fecha, unidad, pedir, textoError, cajaError } = HT;
   const EC = window.EtiquetaCodigo;
   HT.iniciar("buscar");
-  // Alto real de la barra pegada arriba, para que no tape el comienzo de la ficha del artículo
-  {
-    const barra = document.querySelector(".barra");
-    const medir = () => document.documentElement.style.setProperty("--alto-barra",
-      Math.ceil(barra.offsetHeight + (parseFloat(getComputedStyle(barra).top) || 0)) + "px");
-    if (barra) { medir(); if ("ResizeObserver" in window) new ResizeObserver(medir).observe(barra); window.addEventListener("resize", medir); }
-  }
 
   const PAGINA = 60;            // filas que se dibujan de entrada; "Mostrar más" suma otra tanda
   let mostrar = PAGINA;
