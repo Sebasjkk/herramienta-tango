@@ -60,6 +60,8 @@
   .envio-dhl .envio p { margin: 0 0 4px; }
   .eventos-dhl { margin: 6px 0 0; padding-left: 18px; font-size: .88rem; color: var(--tinta-2, inherit); }
   .leyenda-dhl { font-size: .75rem; opacity: .75; }
+  .guia-dhl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
+  .guia-dhl .campo { flex: 1 1 220px; min-width: 0; }
   .que-falta.alerta { border-color: var(--ambar-borde); background: var(--ambar-suave); }
   .que-falta .tit { font-size: .8rem; font-weight: 600; color: var(--plomo); }
   .que-falta.alerta .tit { color: var(--ambar); }
@@ -195,7 +197,7 @@
   ];
   let costos = null;          // calculos guardados en Costos; null = todavia no se leyeron o no se pudo
   let costosError = false;
-  // Seguimiento de DHL (dhl.py): {configurado, leyenda, carpetas: {id: [envio]}}; null = todavia no se leyo
+  // Seguimiento de DHL (dhl.py): {configurado, leyenda, carpetas: {id: [envio]}, cargadas: {id: [guia]}}; null = todavia no se leyo
   let dhlDatos = null;
   const ORDEN_DHL = ["preparando", "en_viaje", "llego", "liberado", "entregado"];
   const enviosDe = c => (dhlDatos && dhlDatos.carpetas && dhlDatos.carpetas[c.id]) || [];
@@ -332,14 +334,43 @@
   }
 
   // Envios de DHL de la carpeta: estado, ultimo evento y los eventos
+  // La guia se carga aca (queda en la Herramienta del servidor); las carpetas de Tango no se tocan
+  function formGuiaDhl(c) {
+    const f = el("form", "guia-dhl");
+    const inp = el("input", "campo");
+    inp.value = ((dhlDatos.cargadas || {})[c.id] || []).join(" ");
+    inp.placeholder = "Guía de DHL, por ejemplo K675562";
+    inp.setAttribute("aria-label", "Guía de DHL"); inp.spellcheck = false; inp.autocomplete = "off";
+    const btn = el("button", "boton", "Guardar"); btn.type = "submit";
+    const msg = el("span", "nota");
+    f.append(inp, btn, msg);
+    f.addEventListener("submit", async e => {
+      e.preventDefault();
+      btn.disabled = true; msg.textContent = "Guardando y consultando a DHL…";
+      try {
+        const d = (await HT.escribir("/api/dhl/guia", { carpeta: c.id, guias: inp.value })).datos || {};
+        if (d.seguimiento) dhlDatos = d.seguimiento;
+        else dhlDatos.cargadas = Object.assign({}, dhlDatos.cargadas, { [c.id]: d.guias || [] });
+        cacheCircuito.clear(); render();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo guardar."; btn.disabled = false;
+      }
+    });
+    return f;
+  }
+
   function seccionDhl(c) {
-    if (!dhlDatos || !dhlDatos.configurado || c.cerrada) return null;
-    const envs = enviosDe(c);
+    if (!dhlDatos || c.cerrada || c.sin_movimiento) return null;
+    const envs = dhlDatos.configurado ? enviosDe(c) : [];
     const s = el("section", "seccion envio-dhl"); s.append(el("h3", "", "Envío DHL"));
+    s.append(formGuiaDhl(c));
+    if (!dhlDatos.configurado) {
+      s.append(el("p", "nota", "Falta la clave de DHL en Configuración: la guía queda guardada y se consulta cuando esté."));
+      return s;
+    }
     if (!envs.length) {
-      if (c.despachos.length || c.sin_movimiento) return null;
-      s.append(el("p", "nota", "Sin guía anotada. Para seguirla acá, escribí la guía de DHL (por ejemplo K675562 o PIAC49480) "
-        + "en Observaciones o en una leyenda de la carpeta en Tango."));
+      s.append(el("p", "nota", "Escribí la guía de DHL de este envío (la del aviso de llegada o de myDHLi: K675562 por avión, "
+        + "PIAC49480 por barco) y tocá Guardar. Si son varias, separalas con un espacio."));
       return s;
     }
     for (const x of envs) {

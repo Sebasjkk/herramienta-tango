@@ -70,6 +70,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
     GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
+    POST /api/dhl/guia               {"carpeta": id, "guias": "K675562 ..."}  guias de la carpeta (vacio: se borran); en el servidor
     POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); se guarda en el servidor
     GET /api/importaciones           carpetas de importacion y, por articulo, en camino y precio de compra (base, solo lectura)
     GET /api/articulos/<codigo>/movimientos    ultimos movimientos de stock (base, solo lectura)
@@ -200,7 +201,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
-             "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave",
+             "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave", "/api/dhl/guia",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
@@ -265,7 +266,7 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 
 # Lo de DHL (la clave y su estado) vive en la Herramienta del servidor, que es la que consulta a DHL;
 # desde cualquier otra PC se ve y se carga igual, reenviandole el pedido.
-RUTAS_DHL = {"/api/dhl", "/api/dhl/clave"}
+RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 
 
 def _a_json(valor) -> object:
@@ -613,6 +614,9 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Faltante borrado", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/faltantes"
     if ruta == "/api/faltantes/importar":
         return "stock", "Faltantes importados del Excel", f"«{texto('nombre')}» · {r.get('nuevos', 0)} nuevos", "/faltantes"
+    if ruta == "/api/dhl/guia":
+        return "importaciones", "Guía de DHL " + ("cargada" if r.get("guias") else "borrada"), \
+            f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones"
     if ruta == "/api/dhl/clave":
         return "sistema", "Clave de DHL " + ("cargada" if r.get("configurado") else "borrada"), "", ""
     if ruta == "/api/opciones":
@@ -1220,6 +1224,20 @@ def crear_manejador(contexto):
                         raise DatoInvalido(str(e)) from None
                     r = {"configurado": dhl.configurado(), "api": dhl.api_actual()}
                     log.info(f"DHL: {quien} {'cargó' if r['configurado'] else 'borró'} la clave")
+                elif ruta == "/api/dhl/guia":
+                    from .. import base_tango, dhl
+                    if not base_tango.es_servidor():
+                        raise DatoInvalido("Las guías de DHL se guardan en la Herramienta del servidor de Tango y no se pudo llegar a ella.")
+                    try:
+                        guias = dhl.guardar_guias(texto("carpeta"), texto("guias"))
+                    except ValueError as e:
+                        raise DatoInvalido(str(e)) from None
+                    try:
+                        seguimiento = base_tango.dhl_seguimiento(False)
+                    except base_tango.BaseNoDisponible:
+                        seguimiento = None
+                    r = {"guias": guias, "seguimiento": seguimiento}
+                    log.info(f"DHL: {quien} cargó en la carpeta {texto('carpeta')} las guías {guias}")
                 elif ruta == "/api/opciones":
                     try:
                         r = opciones.cambiar(texto("clave"), datos.get("valor"))

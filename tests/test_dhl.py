@@ -104,6 +104,19 @@ class TestConsultas(unittest.TestCase):
         self.assertEqual(list(r["carpetas"]), ["1"])
         self.assertTrue(r["configurado"])
 
+    def test_guias_cargadas_en_la_herramienta(self):
+        self.assertEqual(dhl.guardar_guias("7", "dhl k675562 y PIAC49480"), ["K675562", "PIAC49480"])
+        self.assertEqual(dhl.guias_cargadas(), {"7": ["K675562", "PIAC49480"]})
+        with self.assertRaises(ValueError):
+            dhl.guardar_guias("7", "no es una guia")
+        carpetas = [{"id": "7", "guias": ["K675562"]}, {"id": "8", "guias": []}]
+        with mock.patch.object(dhl, "_pedir", lambda g, k: _respuesta(["APT"])):
+            r = dhl.seguimiento(carpetas)
+        self.assertEqual([x["guia"] for x in r["carpetas"]["7"]], ["K675562", "PIAC49480"])   # sin repetir
+        self.assertEqual(r["cargadas"], {"7": ["K675562", "PIAC49480"]})
+        self.assertEqual(dhl.guardar_guias("7", " "), [])
+        self.assertEqual(dhl.guias_cargadas(), {})
+
     def test_sin_clave(self):
         with mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_DHL_KEY": ""}):
             self.assertFalse(dhl.configurado())

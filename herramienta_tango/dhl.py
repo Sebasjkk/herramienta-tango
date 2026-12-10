@@ -1,8 +1,9 @@
 """
 Seguimiento de envios de DHL Global Forwarding (lo que se ve en myDHLi) para las carpetas de importacion.
 
-La guia de DHL (housebill: K675562 por avion, PIAC49480 por barco) se anota en la carpeta de Tango,
-en Observaciones o en una leyenda. Con eso la Herramienta del servidor consulta a DHL y muestra en
+La guia de DHL (housebill: K675562 por avion, PIAC49480 por barco) se carga en la Herramienta, en la
+carpeta (Importaciones), y queda en dhl_guias.json del servidor: las carpetas de Tango no se modifican.
+Si la carpeta ya trae la guia en Observaciones o en una leyenda, tambien se toma. Con eso la Herramienta del servidor consulta a DHL y muestra en
 Importaciones si el envio ya llego a Argentina o ya paso la aduana, aunque todavia no se haya cargado
 el despacho en Tango.
 
@@ -61,6 +62,47 @@ def guias_en(texto: str) -> list[str]:
         if g not in vistas:
             vistas.append(g)
     return vistas
+
+
+# ------------------------------------------------------------------ guias cargadas en la Herramienta
+_guias_demo: dict[str, list[str]] = {}
+
+
+def _ruta_guias():
+    return config.CARPETA / "dhl_guias.json"
+
+
+def guias_cargadas() -> dict[str, list[str]]:
+    """{id_carpeta: [guias]} cargadas a mano en la Herramienta."""
+    if _demo():
+        return dict(_guias_demo)
+    try:
+        datos = json.loads(_ruta_guias().read_text(encoding="utf-8"))
+        return {str(k): [str(g) for g in v] for k, v in datos.items() if isinstance(v, list)}
+    except (FileNotFoundError, json.JSONDecodeError, OSError, AttributeError):
+        return {}
+
+
+def guardar_guias(carpeta: str, texto: str) -> list[str]:
+    """Reemplaza las guias cargadas de la carpeta por las que haya en el texto (vacio: se borran)."""
+    carpeta = str(carpeta or "").strip()
+    if not carpeta:
+        raise ValueError("Falta la carpeta.")
+    guias = guias_en(texto)
+    if (texto or "").strip() and not guias:
+        raise ValueError("No parece una guía de DHL: es una letra y 6 números (K675562) o 4 letras y números (PIAC49480).")
+    with _lock:
+        todas = guias_cargadas()
+        if guias:
+            todas[carpeta] = guias
+        else:
+            todas.pop(carpeta, None)
+        if _demo():
+            _guias_demo.clear()
+            _guias_demo.update(todas)
+        else:
+            _ruta_guias().write_text(json.dumps(todas, ensure_ascii=False), encoding="utf-8")
+    return guias
 
 
 # ------------------------------------------------------------------ clave
@@ -371,14 +413,17 @@ def consultar(guia: str, forzar: bool = False, ahora: float | None = None, pedir
 
 
 def seguimiento(carpetas: list[dict], forzar: bool = False) -> dict:
-    """{id_carpeta: [estado de cada guia]} de las carpetas abiertas que tienen guia anotada."""
-    res = {"configurado": configurado(), "leyenda": LEYENDA, "carpetas": {}}
+    """{id_carpeta: [estado de cada guia]} de las carpetas abiertas con guia (de Tango o cargada aca).
+    cargadas: {id_carpeta: [guias]} cargadas en la Herramienta, para mostrarlas en la carpeta."""
+    cargadas = guias_cargadas()
+    res = {"configurado": configurado(), "leyenda": LEYENDA, "carpetas": {}, "cargadas": cargadas}
     if not res["configurado"]:
         return res
     for c in carpetas:
-        if c.get("cerrada") or c.get("sin_movimiento") or not c.get("guias"):
+        guias = list(dict.fromkeys(list(c.get("guias") or []) + cargadas.get(str(c.get("id")), [])))
+        if c.get("cerrada") or c.get("sin_movimiento") or not guias:
             continue
-        res["carpetas"][c["id"]] = [consultar(g, forzar) for g in c["guias"]]
+        res["carpetas"][c["id"]] = [consultar(g, forzar) for g in guias]
     return res
 
 

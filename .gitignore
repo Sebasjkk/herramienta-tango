@@ -3,6 +3,7 @@ config.ini
 token.dat
 dhl.dat
 dhl_seguimiento.json
+dhl_guias.json
 *.log
 *.log.*
 # Salidas de PyInstaller y Python
