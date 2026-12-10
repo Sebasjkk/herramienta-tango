@@ -84,6 +84,19 @@
   .seccion { border-top: 1px solid var(--linea); margin: 16px -18px 0; padding: 14px 18px 6px; }
   .seccion h3 { font-size: .95rem; margin: 0 0 8px; }
   .invoice .tabla-envoltura { overflow-x: auto; }
+  .inv-mal { color: var(--ambar) !important; font-weight: 600; }
+  .inv-bien { color: var(--verde) !important; }
+  /* Envios: una tarjeta por carpeta con lo que dice DHL */
+  .lista-env { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .env { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 6px 20px; background: var(--papel); border: 1px solid var(--linea);
+    border-radius: var(--radio); padding: 13px 16px; }
+  .env .guia { font-weight: 700; font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+  .env .sub { display: block; font-size: .86rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .env .ruta { display: block; margin-top: 4px; }
+  .env .der { display: grid; gap: 3px; align-content: start; justify-items: end; text-align: right; }
+  .env .cuando { font-weight: 600; }
+  .env a { color: inherit; }
+  @media (max-width: 759px) { .env { grid-template-columns: 1fr; } .env .der { justify-items: start; text-align: left; } }
   .invoice .tabla td { vertical-align: top; }
   .invoice .sub { display: block; color: var(--plomo); font-size: .8rem; }
   .invoice .mal { color: var(--ambar); font-weight: 700; }
@@ -165,11 +178,14 @@
   "use strict";
   const { $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, fecha, unidad, pedir, cajaError } = HT;
   const params = new URLSearchParams(location.search);
-  const vista = params.get("vista") === "camino" ? "camino" : "carpetas";
-  HT.iniciar(vista === "camino" ? "en-camino" : "carpetas");
-  document.title = (vista === "camino" ? "En camino" : "Carpetas de importación") + " | Herramienta Sianco";
-  $("titulo").textContent = vista === "camino" ? "En camino" : "Carpetas de importación";
-  if (vista === "camino") $("q").placeholder = "Artículo, carpeta o proveedor";
+  // Envios (lo primero), Carpetas (?vista=carpetas o ?ver=<id>) y En camino por articulo (?vista=camino)
+  const vista = ["camino", "carpetas", "envios"].includes(params.get("vista")) ? params.get("vista")
+    : params.get("ver") || params.get("q") ? "carpetas" : "envios";
+  const TITULOS = { camino: "En camino", carpetas: "Carpetas de importación", envios: "Envíos" };
+  HT.iniciar(vista === "camino" ? "en-camino" : vista);
+  document.title = TITULOS[vista] + " | Herramienta Sianco";
+  $("titulo").textContent = TITULOS[vista];
+  if (vista !== "carpetas") $("q").placeholder = vista === "camino" ? "Artículo, carpeta o proveedor" : "Guía, carpeta, proveedor o artículo";
 
   const EPS = 0.0001;
   let datos = null;                  // { carpetas, articulos }
@@ -178,8 +194,8 @@
   let elegida = params.get("ver") || null;
   let abiertaInicial = false;
   // El filtro elegido queda recordado (uno para Carpetas y otro para En camino)
-  const claveFiltro = vista === "camino" ? "fc" : "f";
-  const recordada = HT.vista({ [claveFiltro]: vista === "camino" ? "todo" : "algo" });
+  const claveFiltro = { camino: "fc", carpetas: "f", envios: "fe" }[vista];
+  const recordada = HT.vista({ [claveFiltro]: { camino: "todo", carpetas: "algo", envios: "camino" }[vista] });
   let filtro = recordada.valores[claveFiltro];
 
   const conFalta = c => c.renglones.some(r => r.falta > EPS);
@@ -309,6 +325,15 @@
       { id: "fin", titulo: "Terminadas", f: c => c.cerrada, ayuda: "Carpetas cerradas en Tango: ya no se espera nada de ellas." },
       { id: "todas", titulo: "Todas", f: () => true, ayuda: "Todas las carpetas de importación de Tango." },
     ],
+    envios: [
+      { id: "camino", titulo: "En viaje", f: x => x.grupo === "camino",
+        ayuda: "Lo que ya salió o está por salir del proveedor, con dónde está según DHL y cuándo llega." },
+      { id: "llego", titulo: "Llegaron", f: x => x.grupo === "llego",
+        ayuda: "Ya llegaron a Argentina (o están en la aduana) y todavía no se cargó el despacho en Tango." },
+      { id: "sin-guia", titulo: "Sin guía", f: x => x.grupo === "sin-guia",
+        ayuda: "Carpetas con mercadería por llegar que no tienen guía de DHL ni embarque en Tango: cargá la guía en la carpeta para seguirlas." },
+      { id: "todos", titulo: "Todos", f: () => true, ayuda: "Todas las carpetas abiertas con mercadería por llegar." },
+    ],
     camino: [
       { id: "todo", titulo: "Todo lo que viene", f: () => true, ayuda: "Lo pedido en carpetas abiertas que todavía no se nacionalizó, por artículo y en unidad de stock." },
       { id: "sin-stock", titulo: "Sin stock hoy", f: x => !(stock.get(x.cod) > EPS), ayuda: "Artículos que hoy no tienen stock en Central y vienen en camino." },
@@ -331,7 +356,9 @@
       };
       Promise.all([pedir("/api/stock/partidas", forzar), pedir("/api/stock/articulos", forzar)]).then(([a, b]) => indexStock(a, b), () => {});
     }
-    if (vista === "carpetas") {
+    if (vista !== "camino") {
+      // Los invoices leidos de cada carpeta (guardados en el servidor): se comparan solos con Tango
+      pedir("/api/importaciones/invoices", forzar).then(d => { invoices = d.datos || {}; render(); }, () => {});
       // Lo cargado en Costos dice si el paso 5 esta hecho. Si no se puede leer, la pantalla igual anda.
       pedir("/api/costos", forzar).then(d => { costos = d.datos.calculos || []; costosError = false; cacheCircuito.clear(); render(); },
         () => { costosError = true; cacheCircuito.clear(); render(); });
@@ -398,7 +425,7 @@
 
   // Invoice del proveedor (la «Factura comercial» de myDHLi, escaneada): se lee con el OCR de Windows
   // y se compara renglon por renglon con la carpeta en Tango (SAP = codigo de articulo).
-  const invoices = new Map();
+  let invoices = null;        // {id_carpeta: invoice leido}; null = todavia no se leyo
   function compararInvoice(c, inv) {
     const porCod = new Map(c.renglones.map(r => [sinCerosIzq(r.codigo), r]));
     const vistos = new Set();
@@ -417,10 +444,19 @@
     const faltan = c.renglones.filter(r => !vistos.has(sinCerosIzq(r.codigo)));
     return { filas, faltan };
   }
+  // Resumen del control para las listas: null si la carpeta no tiene invoice cargado
+  function controlInvoice(c) {
+    const inv = invoices && invoices[c.id];
+    if (!inv) return null;
+    const { filas, faltan } = compararInvoice(c, inv);
+    const n = filas.filter(f => f.problemas.length).length;
+    return { mal: n > 0, texto: n ? `Invoice: ${plural(n, "diferencia", "diferencias")} con Tango` : faltan.length ? "Invoice: coincide (llegó una parte)" : "Invoice: coincide con Tango" };
+  }
+
   function seccionInvoice(c) {
     if (c.cerrada) return null;
     const s = el("section", "seccion invoice"); s.append(el("h3", "", "Invoice del proveedor"));
-    const inv = invoices.get(c.id);
+    const inv = invoices && invoices[c.id];
     const fila = el("p", "nota");
     const b = el("button", "boton-texto", inv ? "Cargar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
     fila.append(b, inv ? "" : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada SAP, cantidad y precio con la carpeta en Tango.");
@@ -433,8 +469,8 @@
         HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
         try {
           const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
-          const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name })).datos;
-          invoices.set(c.id, { ...d, archivo: f.name });
+          const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name, carpeta: c.id })).datos;
+          invoices = { ...(invoices || {}), [c.id]: { ...d, archivo: d.archivo || f.name } };
           HT.avisar(`Invoice leído: ${plural(d.items.length, "renglón", "renglones")}.`, null, 4);
           s.replaceWith(seccionInvoice(c));
         } catch (e) { HT.avisar(e.message, null, 10); b.disabled = false; b.textContent = "Controlar con el invoice (PDF)"; }
@@ -473,7 +509,15 @@
     }
     tabla.append(thead, tb);
     const env = el("div", "tabla-envoltura"); env.append(tabla); s.append(env);
-    const pie = el("p", "nota", `Leído de «${inv.archivo}» con el reconocimiento de texto de Windows: si algo no coincide, mirá el PDF antes de corregir Tango. `);
+    const pie = el("p", "nota", `Leído de «${inv.archivo}»${inv.cargado ? " el " + fecha(inv.cargado.slice(0, 10)) : ""} con el reconocimiento de texto de Windows. `
+      + "Se compara solo con lo que hay hoy en Tango cada vez que se abre la carpeta. Si algo no coincide, mirá el PDF antes de corregir Tango. ");
+    const borrar = el("button", "boton-texto", "Borrar"); borrar.type = "button";
+    borrar.addEventListener("click", async () => {
+      if (!confirm("¿Borrar el invoice cargado en esta carpeta?")) return;
+      try { await HT.escribir("/api/importaciones/invoice/borrar", { carpeta: c.id }); const n = { ...invoices }; delete n[c.id]; invoices = n; s.replaceWith(seccionInvoice(c)); }
+      catch (e) { HT.avisar(e.message, null, 8); }
+    });
+    pie.append(borrar, " ");
     const exp = HT.botonExportar(() => HT.exportar(`Invoice ${inv.numero || ""} - carpeta ${c.numero_corto || c.id}`,
       [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Control"]],
       [...filas.map(({ x, problemas }) => [x.sap, desc(x.sap) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", x.po || "",
@@ -533,6 +577,7 @@
   function render() {
     if (!datos) { if (!$("col-lista").querySelector(".error")) $("col-lista").replaceChildren(HT.esqueleto(6)); return; }
     if (vista === "camino") return renderCamino();
+    if (vista === "envios") return renderEnvios();
     // El circuito queda en el "?" de la pantalla (cada carpeta ya muestra sus pasos)
     const ts = tokens($("q").value);
     const coincide = c => !ts.length || ts.every(t => norm([c.numero, c.corto, c.proveedor, c.referencia,
@@ -560,6 +605,8 @@
         const der = el("span");
         der.append(el("span", claseEstado(c), r.estado), el("span", "falta-txt", r.falta));
         if (r.quien) der.append(el("span", "quien-txt", r.quien));
+        const ci = controlInvoice(c);
+        if (ci) der.append(el("span", "quien-txt " + (ci.mal ? "inv-mal" : "inv-bien"), ci.texto));
         b.append(izq, dibujarPasos(c, "pasos"), der);
         b.setAttribute("aria-label", `Carpeta ${c.corto}, ${c.proveedor || "sin proveedor"}: ${r.estado}`);
         b.addEventListener("click", () => {
@@ -615,7 +662,7 @@
     const r = circuito(c);
     const t = el("article", "tarjeta ficha");
     const volver = el("button", "boton chico volver", "‹ Todas las carpetas"); volver.type = "button";
-    volver.addEventListener("click", () => { if (location.hash === "#car") history.back(); else { $("contenido").classList.remove("viendo"); elegida = null; history.replaceState(null, "", "/importaciones"); render(); } });
+    volver.addEventListener("click", () => { if (location.hash === "#car") history.back(); else { $("contenido").classList.remove("viendo"); elegida = null; history.replaceState(null, "", "/importaciones?vista=carpetas"); render(); } });
     const cab = el("div", "ficha-cab");
     const izq = el("div");
     izq.append(el("span", claseEstado(c), r.estado), el("h2", "", "Carpeta " + c.numero),
@@ -715,6 +762,75 @@
   }
 
   // ---------------------------------------------------------------- en camino (por articulo)
+  // Envios: cada carpeta abierta con mercaderia por llegar, con lo que dice DHL (o el embarque de Tango)
+  function envioCarpeta(c) {
+    const env = envioDe(c);
+    const embs = c.embarques || [];
+    const guias = [...new Set([...(c.guias || []), ...((dhlDatos && dhlDatos.cargadas && dhlDatos.cargadas[c.id]) || [])])];
+    const puerto = embs.map(e => e.fecha_puerto).filter(Boolean).sort().pop() || null;
+    let grupo;
+    if (env) grupo = ["llego", "liberado", "entregado"].includes(env.etapa) ? "llego" : "camino";
+    else if (puerto && puerto <= hoyIso()) grupo = "llego";
+    else if (guias.length || embs.length) grupo = "camino";
+    else grupo = "sin-guia";
+    return { c, env, embs, guias, puerto, grupo, errores: enviosDe(c).filter(x => !x.ok) };
+  }
+
+  function renderEnvios() {
+    $("contenido").classList.remove("contenido-car");
+    $("detalle").replaceChildren();
+    const ts = tokens($("q").value);
+    const base = datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && conFalta(c)).map(envioCarpeta)
+      .filter(x => !ts.length || ts.every(t => norm([x.c.numero, x.c.corto, x.c.proveedor, x.c.referencia, ...x.guias,
+        ...x.c.renglones.map(r => r.codigo + " " + desc(r.codigo))].join(" ")).includes(t)));
+    dibujarFiltros(base);
+    const orden = x => x.env ? (x.env.llegada || x.env.llegada_estimada || "9") : (x.puerto || "9" + (x.c.fecha || ""));
+    const lista = base.filter(FILTROS.envios.find(x => x.id === filtro).f).sort((a, b) => orden(a).localeCompare(orden(b)));
+    const col = $("col-lista");
+    const frag = document.createDocumentFragment();
+    if (dhlDatos && !dhlDatos.configurado)
+      frag.append(el("p", "aviso", "Todavía no está la clave de DHL: se ven las guías cargadas y los embarques de Tango. Cuando DHL la apruebe (Configuración), acá aparece dónde está cada envío y cuándo llega."));
+    if (!lista.length) {
+      frag.append(el("p", "aviso", base.length ? "No hay envíos en este grupo." : "No hay mercadería por llegar: ninguna carpeta abierta tiene algo pendiente."));
+      col.replaceChildren(frag); return;
+    }
+    const ul = el("ul", "lista-env");
+    for (const x of lista) ul.append(tarjetaEnvio(x));
+    frag.append(ul);
+    if (dhlDatos && dhlDatos.configurado) frag.append(el("p", "nota leyenda-dhl", dhlDatos.leyenda || "Delivered by Deutsche Post DHL Group"));
+    col.replaceChildren(frag);
+  }
+
+  function tarjetaEnvio(x) {
+    const { c, env, embs, guias, puerto } = x;
+    const li = el("li", "env");
+    const izq = el("div");
+    const tit = el("div", "guia", env ? "Guía " + env.guia : guias.length ? "Guía " + guias.join(", ")
+      : embs.length ? "Embarque " + (embs[0].conocimiento || embs[0].id) : "Sin guía");
+    izq.append(tit);
+    const car = el("a", "sub"); car.href = "/importaciones?ver=" + encodeURIComponent(c.id);
+    car.textContent = `Carpeta ${c.corto} · ${c.proveedor || "Sin proveedor"} · ${plural(c.renglones.length, "artículo", "artículos")} · ${c.moneda || ""} ${fmtPrecio.format(total(c))}`;
+    izq.append(car);
+    if (env && (env.origen || env.destino)) izq.append(el("span", "sub ruta", [env.origen, env.destino].filter(Boolean).join(" → ") + (env.modo ? ` · ${env.modo === "AIR" ? "aéreo" : env.modo === "OCEAN" ? "marítimo" : env.modo.toLowerCase()}` : "")));
+    else if (embs.length) { const e = embs[0]; izq.append(el("span", "sub ruta", [e.puerto_carga, e.puerto_destino].filter(Boolean).join(" → ") + (e.barco ? " · " + e.barco : ""))); }
+    if (env && env.ultimo && env.ultimo.texto) izq.append(el("span", "sub", `Último: ${env.ultimo.texto}${env.ultimo.lugar ? " · " + env.ultimo.lugar : ""}${env.ultimo.fecha ? " · " + fechaDhl(env.ultimo.fecha) : ""}`));
+    for (const e of x.errores) izq.append(el("span", "sub", `${e.guia}: ${e.error}`));
+    if (!env && guias.length && !x.errores.length) izq.append(el("span", "sub", dhlDatos && dhlDatos.configurado ? "Consultando a DHL…" : "Se sigue sola cuando esté la clave de DHL."));
+    const der = el("div", "der");
+    const etapa = env ? env.texto + (env.demorado ? " · demorado" : "") : x.grupo === "llego" ? "Llegó a puerto" : x.grupo === "camino" ? "En viaje" : "Sin datos del envío";
+    der.append(el("span", "etiqueta-estado " + (x.grupo === "llego" ? "e-parcial" : x.grupo === "camino" ? "e-entregado" : "e-cerrado"), etapa));
+    const cuando = env ? (env.llegada ? "Llegó el " + fechaDhl(env.llegada) : env.llegada_estimada ? "Llega aprox. el " + fechaDhl(env.llegada_estimada) : "")
+      : puerto ? (puerto <= hoyIso() ? "Llegó a puerto el " : "Llega a puerto el ") + fecha(puerto) : "";
+    if (cuando) der.append(el("span", "cuando", cuando));
+    const r = circuito(c);
+    if (r.quien && r.grupo === "algo") der.append(el("span", "sub", r.quien));
+    const ci = controlInvoice(c);
+    if (ci) der.append(el("span", "sub " + (ci.mal ? "inv-mal" : "inv-bien"), ci.texto));
+    else if (!c.cerrada) der.append(el("span", "sub", "Sin invoice cargado"));
+    li.append(izq, der);
+    return li;
+  }
+
   function renderCamino() {
     $("contenido").classList.remove("contenido-car");
     const ts = tokens($("q").value);
@@ -778,7 +894,7 @@
   window.addEventListener("popstate", () => {
     if (location.hash === "#car") return;
     $("contenido").classList.remove("viendo");
-    if (vista === "carpetas" && elegida) { elegida = null; history.replaceState(null, "", "/importaciones"); render(); }
+    if (vista === "carpetas" && elegida) { elegida = null; history.replaceState(null, "", "/importaciones?vista=carpetas"); render(); }
   });
   if (location.hash === "#car") history.replaceState(null, "", location.pathname + location.search);
   render();

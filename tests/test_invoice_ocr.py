@@ -87,5 +87,34 @@ class TestInvoice(unittest.TestCase):
             invoice_ocr.ocr_pdf(b"hola")
 
 
+class TestGuardados(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from herramienta_tango import config
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        p = mock.patch.object(config, "CARPETA", Path(self.dir.name))
+        p.start(); self.addCleanup(p.stop)
+        e = mock.patch.dict("os.environ", {"HERRAMIENTA_TANGO_DEMO": ""})
+        e.start(); self.addCleanup(e.stop)
+
+    def test_guardar_leer_y_borrar(self):
+        self.assertEqual(invoice_ocr.guardados(), {})
+        d = invoice_ocr.guardar("0000100001037", {"numero": "99349906", "items": [{"sap": "1001448"}]}, "invoice.pdf")
+        self.assertEqual((d["archivo"], d["numero"]), ("invoice.pdf", "99349906"))
+        self.assertEqual(list(invoice_ocr.guardados()), ["0000100001037"])
+        invoice_ocr.guardar("0000100001037", {"numero": "2", "items": []}, "otro.pdf")     # otro invoice: reemplaza
+        self.assertEqual(invoice_ocr.guardados()["0000100001037"]["numero"], "2")
+        self.assertTrue(invoice_ocr.borrar("0000100001037"))
+        self.assertFalse(invoice_ocr.borrar("0000100001037"))
+        self.assertEqual(invoice_ocr.guardados(), {})
+
+    def test_sin_carpeta(self):
+        with self.assertRaises(ValueError):
+            invoice_ocr.guardar("", {}, "x.pdf")
+
+
 if __name__ == "__main__":
     unittest.main()

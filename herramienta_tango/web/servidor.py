@@ -47,7 +47,10 @@ de la empresa consulte Tango sin conocer su API:
     GET  /api/duplicados             articulos que parecen el mismo (codigo sin ceros adelante o misma descripcion)
     POST /api/duplicados/deshabilitar {"id", "usar"}  inhabilita el duplicado y le pone "NO USAR" (ver duplicados.py)
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
-    POST /api/importaciones/invoice  {"nombre", "archivo": base64 del PDF del invoice} -> sus renglones (invoice_ocr.py, OCR de Windows)
+    POST /api/importaciones/invoice  {"carpeta", "nombre", "archivo": base64 del PDF del invoice} -> sus renglones (invoice_ocr.py,
+                                     OCR de Windows); con carpeta queda guardado en el servidor
+    POST /api/importaciones/invoice/borrar  {"carpeta"} olvida el invoice de la carpeta
+    GET  /api/importaciones/invoices el invoice leido de cada carpeta
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
     GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
@@ -219,7 +222,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/costos/costo", "/api/costos/costo/borrar",
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
              "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar",
-             "/api/importaciones/invoice"}
+             "/api/importaciones/invoice", "/api/importaciones/invoice/borrar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
@@ -275,6 +278,8 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 # Lo de DHL (la clave y su estado) vive en la Herramienta del servidor, que es la que consulta a DHL;
 # desde cualquier otra PC se ve y se carga igual, reenviandole el pedido.
 RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
+# Los invoices de las carpetas se leen y se guardan en la PC del servidor (los ven todas)
+RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices"}
 
 
 def _a_json(valor) -> object:
@@ -320,6 +325,10 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
             return base_tango.dhl_seguimiento(forzar), time.time()
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
+
+    def invoices_guardados(qs: dict, forzar: bool):
+        from .. import invoice_ocr
+        return invoice_ocr.guardados(), time.time()
 
     def servidor_tango(qs: dict, forzar: bool):
         """Lo que dice /api/estado la Herramienta del servidor de Tango, para verlo en Configuracion de otra PC."""
@@ -517,6 +526,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/opciones": lambda qs, f: (opciones.leer(), time.time()),
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
+        "/api/importaciones/invoices": invoices_guardados,
         "/api/dhl": estado_dhl,
         "/api/servidor-tango": servidor_tango,
         "/api/valorizacion": valorizacion,
@@ -655,6 +665,10 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
     if ruta == "/api/dhl/guia":
         return "importaciones", "Guía de DHL " + ("cargada" if r.get("guias") else "borrada"), \
             f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones"
+    if ruta == "/api/importaciones/invoice" and texto("carpeta") and r.get("items"):
+        return "importaciones", "Invoice cargado", f"Carpeta {texto('carpeta')} · invoice {r.get('numero') or ''} · {len(r['items'])} renglones", "/importaciones?vista=carpetas"
+    if ruta == "/api/importaciones/invoice/borrar" and r.get("borrado"):
+        return "importaciones", "Invoice borrado", f"Carpeta {texto('carpeta')}", "/importaciones?vista=carpetas"
     if ruta == "/api/dhl/clave":
         return "sistema", "Clave de DHL " + ("cargada" if r.get("configurado") else "borrada"), "", ""
     if ruta == "/api/opciones":
@@ -1039,7 +1053,7 @@ def crear_manejador(contexto):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(url.query)
-            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL:
+            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     self._reenviar(destino)
@@ -1339,7 +1353,12 @@ def crear_manejador(contexto):
                         r = invoice_ocr.leer(contenido)
                     except invoice_ocr.InvoiceIlegible as e:
                         raise DatoInvalido(str(e)) from None
+                    if texto("carpeta") and r["items"]:
+                        r = invoice_ocr.guardar(texto("carpeta"), r, texto("nombre"), quien)
                     log.info(f"Importaciones: {quien} leyó el invoice «{texto('nombre')}» ({len(r['items'])} renglones)")
+                elif ruta == "/api/importaciones/invoice/borrar":
+                    from .. import invoice_ocr
+                    r = {"borrado": invoice_ocr.borrar(texto("carpeta"))}
                 elif ruta.startswith("/api/vinculos/"):
                     reg = _vinculos()
                     remito = texto("remito")
@@ -1614,11 +1633,11 @@ def crear_manejador(contexto):
             if url.path == "/api/servidor-tango/actualizar":
                 self._actualizar_servidor()
                 return
-            if url.path in RUTAS_DHL:
+            if url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     largo = int(self.headers.get("Content-Length") or 0)
-                    if largo > MAX_CUERPO:
+                    if largo > (MAX_CUERPO_INVENTARIO if url.path in RUTAS_INVOICE else MAX_CUERPO):
                         self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
                         return
                     self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")

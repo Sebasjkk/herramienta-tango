@@ -220,3 +220,64 @@ def armar(ocr: dict) -> dict:
 
 def leer(contenido: bytes) -> dict:
     return armar(ocr_pdf(contenido))
+
+
+# ------------------------------------------------------------------ invoices guardados por carpeta
+# Lo leido de cada invoice queda guardado en la PC del servidor (invoices.json), asi la carpeta
+# se compara sola cada vez que se abre, desde cualquier PC. El PDF no se guarda.
+import datetime as _dt
+import threading as _threading
+
+_lock = _threading.Lock()
+_demo_guardados: dict = {}
+
+
+def _demo() -> bool:
+    return os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1"
+
+
+def _ruta():
+    from . import config
+    return config.CARPETA / "invoices.json"
+
+
+def guardados() -> dict[str, dict]:
+    """{id_carpeta: invoice leido}."""
+    if _demo():
+        return dict(_demo_guardados)
+    try:
+        d = json.loads(_ruta().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+
+
+def guardar(carpeta: str, invoice: dict, archivo: str, quien: str = "") -> dict:
+    carpeta = str(carpeta or "").strip()
+    if not carpeta:
+        raise ValueError("Falta la carpeta.")
+    dato = {**invoice, "archivo": str(archivo or "")[:120], "cargado": _dt.datetime.now().isoformat(timespec="minutes")}
+    with _lock:
+        todos = guardados()
+        todos[carpeta] = dato
+        _escribir(todos)
+    return dato
+
+
+def borrar(carpeta: str) -> bool:
+    with _lock:
+        todos = guardados()
+        hubo = todos.pop(str(carpeta or "").strip(), None) is not None
+        _escribir(todos)
+    return hubo
+
+
+def _escribir(todos: dict) -> None:
+    if _demo():
+        _demo_guardados.clear()
+        _demo_guardados.update(todos)
+        return
+    ruta = _ruta()
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps(todos, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, ruta)
