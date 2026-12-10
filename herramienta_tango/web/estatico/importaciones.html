@@ -83,6 +83,12 @@
   .ficha-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }
   .seccion { border-top: 1px solid var(--linea); margin: 16px -18px 0; padding: 14px 18px 6px; }
   .seccion h3 { font-size: .95rem; margin: 0 0 8px; }
+  .invoice .tabla-envoltura { overflow-x: auto; }
+  .invoice .tabla td { vertical-align: top; }
+  .invoice .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .invoice .mal { color: var(--ambar); font-weight: 700; }
+  .invoice .bien { color: var(--verde); }
+  .invoice .resumen-inv { margin: 6px 0 10px; }
   .tabla-envoltura { overflow-x: auto; margin: 0 -18px; padding: 0 6px; }
   .tabla a { color: inherit; }
   .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
@@ -390,6 +396,94 @@
     return s;
   }
 
+  // Invoice del proveedor (la «Factura comercial» de myDHLi, escaneada): se lee con el OCR de Windows
+  // y se compara renglon por renglon con la carpeta en Tango (SAP = codigo de articulo).
+  const invoices = new Map();
+  function compararInvoice(c, inv) {
+    const porCod = new Map(c.renglones.map(r => [sinCerosIzq(r.codigo), r]));
+    const vistos = new Set();
+    const filas = inv.items.map(x => {
+      const r = porCod.get(sinCerosIzq(x.sap));
+      if (r) vistos.add(sinCerosIzq(x.sap));
+      const problemas = [];
+      if (!r) problemas.push("No está en la carpeta");
+      else {
+        if (x.cantidad != null && Math.abs(x.cantidad - r.pedido) > 0.001) problemas.push(`Cantidad: en Tango ${num(r.pedido)}`);
+        if (x.precio != null && Math.abs(x.precio - r.precio) > Math.max(0.011, r.precio * 0.005)) problemas.push(`Precio: en Tango ${fmtPrecio.format(r.precio)}`);
+      }
+      if (x.cantidad == null || x.precio == null) problemas.push("No se pudo leer bien: revisalo en el PDF");
+      return { x, r, problemas };
+    });
+    const faltan = c.renglones.filter(r => !vistos.has(sinCerosIzq(r.codigo)));
+    return { filas, faltan };
+  }
+  function seccionInvoice(c) {
+    if (c.cerrada) return null;
+    const s = el("section", "seccion invoice"); s.append(el("h3", "", "Invoice del proveedor"));
+    const inv = invoices.get(c.id);
+    const fila = el("p", "nota");
+    const b = el("button", "boton-texto", inv ? "Cargar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
+    fila.append(b, inv ? "" : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada SAP, cantidad y precio con la carpeta en Tango.");
+    s.append(fila);
+    b.addEventListener("click", () => {
+      const i = el("input"); i.type = "file"; i.accept = "application/pdf,.pdf"; i.hidden = true;
+      i.addEventListener("change", async () => {
+        const f = i.files[0]; if (!f) return;
+        b.disabled = true; b.textContent = "Leyendo el invoice…";
+        HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
+        try {
+          const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+          const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name })).datos;
+          invoices.set(c.id, { ...d, archivo: f.name });
+          HT.avisar(`Invoice leído: ${plural(d.items.length, "renglón", "renglones")}.`, null, 4);
+          s.replaceWith(seccionInvoice(c));
+        } catch (e) { HT.avisar(e.message, null, 10); b.disabled = false; b.textContent = "Controlar con el invoice (PDF)"; }
+      });
+      document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
+    });
+    if (!inv) return s;
+    const { filas, faltan } = compararInvoice(c, inv);
+    const conProblema = filas.filter(f => f.problemas.length).length;
+    const pos = [...new Set(inv.items.map(x => x.po).filter(Boolean))];
+    s.append(el("p", "resumen-inv", `Invoice ${inv.numero || "?"}${inv.fecha ? " del " + inv.fecha.replaceAll(".", "/") : ""}`
+      + `${pos.length ? " · PO " + pos.join(", ") : ""} · ${plural(filas.length, "renglón", "renglones")} · US$ ${fmtPrecio.format(inv.total ?? inv.suma)} · `
+      + (conProblema ? `${plural(conProblema, "renglón no coincide", "renglones no coinciden")} con Tango` : "todo coincide con Tango")
+      + (faltan.length ? ` · ${plural(faltan.length, "artículo de la carpeta no vino", "artículos de la carpeta no vinieron")} en este invoice` : "")));
+    for (const a of inv.avisos || []) s.append(el("p", "aviso", a));
+    const tabla = el("table", "tabla"); const th = el("tr");
+    for (const [t, cl] of [["SAP", ""], ["Cantidad", "der"], ["Precio", "der"], ["Total", "der"], ["Posición", ""], ["Lote", ""], ["Control", ""]]) th.append(el("th", cl, t));
+    const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    for (const { x, problemas } of filas) {
+      const tr = el("tr");
+      const art = el("td"); const l = el("a", "", x.sap); l.href = "/buscar?art=" + encodeURIComponent(x.sap);
+      art.append(l, el("span", "sub", desc(x.sap) || x.descripcion));
+      const ctl = el("td", problemas.length ? "mal" : "bien", problemas.length ? problemas.join(" · ") : "Coincide");
+      tr.append(art, el("td", "der", x.cantidad != null ? `${num(x.cantidad)} ${x.unidad || ""}`.trim() : "?"),
+        el("td", "der", x.precio != null ? fmtPrecio.format(x.precio) : "?"), el("td", "der", x.total != null ? fmtPrecio.format(x.total) : ""),
+        el("td", "", x.posicion ? `${x.posicion}${x.origen ? " · " + x.origen : ""}` : ""), el("td", "", x.lote || ""), ctl);
+      tb.append(tr);
+    }
+    for (const r of faltan) {
+      const tr = el("tr");
+      const art = el("td"); const l = el("a", "", r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
+      art.append(l, el("span", "sub", desc(r.codigo)));
+      tr.append(art, el("td", "der", num(r.pedido)), el("td", "der", fmtPrecio.format(r.precio)), el("td"), el("td"), el("td"),
+        el("td", "mal", "Está en la carpeta y no vino en este invoice"));
+      tb.append(tr);
+    }
+    tabla.append(thead, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla); s.append(env);
+    const pie = el("p", "nota", `Leído de «${inv.archivo}» con el reconocimiento de texto de Windows: si algo no coincide, mirá el PDF antes de corregir Tango. `);
+    const exp = HT.botonExportar(() => HT.exportar(`Invoice ${inv.numero || ""} - carpeta ${c.numero_corto || c.id}`,
+      [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Control"]],
+      [...filas.map(({ x, problemas }) => [x.sap, desc(x.sap) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", x.po || "",
+        x.posicion || "", x.origen || "", x.lote || "", problemas.join(" · ") || "Coincide"]),
+       ...faltan.map(r => [r.codigo, desc(r.codigo), r.pedido, "", r.precio, "", "", "", "", "", "Está en la carpeta y no vino en este invoice"])]), "Exportar");
+    exp.className = "boton-texto"; pie.append(exp);
+    s.append(pie);
+    return s;
+  }
+
   function seccionDhl(c) {
     if (!dhlDatos || c.cerrada || c.sin_movimiento) return null;
     const envs = dhlDatos.configurado ? enviosDe(c) : [];
@@ -549,6 +643,8 @@
     if (secEmb) t.append(secEmb);
     const secDhl = seccionDhl(c);
     if (secDhl) t.append(secDhl);
+    const secInv = seccionInvoice(c);
+    if (secInv) t.append(secInv);
 
     const d = el("div", "datos-car");
     const dato = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); d.append(x); };

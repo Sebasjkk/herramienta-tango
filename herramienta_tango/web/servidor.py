@@ -47,6 +47,7 @@ de la empresa consulte Tango sin conocer su API:
     GET  /api/duplicados             articulos que parecen el mismo (codigo sin ceros adelante o misma descripcion)
     POST /api/duplicados/deshabilitar {"id", "usar"}  inhabilita el duplicado y le pone "NO USAR" (ver duplicados.py)
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
+    POST /api/importaciones/invoice  {"nombre", "archivo": base64 del PDF del invoice} -> sus renglones (invoice_ocr.py, OCR de Windows)
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
     GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
@@ -217,7 +218,8 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/costos/inventario-fisico", "/api/costos/inventario-fisico/quitar",
              "/api/costos/costo", "/api/costos/costo/borrar",
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
-             "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar"}
+             "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar",
+             "/api/importaciones/invoice"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
@@ -1222,7 +1224,7 @@ def crear_manejador(contexto):
         def _post_app(self, ruta: str) -> None:
             datos = self._leer_cuerpo(MAX_CUERPO_INVENTARIO if ruta in ("/api/recuentos/referencia", "/api/categorias/inventario", "/api/ajustes/inventario",
                                                                        "/api/costos/inventario-fisico", "/api/faltantes/importar",
-                                                                       "/api/duplicados/excel")
+                                                                       "/api/duplicados/excel", "/api/importaciones/invoice")
                                       else MAX_CUERPO_ARCHIVO if ruta in RUTAS_ARCHIVO else MAX_CUERPO)
             if datos is None:
                 return
@@ -1327,6 +1329,17 @@ def crear_manejador(contexto):
                         raise DatoInvalido("No se pudo leer el archivo.") from None
                     r = categorias.registro().cargar(contenido, texto("nombre"), quien)
                     log.info(f"Categorías: {quien} cargó el inventario «{texto('nombre')}» ({r['articulos']} artículos)")
+                elif ruta == "/api/importaciones/invoice":
+                    from .. import invoice_ocr
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    try:
+                        r = invoice_ocr.leer(contenido)
+                    except invoice_ocr.InvoiceIlegible as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Importaciones: {quien} leyó el invoice «{texto('nombre')}» ({len(r['items'])} renglones)")
                 elif ruta.startswith("/api/vinculos/"):
                     reg = _vinculos()
                     remito = texto("remito")
