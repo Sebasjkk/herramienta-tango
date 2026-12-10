@@ -56,6 +56,10 @@
   .ficha .prov { color: var(--plomo); }
   .ficha-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; }
   .que-falta { border: 1px solid var(--linea); background: var(--papel-2); border-radius: var(--radio-chico); padding: 12px 14px; max-width: 380px; flex: 1 1 260px; }
+  .envio-dhl .envio { border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .envio-dhl .envio p { margin: 0 0 4px; }
+  .eventos-dhl { margin: 6px 0 0; padding-left: 18px; font-size: .88rem; color: var(--tinta-2, inherit); }
+  .leyenda-dhl { font-size: .75rem; opacity: .75; }
   .que-falta.alerta { border-color: var(--ambar-borde); background: var(--ambar-suave); }
   .que-falta .tit { font-size: .8rem; font-weight: 600; color: var(--plomo); }
   .que-falta.alerta .tit { color: var(--ambar); }
@@ -191,6 +195,14 @@
   ];
   let costos = null;          // calculos guardados en Costos; null = todavia no se leyeron o no se pudo
   let costosError = false;
+  // Seguimiento de DHL (dhl.py): {configurado, leyenda, carpetas: {id: [envio]}}; null = todavia no se leyo
+  let dhlDatos = null;
+  const ORDEN_DHL = ["preparando", "en_viaje", "llego", "liberado", "entregado"];
+  const enviosDe = c => (dhlDatos && dhlDatos.carpetas && dhlDatos.carpetas[c.id]) || [];
+  // El envio mas avanzado de la carpeta (si tiene varias guias)
+  const envioDe = c => enviosDe(c).filter(x => x.ok && ORDEN_DHL.includes(x.etapa))
+    .sort((a, b) => ORDEN_DHL.indexOf(b.etapa) - ORDEN_DHL.indexOf(a.etapa))[0] || null;
+  const fechaDhl = f => f ? fecha(f.slice(0, 10)) : "";
   const sinCerosIzq = x => String(x || "").trim().replace(/^0+(?=.)/, "");
   const calculosDe = c => costos ? costos.filter(k => (k.carpeta && k.carpeta === c.id) || (!k.carpeta && sinCerosIzq(k.carpeta_corto) === c.corto)) : null;
   const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
@@ -218,6 +230,14 @@
     p.despacho = llegoTodo ? { e: "hecho", fecha: ultimo && ultimo.fecha, det: (c.despachos.length > 1 ? `${c.despachos.length} despachos. ` : "") + "Llegó todo lo pedido." }
       : llegoAlgo ? { e: "parcial", fecha: ultimo && ultimo.fecha, det: `Llegó el ${a}% de lo pedido; falta el resto.` }
       : { e: "falta", det: "Todavía no hay despacho: no llegó nada a stock." };
+    const env = envioDe(c);
+    const llegoDhl = !llegoAlgo && env && ORDEN_DHL.indexOf(env.etapa) >= ORDEN_DHL.indexOf("llego");
+    if (!llegoAlgo && env) {
+      const cuando = env.etapa === "en_viaje" || env.etapa === "preparando"
+        ? (env.llegada_estimada ? `; llegada estimada ${fechaDhl(env.llegada_estimada)}` : "")
+        : (env.ultimo && env.ultimo.fecha ? ` (${fechaDhl(env.ultimo.fecha)})` : "");
+      p.despacho = { e: llegoDhl ? "parcial" : "falta", det: `DHL ${env.guia}: ${env.texto.toLowerCase()}${cuando}. Todavía no se cargó el despacho.` };
+    }
     const partidas = [...new Set(c.despachos.map(x => x.partida).filter(Boolean))];
     p.stock = !llegoAlgo ? { e: "falta", det: "Tango crea las partidas al cargar el despacho." }
       : sinPartida ? { e: "parcial", det: `${plural(sinPartida, "despacho entró", "despachos entraron")} sin número de partida.` }
@@ -240,10 +260,14 @@
       falta: incompletos.length ? p.costo.det : "Llegó mercadería y todavía no se cargó su costo.", quien: "Estela · cargarlo en Costos", persona: "estela" };
     else if (llegoTodo) r = { grupo: "algo", estado: "Lista para cerrar", alerta: true, paso: "cerrada",
       falta: costoCompleto ? "Llegó todo y el costo está completo." : "Llegó todo.", quien: "Estela · cerrar la carpeta en Tango", persona: "estela" };
+    else if (llegoDhl) r = { grupo: "algo", estado: env.etapa === "llego" ? "Llegó a Argentina" : "Pasó la aduana", alerta: true, paso: "despacho",
+      falta: `Según DHL (${env.guia}), ${env.etapa === "llego" ? "llegó a Argentina" : env.etapa === "liberado" ? "ya se liberó en la aduana" : "ya se entregó"}`
+        + `${env.ultimo && env.ultimo.fecha ? " el " + fechaDhl(env.ultimo.fecha) : ""}. Todavía no se cargó el despacho en Tango.`,
+      quien: "Estela · cargar el despacho", persona: "estela" };
     else if (llegoAlgo) r = { grupo: "espera", estado: `Llegó una parte (${a}%)`, paso: "despacho",
       falta: "Falta que llegue el resto.", quien: "Estela · cargar el despacho cuando llegue" };
-    else if (!sinFactura) r = { grupo: "espera", estado: "En viaje", paso: "despacho",
-      falta: "Ya está facturada; todavía no hay despacho.", quien: "Estela · cargar el despacho cuando llegue" };
+    else if (!sinFactura || env) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
+      falta: env ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Estela · cargar el despacho cuando llegue" };
     else r = { grupo: "espera", estado: "Esperando la factura", paso: "factura",
       falta: "Pedido hecho; falta la factura del proveedor.", quien: "Estela · cargarla en la carpeta cuando llegue" };
     r.pasos = p;
@@ -293,6 +317,8 @@
       // Lo cargado en Costos dice si el paso 5 esta hecho. Si no se puede leer, la pantalla igual anda.
       pedir("/api/costos", forzar).then(d => { costos = d.datos.calculos || []; costosError = false; cacheCircuito.clear(); render(); },
         () => { costosError = true; cacheCircuito.clear(); render(); });
+      // DHL: si no hay clave o no se puede consultar, la pantalla anda igual que antes
+      pedir("/api/importaciones/dhl", forzar).then(d => { dhlDatos = d.datos; cacheCircuito.clear(); render(); }, () => {});
     }
     let previo = null;
     const usar = d => { datos = d.datos; cacheCircuito.clear(); $("estado").textContent = HT.textoDatos(d); render(); };
@@ -303,6 +329,36 @@
       $("estado").textContent = "Sin datos";
       $("col-lista").replaceChildren(cajaError(e, () => cargar(true)));
     }
+  }
+
+  // Envios de DHL de la carpeta: estado, ultimo evento y los eventos
+  function seccionDhl(c) {
+    if (!dhlDatos || !dhlDatos.configurado || c.cerrada) return null;
+    const envs = enviosDe(c);
+    const s = el("section", "seccion envio-dhl"); s.append(el("h3", "", "Envío DHL"));
+    if (!envs.length) {
+      if (c.despachos.length || c.sin_movimiento) return null;
+      s.append(el("p", "nota", "Sin guía anotada. Para seguirla acá, escribí la guía de DHL (por ejemplo K675562 o PIAC49480) "
+        + "en Observaciones o en una leyenda de la carpeta en Tango."));
+      return s;
+    }
+    for (const x of envs) {
+      const caja = el("div", "envio");
+      if (!x.ok) { caja.append(el("p", "", el("strong", "", x.guia)), el("p", "nota alerta", x.error)); s.append(caja); continue; }
+      const tit = el("p"); tit.append(el("strong", "", x.guia), ` · ${x.texto}` + (x.modo ? ` · ${x.modo === "AIR" ? "aéreo" : x.modo === "SEA" || x.modo === "OCEAN" ? "marítimo" : x.modo.toLowerCase()}` : "")
+        + (x.origen ? ` · desde ${x.origen}` : "") + (x.demorado ? " · demorado" : ""));
+      caja.append(tit);
+      if (x.llegada) caja.append(el("p", "nota", "Llegó: " + fechaDhl(x.llegada)));
+      else if (x.llegada_estimada) caja.append(el("p", "nota", "Llegada estimada: " + fechaDhl(x.llegada_estimada)));
+      if (x.eventos && x.eventos.length) {
+        const ul = el("ul", "eventos-dhl");
+        for (const e of [...x.eventos].reverse()) ul.append(el("li", "", `${e.fecha ? fechaDhl(e.fecha) + " · " : ""}${e.texto}${e.lugar ? " · " + e.lugar : ""}`));
+        caja.append(ul);
+      }
+      s.append(caja);
+    }
+    s.append(el("p", "nota leyenda-dhl", dhlDatos.leyenda || "Delivered by Deutsche Post DHL Group"));
+    return s;
   }
 
   function dibujarFiltros(base, f) {
@@ -427,6 +483,8 @@
     // Los pasos, con fecha y quien
     const sp = el("section", "seccion"); sp.append(el("h3", "", "Paso a paso"), dibujarPasos(c, "linea"));
     t.append(sp);
+    const secDhl = seccionDhl(c);
+    if (secDhl) t.append(secDhl);
 
     const d = el("div", "datos-car");
     const dato = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); d.append(x); };

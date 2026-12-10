@@ -752,6 +752,15 @@ def importaciones_datos(forzar: bool = False) -> dict:
     return _remoto("importaciones", {"refrescar": "1"} if forzar else {})
 
 
+def dhl_seguimiento(forzar: bool = False) -> dict:
+    """Estado en DHL de las carpetas abiertas con guia anotada (lo consulta la Herramienta del servidor,
+    que tiene la clave)."""
+    if es_servidor():
+        from . import dhl
+        return dhl.seguimiento(importaciones_datos()["carpetas"], forzar)
+    return _remoto("dhl", {"refrescar": "1"} if forzar else {})
+
+
 # ------------------------------------------------------------------ partidas de despacho
 # Numeros de partida que nacieron de un despacho de importacion (STA08 con N_DESPACHO). Tango no deja
 # sumarles mercaderia con un ajuste; la planilla de ajuste manda esas entradas a la partida generica.
@@ -1811,6 +1820,9 @@ def responder_remoto(ruta: str, qs: dict):
         if p("refrescar") == "1":
             _cache.pop(("importaciones",), None)
         return _importaciones_local()
+    if ruta == "dhl":
+        from . import dhl
+        return dhl.seguimiento(importaciones_datos()["carpetas"], p("refrescar") == "1")
     if ruta == "valorizacion":
         if p("refrescar") == "1":
             _cache.pop(("valorizacion",), None)

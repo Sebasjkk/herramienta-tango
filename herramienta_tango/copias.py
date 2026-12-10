@@ -35,7 +35,7 @@ log = logging.getLogger("herramienta_tango")
 
 PREFIJO = "Herramienta Sianco "
 PATRONES = ("*.json", "*.jsonl", "*.xlsx", "config.ini")
-EXCLUIR = {"token.dat"}
+EXCLUIR = {"token.dat", "dhl.dat"}
 CADA_HORAS = 24
 REVISAR_CADA_SEGUNDOS = 3600
 ESPERA_INICIAL_SEGUNDOS = 120

@@ -68,6 +68,9 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/precio-sugerido?art=&cliente=  ventas del articulo, precio en la lista del cliente (solo lectura)
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
+    GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
+    GET /api/dhl                     si esta cargada la clave de DHL y si esta PC es la que consulta
+    POST /api/dhl/clave              {"clave": "..."}  clave de la API de DHL (vacia: se borra); solo en el servidor
     GET /api/importaciones           carpetas de importacion y, por articulo, en camino y precio de compra (base, solo lectura)
     GET /api/articulos/<codigo>/movimientos    ultimos movimientos de stock (base, solo lectura)
     GET /api/articulos/traza?art=&desde=&hasta=  cuanto entro y salio, a que clientes y de que proveedores
@@ -197,7 +200,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
-             "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones",
+             "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave",
              "/api/precios/ajuste/vista-previa", "/api/precios/ajuste", "/api/precios/ajuste/revertir",
              "/api/recuentos/crear", "/api/recuentos/contar", "/api/recuentos/estado", "/api/recuentos/borrar",
              "/api/recuentos/plantilla", "/api/recuentos/referencia", "/api/ajustes/crear", "/api/ajustes/inventario",
@@ -296,6 +299,18 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
             return base_tango.importaciones_datos(forzar), time.time()
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
+
+    def importaciones_dhl(qs: dict, forzar: bool):
+        from .. import base_tango
+        try:
+            return base_tango.dhl_seguimiento(forzar), time.time()
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
+    def estado_dhl(qs: dict, forzar: bool):
+        from .. import base_tango, dhl
+        servidor = base_tango.es_servidor()
+        return {"servidor": servidor, "configurado": dhl.configurado() if servidor else None}, time.time()
 
     def valorizacion(qs: dict, forzar: bool):
         from .. import base_tango
@@ -459,6 +474,8 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precios/automaticos": lambda qs, f: (_precios_auto(), time.time()),
         "/api/opciones": lambda qs, f: (opciones.leer(), time.time()),
         "/api/importaciones": importaciones,
+        "/api/importaciones/dhl": importaciones_dhl,
+        "/api/dhl": estado_dhl,
         "/api/valorizacion": valorizacion,
         "/api/valorizacion/aduana": aduana,
         "/api/precio-sugerido": precio_sugerido,
@@ -590,6 +607,8 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Faltante borrado", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/faltantes"
     if ruta == "/api/faltantes/importar":
         return "stock", "Faltantes importados del Excel", f"«{texto('nombre')}» · {r.get('nuevos', 0)} nuevos", "/faltantes"
+    if ruta == "/api/dhl/clave":
+        return "sistema", "Clave de DHL " + ("cargada" if r.get("configurado") else "borrada"), "", ""
     if ruta == "/api/opciones":
         return "sistema", "Opción cambiada", f"{texto('clave')} = {datos.get('valor')}", ""
     return None
@@ -1184,6 +1203,17 @@ def crear_manejador(contexto):
                         raise DatoInvalido("Eliminar pedidos desde la Herramienta está desactivado: la licencia de Tango "
                                            "no lo permite. Hacelo desde la pantalla de Pedidos de Tango.")
                     r = contexto.servicio().gestion_pedidos.eliminar(entero("id"), texto("confirmar"), quien)
+                elif ruta == "/api/dhl/clave":
+                    from .. import base_tango, dhl
+                    if not base_tango.es_servidor():
+                        raise DatoInvalido("La clave de DHL se carga en la Herramienta de la PC del servidor de Tango, "
+                                           "que es la que consulta a DHL.")
+                    try:
+                        dhl.guardar_clave(texto("clave"))
+                    except ValueError as e:
+                        raise DatoInvalido(str(e)) from None
+                    r = {"configurado": dhl.configurado()}
+                    log.info(f"DHL: {quien} {'cargó' if r['configurado'] else 'borró'} la clave")
                 elif ruta == "/api/opciones":
                     try:
                         r = opciones.cambiar(texto("clave"), datos.get("valor"))

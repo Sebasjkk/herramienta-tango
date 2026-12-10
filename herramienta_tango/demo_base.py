@@ -176,7 +176,7 @@ def importaciones() -> dict:
         cod, nom = proveedores[i % len(proveedores)]
         apertura = hoy - timedelta(days=dias)
         carpetas.append({"ID_CARPETA": idc, "ESTADO_CAR": estado, "FEC_APERT": apertura.isoformat(), "FEC_VIGENC": "1800-01-01",
-                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}",
+                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}" + {2: " · DHL K677231", 3: " · DHL K675562"}.get(i, ""),
                          "COD_PROVEE": cod, "NOMBRE_PROVEEDOR": nom})
         for a in r.sample(c.articulos, r.randint(2, 6)):
             pedido = float(r.choice([20, 50, 100, 200]))

@@ -1,6 +1,8 @@
 # Archivos que crea el programa al correr: nunca se suben
 config.ini
 token.dat
+dhl.dat
+dhl_seguimiento.json
 *.log
 *.log.*
 # Salidas de PyInstaller y Python

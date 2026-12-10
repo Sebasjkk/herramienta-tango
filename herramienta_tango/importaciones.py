@@ -31,6 +31,8 @@ import datetime
 import re
 from collections import defaultdict
 
+from . import dhl
+
 EPS = 0.0001
 # Carpeta no cerrada sin apertura ni despacho en este tiempo: se considera abandonada
 DIAS_SIN_MOVIMIENTO = 365
@@ -101,7 +103,7 @@ def _fecha(v) -> str | None:
 def _cabecera_vacia(idc: str) -> dict:
     return {"id": idc, "numero": numero_carpeta(idc), "corto": numero_corto(idc), "fecha": None, "vigencia": None,
             "estado": "", "estado_texto": "", "cerrada": False, "proveedor": "", "moneda": "", "cotizacion": None,
-            "referencia": "", "renglones": [], "despachos": []}
+            "referencia": "", "guias": [], "renglones": [], "despachos": []}
 
 
 def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
@@ -123,6 +125,9 @@ def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
             "proveedor": _txt(_campo(c, "NOMBRE_PROVEEDOR")) or _txt(_campo(c, "COD_PROVEE")),
             "moneda": _moneda(c), "cotizacion": _num(_campo(c, "COTIZ", "COTIZACION")) or None,
             "referencia": _txt(_campo(c, "OBSERVACIO", "LEYENDA", "REFERENCIA", "DESCRIPCIO")),
+            # guias de DHL anotadas en Observaciones o en las leyendas (dhl.py las sigue)
+            "guias": dhl.guias_en(" ".join(_txt(v) for k, v in c.items()
+                                           if str(k).upper().startswith(("OBSERVACIO", "LEYENDA")))),
         })
         cabeceras[idc] = cab
     for d in filas("despachos"):
