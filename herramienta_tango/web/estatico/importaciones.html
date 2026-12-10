@@ -205,6 +205,7 @@
   const envioDe = c => enviosDe(c).filter(x => x.ok && ORDEN_DHL.includes(x.etapa))
     .sort((a, b) => ORDEN_DHL.indexOf(b.etapa) - ORDEN_DHL.indexOf(a.etapa))[0] || null;
   const fechaDhl = f => f ? fecha(f.slice(0, 10)) : "";
+  const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const sinCerosIzq = x => String(x || "").trim().replace(/^0+(?=.)/, "");
   const calculosDe = c => costos ? costos.filter(k => (k.carpeta && k.carpeta === c.id) || (!k.carpeta && sinCerosIzq(k.carpeta_corto) === c.corto)) : null;
   const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
@@ -240,6 +241,16 @@
         : (env.ultimo && env.ultimo.fecha ? ` (${fechaDhl(env.ultimo.fecha)})` : "");
       p.despacho = { e: llegoDhl ? "parcial" : "falta", det: `DHL ${env.guia}: ${env.texto.toLowerCase()}${cuando}. Todavía no se cargó el despacho.` };
     }
+    // Embarques cargados en Tango (CPA67): fecha de embarque y de llegada a puerto
+    const embs = c.embarques || [];
+    const enPuerto = !llegoAlgo && !llegoDhl
+      ? embs.map(e => e.fecha_puerto).filter(f => f && f <= hoyIso()).sort().pop() : null;
+    if (!llegoAlgo && !env && embs.length) {
+      const e = embs[embs.length - 1];
+      p.despacho = { e: enPuerto ? "parcial" : "falta", det: (e.fecha_embarque ? `Embarcó el ${fecha(e.fecha_embarque)}` : "Embarque cargado en Tango")
+        + (e.fecha_puerto ? `; ${e.fecha_puerto <= hoyIso() ? "llegó" : "llega"} a puerto el ${fecha(e.fecha_puerto)}` : "")
+        + ". Todavía no se cargó el despacho." };
+    }
     const partidas = [...new Set(c.despachos.map(x => x.partida).filter(Boolean))];
     p.stock = !llegoAlgo ? { e: "falta", det: "Tango crea las partidas al cargar el despacho." }
       : sinPartida ? { e: "parcial", det: `${plural(sinPartida, "despacho entró", "despachos entraron")} sin número de partida.` }
@@ -266,10 +277,13 @@
       falta: `Según DHL (${env.guia}), ${env.etapa === "llego" ? "llegó a Argentina" : env.etapa === "liberado" ? "ya se liberó en la aduana" : "ya se entregó"}`
         + `${env.ultimo && env.ultimo.fecha ? " el " + fechaDhl(env.ultimo.fecha) : ""}. Todavía no se cargó el despacho en Tango.`,
       quien: "Estela · cargar el despacho", persona: "estela" };
+    else if (enPuerto) r = { grupo: "algo", estado: "Llegó a puerto", alerta: true, paso: "despacho",
+      falta: `Según el embarque cargado en Tango, llegó a puerto el ${fecha(enPuerto)}. Todavía no se cargó el despacho.`,
+      quien: "Estela · cargar el despacho", persona: "estela" };
     else if (llegoAlgo) r = { grupo: "espera", estado: `Llegó una parte (${a}%)`, paso: "despacho",
       falta: "Falta que llegue el resto.", quien: "Estela · cargar el despacho cuando llegue" };
-    else if (!sinFactura || env) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
-      falta: env ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Estela · cargar el despacho cuando llegue" };
+    else if (!sinFactura || env || embs.length) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
+      falta: env || embs.length ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Estela · cargar el despacho cuando llegue" };
     else r = { grupo: "espera", estado: "Esperando la factura", paso: "factura",
       falta: "Pedido hecho; falta la factura del proveedor.", quien: "Estela · cargarla en la carpeta cuando llegue" };
     r.pasos = p;
@@ -357,6 +371,27 @@
       }
     });
     return f;
+  }
+
+  // Embarques de la carpeta cargados en Tango (CPA67). De «Conocimiento de embarque» sale la guia de DHL.
+  function seccionEmbarques(c) {
+    const embs = c.embarques || [];
+    if (!embs.length) return null;
+    const s = el("section", "seccion envio-dhl"); s.append(el("h3", "", embs.length > 1 ? "Embarques en Tango" : "Embarque en Tango"));
+    for (const e of embs) {
+      const caja = el("div", "envio");
+      const tit = el("p"); tit.append(el("strong", "", "Embarque " + e.id));
+      tit.append([e.conocimiento ? "conocimiento " + e.conocimiento : "", e.barco, e.contenedor ? "contenedor " + e.contenedor : "", e.descripcion]
+        .filter(Boolean).map(x => " · " + x).join(""));
+      caja.append(tit);
+      const sale = [e.fecha_embarque ? "Embarcó el " + fecha(e.fecha_embarque) : "", e.puerto_carga ? "desde " + e.puerto_carga : ""].filter(Boolean).join(" ");
+      const llega = e.fecha_puerto ? `${e.fecha_puerto <= hoyIso() ? "Llegó" : "Llega"} a puerto el ${fecha(e.fecha_puerto)}${e.puerto_destino ? " · " + e.puerto_destino : ""}` : "";
+      for (const x of [sale, llega, e.observaciones]) if (x) caja.append(el("p", "nota", x));
+      if (e.guias && e.guias.length) caja.append(el("p", "nota", `Guía de DHL ${e.guias.join(", ")}: se sigue sola en «Envío DHL».`));
+      else if (e.conocimiento) caja.append(el("p", "nota", "El conocimiento no tiene forma de guía de DHL (K675562 o PIAC49480): si el envío es de DHL, cargá la guía abajo."));
+      s.append(caja);
+    }
+    return s;
   }
 
   function seccionDhl(c) {
@@ -514,6 +549,8 @@
     // Los pasos, con fecha y quien
     const sp = el("section", "seccion"); sp.append(el("h3", "", "Paso a paso"), dibujarPasos(c, "linea"));
     t.append(sp);
+    const secEmb = seccionEmbarques(c);
+    if (secEmb) t.append(secEmb);
     const secDhl = seccionDhl(c);
     if (secDhl) t.append(secDhl);
 

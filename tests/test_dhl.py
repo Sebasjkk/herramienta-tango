@@ -26,6 +26,23 @@ class TestGuias(unittest.TestCase):
         datos = {"carpetas": [{"ID_CARPETA": "1", "ESTADO_CAR": "V", "OBSERVACIO": "PO 980", "LEYENDA3": "guia K675562"}]}
         self.assertEqual(importaciones.armar(datos)["carpetas"][0]["guias"], ["K675562"])
 
+    def test_carpeta_toma_guias_de_los_embarques(self):
+        import datetime
+        datos = {"carpetas": [{"ID_CARPETA": "1", "ESTADO_CAR": "V", "FEC_APERT": "2025-01-10", "OBSERVACIO": "DHL K675562"},
+                              {"ID_CARPETA": "2", "ESTADO_CAR": "V", "FEC_APERT": "2026-11-01"}],
+                 "embarques": [{"ID_CARPETA": "1", "ID_EMBARQU": 7, "CONOC_EMBA": "HAWB K677232", "FECHA_EMBA": "2026-12-01T00:00:00",
+                                "FECHA_PUER": "2026-12-06T00:00:00", "PUERTO_DES": "EZEIZA", "BARCO": ""},
+                               {"ID_CARPETA": "1", "ID_EMBARQU": 7, "CONOC_EMBA": "HAWB K677232"},          # otro renglon, mismo embarque
+                               {"ID_CARPETA": "2", "ID_EMBARQU": 8, "CONOC_EMBA": "MSCU1234567", "FECHA_PUER": "1800-01-01"},
+                               {"ID_CARPETA": "9", "ID_EMBARQU": 9, "CONOC_EMBA": "K000001"}]}           # carpeta que no existe
+        r = {c["id"]: c for c in importaciones.armar(datos, datetime.date(2026, 12, 10))["carpetas"]}
+        self.assertEqual(r["1"]["guias"], ["K677232", "K675562"])
+        e = r["1"]["embarques"]
+        self.assertEqual((len(e), e[0]["fecha_puerto"], e[0]["puerto_destino"], e[0]["guias"]), (1, "2026-12-06", "EZEIZA", ["K677232"]))
+        self.assertEqual((r["1"]["ultimo_movimiento"], r["1"]["sin_movimiento"]), ("2026-12-06", False))  # el embarque la mantiene viva
+        self.assertEqual((r["2"]["guias"], r["2"]["embarques"][0]["fecha_puerto"]), ([], None))
+        self.assertEqual(importaciones.armar({"carpetas": [{"ID_CARPETA": "3"}]})["carpetas"][0]["embarques"], [])
+
 
 class TestResumen(unittest.TestCase):
     def test_etapas(self):

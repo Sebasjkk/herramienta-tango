@@ -52,6 +52,8 @@ LEYENDA = "Delivered by Deutsche Post DHL Group"
 
 # Guias de DHL Global Forwarding: una letra y 6 numeros (aereo: K675562, J042668) o 4 letras y numeros
 # (maritimo: PIAC49480). Se toman solo palabras sueltas para no confundir con otros numeros.
+# Contenedor (ISO 6346): 3 letras del dueño, U/J/Z y 7 numeros. Se parece a una guia maritima.
+_CONTENEDOR = re.compile(r"[A-Z]{3}[UJZ]\d{7}")
 _PATRON_GUIA = re.compile(r"(?<![A-Z0-9])([A-Z]\d{6}|[A-Z]{4}\d{5,8})(?![A-Z0-9])")
 
 
@@ -59,6 +61,8 @@ def guias_en(texto: str) -> list[str]:
     """Las guias de DHL anotadas en un texto (observaciones o leyendas de la carpeta), sin repetir."""
     vistas = []
     for g in _PATRON_GUIA.findall((texto or "").upper()):
+        if _CONTENEDOR.fullmatch(g):      # MSCU1234567 es un contenedor, no una guia
+            continue
         if g not in vistas:
             vistas.append(g)
     return vistas

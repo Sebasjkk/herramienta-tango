@@ -722,6 +722,12 @@ def _sql_importaciones(q) -> dict:
         out["carpetas"] = q("SELECT * FROM CPA65")
     out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
     out["despachos"] = q("SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''")
+    try:     # embarques (CPA67) y a que carpeta van (CPA68: renglones del embarque)
+        out["embarques"] = q("SELECT DISTINCT r.ID_CARPETA, e.ID_EMBARQU, e.CONOC_EMBA, e.BARCO, e.CONTENEDOR, e.FECHA_EMBA, "
+                             "e.FECHA_PUER, e.PUERTO_CAR, e.PUERTO_DES, e.OBSERVACIO, e.DESC_BIENE "
+                             "FROM CPA67 e JOIN CPA68 r ON r.ID_EMBARQU = e.ID_EMBARQU")
+    except ErrorSQL:
+        out["embarques"] = []
     try:
         out["proveedores"] = q("SELECT COD_PROVEE, NOM_PROVEE FROM CPA01")
     except ErrorSQL:

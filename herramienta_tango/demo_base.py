@@ -176,7 +176,7 @@ def importaciones() -> dict:
         cod, nom = proveedores[i % len(proveedores)]
         apertura = hoy - timedelta(days=dias)
         carpetas.append({"ID_CARPETA": idc, "ESTADO_CAR": estado, "FEC_APERT": apertura.isoformat(), "FEC_VIGENC": "1800-01-01",
-                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}" + {2: " · DHL K677231", 3: " · DHL K675562"}.get(i, ""),
+                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}" + {3: " · DHL K675562"}.get(i, ""),
                          "COD_PROVEE": cod, "NOMBRE_PROVEEDOR": nom})
         for a in r.sample(c.articulos, r.randint(2, 6)):
             pedido = float(r.choice([20, 50, 100, 200]))
@@ -186,5 +186,9 @@ def importaciones() -> dict:
             despachos.append({"ID_CARPETA": idc, "N_DESPACHO": f"{(hoy.year - 2000):02d}001IC04{100000 + i:06d}K",
                               "N_PARTIDA": f"{apertura:%y}-{i:04d}" if con_partida else "",
                               "FECHA": (apertura + timedelta(days=min(30, dias // 2))).isoformat()})
-    return imp.armar({"carpetas": carpetas, "renglones": renglones, "despachos": despachos,
+    # un embarque cargado en Tango, con la guia de DHL en el conocimiento (la carpeta 2, en viaje)
+    embarques = [{"ID_CARPETA": f"00001{1038:08d}", "ID_EMBARQU": 41, "CONOC_EMBA": "K677231", "FECHA_EMBA": (hoy - timedelta(days=2)).isoformat(),
+                  "FECHA_PUER": (hoy + timedelta(days=3)).isoformat(), "PUERTO_CAR": "DETROIT", "PUERTO_DES": "EZEIZA",
+                  "DESC_BIENE": "POLVO METALICO"}]
+    return imp.armar({"carpetas": carpetas, "renglones": renglones, "despachos": despachos, "embarques": embarques,
                       "proveedores": [{"COD_PROVEE": x, "NOM_PROVEE": n} for x, n in proveedores]}, hoy)

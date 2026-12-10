@@ -7,6 +7,9 @@ Se lee de la base de Tango (solo lectura, con base_tango):
          o sea llego por despacho), CANT_FACTU, PREC_ORIG (precio del proveedor) y
          CAN_EQUIVA (equivalencia entre la unidad de compra y la de stock)
   STA08  partidas: las que creo cada despacho de la carpeta (N_DESPACHO, FECHA)
+  CPA67  embarques: CONOC_EMBA (conocimiento de embarque: la guia aerea o el BL, de ahi sale la
+         guia de DHL), BARCO, CONTENEDOR, FECHA_EMBA, FECHA_PUER (llegada a puerto), PUERTO_CAR/DES
+  CPA68  renglones de cada embarque: une el embarque (ID_EMBARQU) con la carpeta (ID_CARPETA)
   CPA01  proveedores
 
 Cabecera (CPA65), columnas reales en la base (revisado el 30/11/2026):
@@ -103,7 +106,7 @@ def _fecha(v) -> str | None:
 def _cabecera_vacia(idc: str) -> dict:
     return {"id": idc, "numero": numero_carpeta(idc), "corto": numero_corto(idc), "fecha": None, "vigencia": None,
             "estado": "", "estado_texto": "", "cerrada": False, "proveedor": "", "moneda": "", "cotizacion": None,
-            "referencia": "", "guias": [], "renglones": [], "despachos": []}
+            "referencia": "", "guias": [], "renglones": [], "despachos": [], "embarques": []}
 
 
 def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
@@ -137,10 +140,29 @@ def armar(datos: dict, hoy: datetime.date | None = None) -> dict:
             if x not in cabeceras[idc]["despachos"]:
                 cabeceras[idc]["despachos"].append(x)
 
-    # Ultimo movimiento: apertura o ultimo despacho. Sin ninguna fecha no se puede juzgar: no se marca.
+    for e in filas("embarques"):
+        cab = cabeceras.get(_txt(e.get("ID_CARPETA")))
+        if cab is None:
+            continue
+        conoc = _txt(e.get("CONOC_EMBA"))
+        x = {"id": _txt(e.get("ID_EMBARQU")), "conocimiento": conoc, "barco": _txt(e.get("BARCO")),
+             "contenedor": _txt(e.get("CONTENEDOR")), "fecha_embarque": _fecha(e.get("FECHA_EMBA")),
+             "fecha_puerto": _fecha(e.get("FECHA_PUER")), "puerto_carga": _txt(e.get("PUERTO_CAR")),
+             "puerto_destino": _txt(e.get("PUERTO_DES")), "descripcion": _txt(e.get("DESC_BIENE")),
+             "observaciones": _txt(e.get("OBSERVACIO")),
+             "guias": dhl.guias_en(conoc + " " + _txt(e.get("OBSERVACIO")))}
+        if any(y["id"] == x["id"] for y in cab["embarques"]):
+            continue
+        cab["embarques"].append(x)
+        # la guia del embarque va primero: es lo que se cargo en Tango para ese envio
+        cab["guias"] = list(dict.fromkeys(x["guias"] + cab["guias"]))
+
+    # Ultimo movimiento: apertura, embarque o ultimo despacho. Sin ninguna fecha no se puede juzgar: no se marca.
     for cab in cabeceras.values():
         cab["despachos"].sort(key=lambda x: x["fecha"] or "")
-        fechas = [f for f in [cab["fecha"]] + [x["fecha"] for x in cab["despachos"]] if f]
+        cab["embarques"].sort(key=lambda x: (x["fecha_embarque"] or "", x["id"]))
+        fechas = [f for f in [cab["fecha"]] + [x["fecha"] for x in cab["despachos"]]
+                  + [x[k] for x in cab["embarques"] for k in ("fecha_embarque", "fecha_puerto")] if f and f <= hoy.isoformat()]
         cab["ultimo_movimiento"] = max(fechas) if fechas else None
         cab["sin_movimiento"] = (not cab["cerrada"] and cab["ultimo_movimiento"] is not None
                                  and cab["ultimo_movimiento"] < limite)
