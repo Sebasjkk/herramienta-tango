@@ -124,6 +124,33 @@ def ordenes_compra() -> dict:
     return base_tango.armar_ordenes(datos, hoy.isoformat())
 
 
+def facturas_sin_remito() -> dict:
+    """Facturas de venta sin entregar y de compra sin recibir, inventadas (una vieja y una de importacion)."""
+    from . import sin_remito
+    c = _cliente()
+    r = _semilla("sin_remito")
+    hoy = date.today()
+    ventas, compras = [], []
+    for i, dias in enumerate([3, 12, 26, 41, 400], 1):
+        cli = r.choice(c.clientes)
+        for k, a in enumerate(r.sample(c.articulos, r.randint(1, 3)), 1):
+            cant = float(r.choice([5, 10, 20]))
+            ventas.append({"T_COMP": "FAC", "N_COMP": _nro("A", 7100 + i), "RENGLON": k, "COD_ARTICU": a["COD_STA11"],
+                           "DESCRIPCIO": a["DESCRIPCIO"], "CANTIDAD": cant, "FALTA": cant if k == 1 else cant / 2, "DEPOSITO": "1",
+                           "PRECIO": c.base_precio[a["ID_STA11"]], "FECHA": (hoy - timedelta(days=dias)).isoformat(),
+                           "COD_CLIENT": cli["COD_GVA14"], "NOMBRE": cli["RAZON_SOCI"], "MON_CTE": True})
+    proveedores = [("P0002", "METALES DEL PLATA S.A."), ("P0003", "QUIMICA ANDINA SRL"), ("P0101", "ZINC INTERNACIONAL LTD")]
+    for i, ((cod, nom), dias) in enumerate(zip(proveedores, [6, 20, 30]), 1):
+        for k, a in enumerate(r.sample(c.articulos, 2), 1):
+            cant = float(r.choice([50, 100]))
+            compras.append({"TCOMP_IN_C": "FC", "NCOMP_IN_C": 9000 + i, "T_COMP": "FAC", "N_COMP": f"A0002{3000 + i:08d}", "RENGLON": k,
+                            "COD_ARTICU": a["COD_STA11"], "DESCRIPCIO": a["DESCRIPCIO"], "CANTIDAD": cant, "FALTA": cant,
+                            "DEPOSITO": "1", "PRECIO": c.base_precio[a["ID_STA11"]], "FECHA": (hoy - timedelta(days=dias)).isoformat(),
+                            "COD_PROVEE": cod, "NOMBRE": nom, "MON_CTE": i != 3})
+    return sin_remito.armar({"ventas": ventas, "compras": compras,
+                             "carpetas": [{"TCOMP_IN_C": "FC", "NCOMP_IN_C": "00009003", "ID_CARPETA": f"00001{1037:08d}"}]}, hoy)
+
+
 def descuentos_facturas(dias: int, umbral: float) -> dict:
     c = _cliente()
     r = _semilla("desc")

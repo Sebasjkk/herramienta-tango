@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Facturas sin remito | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .barra .filtros { margin-top: 10px; }
+  .fac { margin-bottom: 12px; overflow: hidden; }
+  .fac.vieja { opacity: .7; }
+  .fac-cab { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 13px 16px; }
+  .fac-cab .nom { font-weight: 600; overflow-wrap: anywhere; }
+  .fac-cab .meta { color: var(--plomo); font-size: .84rem; }
+  .fac-cab .der { grid-column: 2; grid-row: 1 / span 2; text-align: right; display: grid; gap: 4px; justify-items: end; align-content: start; }
+  .fac-cab .der b { font-family: var(--mono); font-size: .95rem; }
+  .fac-cab .meta a { color: inherit; }
+  .fac .tabla-envoltura { overflow-x: auto; border-top: 1px solid var(--linea); }
+  .fac .tabla td, .fac .tabla th { padding-top: 8px; padding-bottom: 8px; }
+  .tabla a { color: inherit; }
+  .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .tabla td.pend { color: var(--ambar); font-weight: 700; }
+  .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Facturas sin remito</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: cliente, proveedor, factura, artículo…" aria-label="Buscar facturas">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros"><div class="filtros" id="filtros" role="group" aria-label="Qué facturas"></div></div>
+      </div>
+      <p class="nota" id="explica"></p>
+      <div id="contenido"></div>
+      <p class="pie">Lo que se facturó y todavía no se remitió, renglón por renglón, leído de la base de Tango (solo lectura). <b>Ventas</b>: facturas a clientes con mercadería que falta entregar (GVA87). <b>Compras</b>: facturas de proveedores con mercadería que todavía no entró (CPA46); las de una carpeta de importación entran con el despacho y se siguen en Importaciones. No incluye las anuladas.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("sin-remito");
+  const { $, el, num, fecha, pedir, cajaError, fmt, fmtPrecio, norm, tokens } = HT;
+  const vista = HT.vista({ ver: "ventas" });
+  let datos = null;
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    if (!datos) $("contenido").replaceChildren(HT.esqueleto(5));
+    try {
+      const d = await pedir("/api/facturas/sin-remito", forzar);
+      datos = d.datos;
+      for (const [lado, lista] of [["venta", datos.ventas], ["compra", datos.compras]]) for (const f of lista) {
+        f.lado = lado;
+        f._t = norm([f.numero, f.nombre, f.codigo, f.carpeta || "", ...f.renglones.flatMap(r => [r.codigo, r.descripcion])].join(" "));
+      }
+      $("estado").textContent = HT.textoDatos(d);
+      dibujar();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  const diasViejas = () => (datos && datos.dias_viejas) || 365;
+  const FILTROS = [
+    { id: "ventas", titulo: "Ventas: falta entregar", lista: () => datos.ventas, f: x => !x.vieja,
+      ayuda: "Facturas a clientes con mercadería que todavía no se remitió: el cliente ya tiene la factura y espera la entrega." },
+    { id: "compras", titulo: "Compras: falta recibir", lista: () => datos.compras, f: x => !x.vieja && !x.carpeta,
+      ayuda: "Facturas de proveedores locales con mercadería que todavía no entró con un remito de compra." },
+    { id: "importacion", titulo: "Compras de importación", lista: () => datos.compras, f: x => !x.vieja && !!x.carpeta,
+      ayuda: "Facturas de proveedores atadas a una carpeta de importación: la mercadería entra con el despacho. Se siguen en Importaciones." },
+    { id: "viejas", titulo: "Viejas para revisar", lista: () => [...datos.ventas, ...datos.compras], f: x => x.vieja,
+      get ayuda() { return `Facturas de hace más de ${diasViejas()} días que en Tango siguen con algo sin remitir. Lo más probable es que nunca se haya cerrado el renglón.`; } },
+  ];
+
+  function dibujar() {
+    const cont = $("contenido");
+    const ts = tokens($("q").value);
+    const coincide = x => ts.every(t => x._t.includes(t));
+    const fs = $("filtros"); fs.replaceChildren();
+    let actual = FILTROS.find(x => x.id === vista.valores.ver) || FILTROS[0];
+    for (const x of FILTROS) {
+      const n = x.lista().filter(y => x.f(y) && coincide(y)).length;
+      if (!n && x.id !== actual.id && x.id === "viejas") continue;
+      const b = el("button", "filtro", x.titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(x.id === actual.id)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => { vista.guardar({ ver: x.id }); dibujar(); });
+      fs.append(b);
+    }
+    $("explica").textContent = actual.ayuda;
+    const vis = actual.lista().filter(y => actual.f(y) && coincide(y));
+    const frag = (datos.avisos || []).map(a => el("p", "aviso", a));
+    if (!vis.length) {
+      frag.push(el("p", "aviso", ts.length ? "No hay facturas con eso." : actual.id === "ventas" ? "No hay facturas de venta con mercadería sin entregar."
+        : actual.id === "viejas" ? "No hay facturas viejas con algo sin remitir." : "No hay facturas de compra con mercadería sin recibir."));
+      cont.replaceChildren(...frag);
+      return;
+    }
+    const renglones = vis.reduce((s, x) => s + x.renglones.length, 0);
+    const fila = el("div"); fila.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 10px";
+    fila.append(el("p", "resumen", `${fmt.format(vis.length)} ${vis.length === 1 ? "factura" : "facturas"} · ${fmt.format(renglones)} ${renglones === 1 ? "renglón" : "renglones"} sin remitir`));
+    const acc = el("div"); acc.style.cssText = "display:flex;gap:6px";
+    const exp = HT.botonExportar(() => HT.exportar("Facturas sin remito - " + actual.titulo,
+      [["Tipo"], ["Factura"], ["Fecha"], ["Días", "numero"], ["Cliente / proveedor"], ["Carpeta"], ["Artículo"], ["Descripción"], ["Facturado", "numero"], ["Falta remitir", "numero"], ["Precio", "numero"], ["Moneda"]],
+      vis.flatMap(x => x.renglones.map(r => [x.lado === "venta" ? "Venta" : "Compra", x.numero, fecha(x.fecha), x.dias ?? "", x.nombre || x.codigo,
+        x.carpeta ? corto(x.carpeta) : "", r.codigo, r.descripcion, r.cantidad, r.falta, r.precio ?? "", x.moneda]))), "Exportar");
+    exp.className = "boton-texto";
+    acc.append(exp, HT.botonImprimir());
+    fila.append(acc);
+    frag.push(fila);
+    for (const x of vis) frag.push(tarjeta(x));
+    cont.replaceChildren(...frag);
+  }
+
+  const corto = id => String(id || "").replace(/^0+/, "").slice(-5).replace(/^0+/, "") || id;
+
+  function tarjeta(x) {
+    const t = el("article", "tarjeta fac" + (x.vieja ? " vieja" : ""));
+    const cab = el("div", "fac-cab");
+    cab.append(el("div", "nom", x.nombre || x.codigo || (x.lado === "venta" ? "Cliente sin nombre" : "Proveedor sin nombre")));
+    const der = el("div", "der");
+    if (x.dias != null) der.append(el("span", "etiqueta-estado " + (x.vieja ? "e-cerrado" : x.dias > 15 ? "e-atrasado" : "e-pendiente"),
+      x.dias === 0 ? "De hoy" : `Hace ${fmt.format(x.dias)} ${x.dias === 1 ? "día" : "días"}`));
+    if (x.importe_pendiente > 0) der.append(el("b", "", `${x.moneda} ${fmtPrecio.format(x.importe_pendiente)}`));
+    cab.append(der);
+    const meta = el("div", "meta", `${x.lado === "venta" ? "Factura" : "Factura del proveedor"} ${x.tipo && x.tipo !== "FAC" ? x.tipo + " " : ""}${x.numero} · ${fecha(x.fecha)}`
+      + (x.codigo ? ` · ${x.codigo}` : ""));
+    if (x.carpeta) {
+      meta.append(" · ");
+      const a = el("a", "", "carpeta " + corto(x.carpeta)); a.href = "/importaciones?ver=" + encodeURIComponent(x.carpeta);
+      meta.append(a, " (entra con el despacho)");
+    }
+    cab.append(meta);
+    t.append(cab);
+    const tabla = el("table", "tabla");
+    const th = el("thead"); const tr = el("tr");
+    for (const [c, cl] of [["Artículo", ""], ["Facturado", "der"], [x.lado === "venta" ? "Falta entregar" : "Falta recibir", "der"], ["Precio", "der"]]) tr.append(el("th", cl, c));
+    th.append(tr);
+    const tb = el("tbody");
+    for (const r of x.renglones) {
+      const f = el("tr");
+      const art = el("td"); const a = el("a", "", r.codigo); a.href = "/buscar?art=" + encodeURIComponent(r.codigo);
+      art.append(a, el("span", "sub", r.descripcion + (r.deposito ? " · depósito " + r.deposito : "")));
+      f.append(art, el("td", "der", num(r.cantidad)), el("td", "der pend", num(r.falta)), el("td", "der", r.precio != null ? fmtPrecio.format(r.precio) : ""));
+      tb.append(f);
+    }
+    tabla.append(th, tb);
+    const env = el("div", "tabla-envoltura"); env.append(tabla);
+    t.append(env);
+    return t;
+  }
+
+  HT.conectarBuscador($("q"), $("limpiar"), () => datos && dibujar());
+  HT.autocompletar($("q"), () => !datos ? [] : [...datos.ventas, ...datos.compras].flatMap(x => [
+    { g: x.lado === "venta" ? "Clientes" : "Proveedores", t: x.nombre, c: x.codigo },
+    { g: "Facturas", c: x.numero, t: x.nombre, v: x.numero },
+    ...x.renglones.map(r => ({ g: "Artículos", c: r.codigo, t: r.descripcion || r.codigo, v: r.codigo })),
+  ]));
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

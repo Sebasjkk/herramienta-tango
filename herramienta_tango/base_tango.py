@@ -1579,6 +1579,33 @@ def ordenes_compra(forzar: bool = False) -> dict:
     return _remoto("ordenes_compra", {"refrescar": "1"} if forzar else {})
 
 
+# ------------------------------------------------------------------ facturas sin remito
+# Lo facturado que falta remitir: ventas (GVA87) y compras (CPA46). Ver sin_remito.py.
+VIGENCIA_SIN_REMITO = 600
+
+
+def _sin_remito_local() -> dict:
+    from . import sin_remito
+    clave = ("sin_remito",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_SIN_REMITO:
+        return _cache[clave][1]
+    res = sin_remito.armar(_correr(sin_remito.sql))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def facturas_sin_remito(forzar: bool = False) -> dict:
+    """Facturas de venta sin entregar y de compra sin recibir (base, solo lectura)."""
+    if _es_demo():
+        from . import demo_base
+        return demo_base.facturas_sin_remito()
+    if forzar:
+        _cache.pop(("sin_remito",), None)
+    if es_servidor():
+        return _sin_remito_local()
+    return _remoto("sin_remito", {"refrescar": "1"} if forzar else {})
+
+
 # ------------------------------------------------------------------ descuentos en facturas
 # Facturas (GVA12) y renglones (GVA53) de los ultimos dias con bonificacion mayor o igual a un
 # porcentaje. El nombre de la columna de bonificacion se busca entre los conocidos.
@@ -1861,6 +1888,10 @@ def responder_remoto(ruta: str, qs: dict):
         if p("refrescar") == "1":
             _cache.pop(("ordenes_compra",), None)
         return _ordenes_compra_local()
+    if ruta == "sin_remito":
+        if p("refrescar") == "1":
+            _cache.pop(("sin_remito",), None)
+        return _sin_remito_local()
     if ruta == "ultimos_movimientos":
         return _ultimos_movimientos_local(p("arts").split("|"))
     if ruta == "descuentos":
