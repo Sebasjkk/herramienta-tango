@@ -214,7 +214,8 @@
       const b = el("button", "cot"); b.type = "button"; b.setAttribute("aria-pressed", String(p.id === elegido));
       const der = el("span", "der");
       const av = avances.get(p.id);
-      if (av && av.estado_entrega === "parcial" && p.estado <= 2) der.append(el("span", "etiqueta-estado e-parcial", `Parcial · ${av.porcentaje}%`));
+      if (av && av.facturado_sin_entregar > 0 && p.estado <= 2) der.append(el("span", "etiqueta-estado e-parcial", "Facturado, sin entregar"));
+      else if (av && av.estado_entrega === "parcial" && p.estado <= 2) der.append(el("span", "etiqueta-estado e-parcial", `Parcial · ${av.porcentaje}%`));
       else der.append(el("span", "etiqueta-estado e-" + clase(p), ESTADOS[p.estado] || p.estado));
       der.append(el("br"), fecha(p.fecha));
 
@@ -393,6 +394,8 @@
           tit.append(el("span", "etiqueta-estado e-" + e.estado_entrega.replace("_", "-"), TEXTO_ENTREGA[e.estado_entrega]),
                      e.estado_entrega === "parcial" ? ` Entregado ${fmt.format(e.entregado)} de ${fmt.format(e.pedido)} · faltan ${fmt.format(e.falta)}`
                      : e.estado_entrega === "sin_entregar" ? " Todavía no se remitió nada." : " Se remitió todo; falta cerrarlo o facturarlo.");
+          if (e.facturado_sin_entregar > 0)
+            tit.append(el("div", "nota", `Facturado sin entregar: ${fmt.format(e.facturado_sin_entregar)}. Se facturó antes del remito (el cliente paga primero): se remite cuando pague.`));
           caja.append(tit, barra(e));
           s.append(caja);
         }

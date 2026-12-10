@@ -155,7 +155,8 @@
   // Pasada a pedido: 4 = Procesada; 3 = Procesada parcial (se paso a pedido solo una parte y el resto
   // sigue pendiente en la cotizacion)
   const pasada = c => c.estado === 3 || c.estado === 4;
-  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta pedir el resto", "Pedido sin efecto", "Sin pedido encontrado"];
+  const POR_CUMPLIR = ["Sin entregar", "Entrega parcial", "Falta facturar", "Falta pedir el resto", "Pedido sin efecto", "Sin pedido encontrado",
+                       "Esperando el pago", "Pagada, falta entregar", "Facturada, falta entregar"];
   const COMPLETAS = ["Cumplida", "Falta cerrar"];
   const completa = c => pasada(c) && COMPLETAS.includes(circuito(c).estado);
   const GRUPOS = [
@@ -186,6 +187,8 @@
     const [texto, clase] = r === "Cumplida" ? ["Cumplida", "cumplido"]
       : r === "Falta cerrar" ? ["Falta cerrar", "pendiente"]
       : r === "Falta pedir el resto" ? [r, "parcial"]
+      : r === "Pagada, falta entregar" ? [r, "atrasado"]
+      : r === "Esperando el pago" || r === "Facturada, falta entregar" ? [r, "pendiente"]
       : r.startsWith("Entrega parcial") ? [r.replace(/[()]/g, ""), "parcial"]
       : r === "Sin entregar" || r === "Falta facturar" ? [r, "parcial"]
       : r === "Pedido sin efecto" || r === "Sin pedido encontrado" ? [r, "atrasado"]
@@ -517,13 +520,39 @@
       if (sinFac.length) df.append(`Sin factura: ${sinFac.map(x => x.numero).join(", ")}.`);
       P[4] = { e: sinFac.length ? (facs.length ? "parcial" : "ahora") : "hecho", det: df };
     }
+    // Factura antes del remito (el cliente paga antes de que se entregue): la factura sale del pedido, sin remito.
+    // Se ve en el pedido (se facturo mas de lo entregado) y en las facturas hechas sobre el pedido.
+    const fsr = r.facturas_sin_remito || [];
+    const adelantada = (r.facturado_sin_entregar || 0) > 0.0001 || fsr.some(f => f.sin_entregar);
+    let pago = null;                                   // "pagada" | "debe" | null (no se sabe)
+    if (adelantada && P[3].e !== "hecho") {
+      if (fsr.some(f => f.pagada === false)) pago = "debe";
+      else if (fsr.length && fsr.every(f => f.pagada === true)) pago = "pagada";
+      const debe = fsr.reduce((t, f) => t + (f.pagada === false && f.pendiente ? f.pendiente : 0), 0);
+      const df = el("span");
+      if (facs.length) df.append(lista(facs, f => `${f.tipo} ${f.numero}`), ", ");
+      if (fsr.length) df.append(lista(fsr, f => `${f.tipo} ${f.numero}${f.fecha ? " (" + fecha(f.fecha) + ")" : ""}`), ". ");
+      df.append("Se facturó antes de entregar" + (r.facturado_sin_entregar > 0 ? ` (${fmt.format(r.facturado_sin_entregar)} facturado sin remito)` : "") + ". ");
+      if (!fsr.length) df.append("No se encontró el número de la factura. ");
+      df.append(pago === "pagada" ? "Está pagada: ya se puede entregar." :
+                pago === "debe" ? `Falta que el cliente pague${debe ? " (" + c.moneda + " " + fmtPrecio.format(debe) + " pendiente)" : ""}.` :
+                "No se pudo saber si está pagada: revisalo en la cuenta corriente del cliente.");
+      P[4] = { e: "hecho", alerta: pago === "debe", fecha: fsr.length ? fsr[0].fecha : null, quien: pago === "debe" ? "Cliente" : "", det: df };
+      dr.append(pago === "pagada" ? " Ya está facturada y pagada: falta remitir." : " Ya está facturada: se remite cuando el cliente pague.");
+    }
     const abiertos = peds.filter(p => p.estado === 1 || p.estado === 2);
     const faltaResto = pedidoParcial && vigente;
     P[5] = { e: abiertos.length ? "falta" : faltaResto ? "parcial" : "hecho",
              det: abiertos.length ? `Pedido ${abiertos.map(p => p.numero).join(", ")} sigue pendiente en Tango.` :
                   "Los pedidos están cumplidos o cerrados." + (faltaResto ? ` Falta el resto de la cotización: ${resto}.` : pedidoParcial ? " Lo que no se pidió quedó solo en la cotización." : "") };
     const pct = r.pedido > 0 ? Math.round(r.entregado / r.pedido * 100) : 0;
-    if (P[3].e !== "hecho") { estado = algo ? `Entrega parcial (${pct}%)` : "Sin entregar"; que = algo ? `Faltan ${fmt.format(r.falta)} de ${fmt.format(r.pedido)}.` : "Pedido hecho, falta remitir."; clase = algo ? "vencida" : "autorizada"; }
+    if (adelantada && P[3].e !== "hecho") {
+      if (pago === "pagada") { estado = "Pagada, falta entregar"; que = "El cliente ya pagó: hay que remitir."; quien = "Fran · remitir"; alerta = true; clase = "vencida"; }
+      else if (pago === "debe") { estado = "Esperando el pago"; que = "Se facturó antes de entregar: se remite cuando pague."; quien = "Cliente · pagar"; clase = "autorizada"; }
+      else { estado = "Facturada, falta entregar"; que = "Se facturó antes de entregar: revisá si ya pagó."; clase = "autorizada"; }
+      if (algo) que += ` Ya se entregaron ${fmt.format(r.entregado)} de ${fmt.format(r.pedido)}.`;
+    }
+    else if (P[3].e !== "hecho") { estado = algo ? `Entrega parcial (${pct}%)` : "Sin entregar"; que = algo ? `Faltan ${fmt.format(r.falta)} de ${fmt.format(r.pedido)}.` : "Pedido hecho, falta remitir."; clase = algo ? "vencida" : "autorizada"; }
     else if (sinFac.length) { estado = "Falta facturar"; que = `Remito ${sinFac.map(x => x.numero).join(", ")} sin factura.`; alerta = true; clase = "vencida"; }
     else if (abiertos.length) { estado = "Falta cerrar"; que = "Se entregó todo; el pedido sigue abierto en Tango."; clase = "autorizada"; }
     else if (faltaResto) { estado = "Falta pedir el resto"; que = "Lo pedido se entregó y facturó."; quien = "Cliente"; clase = "autorizada"; }

@@ -211,6 +211,32 @@ class ClienteDemo:
                                  "CANTIDAD_PENDIENTE_A_FACTURAR": 0 if i == 43 else falta,
                                  "PRECIO": precio, "PORCENTAJE_BONIFICACION": 0, "IMPORTE": round(cant * precio, 2)}]}
 
+        # BA3232: se facturo antes de entregar (el cliente paga primero). El pedido 44 tiene la factura
+        # (pendiente a facturar en 0) y todo pendiente de remitir.
+        a, cant = self.articulos[4], 12.0
+        precio = self.base_precio[a["ID_STA11"]]
+        f_cot = hoy - timedelta(days=9)
+        numero = f"00001{3232:08d}"
+        self.cotizaciones.append({
+            "ID_GVA08": 32, "TALONARIO": 1, "NRO_COTIZACION": numero, "FECHA": _f(f_cot),
+            "FECHA_DE_VIGENCIA": _f(f_cot + timedelta(days=30)), "COD_CLIENTE": cli["COD_GVA14"],
+            "RAZON_SOCIAL": cli["RAZON_SOCI"], "VENDEDOR": _VENDEDORES[0], "ESTADO": 4, "MONEDA": False, "PERDIDA": False})
+        self.renglones_cot.append({"NRO_COTIZACION": numero, "COD_ARTICULO": a["COD_STA11"], "DESCRIPCION": a["DESCRIPCIO"],
+                                   "CANTIDAD": cant, "PRECIO": precio, "PORC_DESCUENTO": 0})
+        fecha = hoy - timedelta(days=5)
+        self.pedidos[44] = {
+            "ID_GVA21": 44, "NRO_PEDIDO": f"00001{2044:08d}", "ID_GVA14": cli["ID_GVA14"],
+            "CODIGO_CLIENTE": cli["COD_GVA14"], "RAZON_SOCIAL_CLIENTE": cli["RAZON_SOCI"],
+            "FECHA_PEDI": _f(fecha), "FECHA_PEDIDO": _f(fecha), "FECHA_ENTR": _f(fecha + timedelta(days=15)),
+            "FECHA_ENTREGA": _f(fecha + timedelta(days=15)), "ESTADO": 2,
+            "NRO_OC_COMP": "4500012500", "NRO_ORDEN_COMPRA": "4500012500", "FECHA_O_COMP": _f(fecha),
+            "NOMBRE_SUC": "CENTRAL", "NOMBRE_LIS": "REPOSICION", "ID_GVA10": self.listas[0]["ID_GVA10"],
+            "TOTAL_PEDI": round(cant * precio, 2), "N_REMITO": "", "ID_MONEDA": 1, "COTIZACION": 1,
+            "COMPROMETE_STOCK": True, "NOTA_PEDIDO_DTO": [], "LEYENDA_1": "Cotizacion BA3232", "OBSERVACIONES": "",
+            "RENGLON_DTO": [{"COD_ARTICULO": a["COD_STA11"], "DESCRIPCION_ARTICULO": a["DESCRIPCIO"],
+                             "CANTIDAD_PEDIDA": cant, "CANTIDAD_A_DESCARGAR": cant, "CANTIDAD_PENDIENTE_A_FACTURAR": 0,
+                             "PRECIO": precio, "PORCENTAJE_BONIFICACION": 0, "IMPORTE": round(cant * precio, 2)}]}
+
         # comprobantes de venta (facturas y remitos) y renglones de venta
         self.comprobantes, self.ventas = [], []
         for i in range(1, 121):

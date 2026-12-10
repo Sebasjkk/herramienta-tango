@@ -151,6 +151,28 @@ class TestOrigenPedidos(unittest.TestCase):
         self.assertEqual((c["renglones"], c["renglones_pedidos"]), (4, 1))
         self.assertEqual(c["falta"], 9.08)
 
+    def test_factura_antes_del_remito(self):
+        """Facturado sobre el pedido y sin remitir: el circuito lo cuenta y trae la factura con su pago."""
+        s = Servicio([cot(30, 3230, fecha="2026-12-01")], [ren(3230, "1041073", 12)], [ped(44)], {})
+
+        class Facturado(GestionConAvance):
+            def avance(self, ids):
+                return {i: {"renglones": [{"codigo": "1041073", "cantidad": 12, "entregado": 0, "falta": 12,
+                                           "pendiente_facturar": 0}]} for i in ids}
+        s.gestion_pedidos = Facturado({})
+        s.remitos = lambda f=False: ([], 1.0)
+        fac = {"tipo": "Factura", "numero": "A 0003-00013100", "t_comp": "FAC", "n_comp": "A000300013100",
+               "fecha": "2026-12-05", "sin_entregar": True, "pagada": False, "pendiente": 1500.5}
+        with mock.patch.object(base_tango, "cotizacion_pedido",
+                               return_value={"origen": "GVA21.N_COTIZ", "pares": [{"pedido": 44, "cotizacion": 30}]}), \
+             mock.patch.object(base_tango, "remitos_con_pedido",
+                               return_value={"remitos": {}, "facturas": {}, "facturas_pedido": {"44": [fac]}}):
+            d, _ = origen_pedidos.circuito(s)
+        c = d["cotizaciones"][30]
+        self.assertEqual(c["facturado_sin_entregar"], 12)
+        self.assertEqual([(f["numero"], f["pagada"], f["pedido"]) for f in c["facturas_sin_remito"]], [("A 0003-00013100", False, "44")])
+        self.assertFalse(c["pedidos"][0]["sin_efecto"])
+
     def test_pedido_cerrado_sin_entregar_queda_sin_efecto(self):
         s = servicio_caso()
         s.gestion_pedidos = GestionConAvance(s.gestion_pedidos.renglones)

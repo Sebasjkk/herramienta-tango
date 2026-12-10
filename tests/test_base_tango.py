@@ -258,3 +258,24 @@ class TestCuentaCliente(unittest.TestCase):
         from herramienta_tango.base_tango import _validar_cliente
         with self.assertRaises(ValueError):
             _validar_cliente("X'; DROP")
+
+
+class TestFacturasSinRemito(unittest.TestCase):
+    """Factura hecha sobre el pedido antes del remito (el cliente paga primero) y si esta pagada."""
+
+    def test_facturas_del_pedido_con_pago(self):
+        datos = {"filas": [], "facturas": [], "relacion": True,
+                 "facturas_pedido": [{"T_COMP": "FAC", "N_FAC": "A000300013100", "ID_PEDIDO": 44, "FECHA": "2026-12-05", "ESTADO_STK": "P"},
+                                     {"T_COMP": "FAC", "N_FAC": "A000300013101", "ID_PEDIDO": 45, "FECHA": "2026-12-06", "ESTADO_STK": "P"},
+                                     {"T_COMP": "FAC", "N_FAC": "A000300013102", "ID_PEDIDO": 46, "FECHA": "2026-12-06", "ESTADO_STK": "P"}],
+                 "pagos": [{"T_COMP": "FAC", "N_FAC": "A000300013100", "CUOTAS": 1, "PENDIENTE": 1500.5},
+                           {"T_COMP": "FAC", "N_FAC": "A000300013101", "CUOTAS": 2, "PENDIENTE": 0}]}
+        base_tango._cache.clear()
+        with mock.patch.object(base_tango, "_correr", return_value=datos):
+            r = base_tango._remitos_con_pedido_local()
+        base_tango._cache.clear()
+        f44, f45, f46 = (r["facturas_pedido"][k][0] for k in ("44", "45", "46"))
+        self.assertTrue(f44["sin_entregar"])
+        self.assertEqual((f44["pagada"], f44["pendiente"]), (False, 1500.5))
+        self.assertIs(f45["pagada"], True)
+        self.assertIsNone(f46["pagada"])            # sin cuotas: no se sabe, no se da por pagada

@@ -72,7 +72,10 @@ def resumen_entrega(renglones: list[dict]) -> dict:
         estado = "parcial"
     return {"estado_entrega": estado, "pedido": round(pedido, 4), "entregado": round(entregado, 4), "falta": round(falta, 4),
             "porcentaje": round(100 * entregado / pedido) if pedido > EPS else 0,
-            "renglones_con_falta": sum(1 for r in renglones if r["falta"] > EPS)}
+            "renglones_con_falta": sum(1 for r in renglones if r["falta"] > EPS),
+            # Facturado y todavia sin remitir: el cliente paga antes de que se entregue
+            "facturado_sin_entregar": round(sum(max(0.0, _num(r["cantidad"]) - max(0.0, _num(r["pendiente_facturar"])) - r["entregado"])
+                                                for r in renglones if r.get("pendiente_facturar") is not None), 4)}
 
 
 class EditorPedidos:
@@ -130,7 +133,8 @@ class EditorPedidos:
                 return id_pedido, None
             renglones = [renglon_con_entrega(r) for r in v.get("RENGLON_DTO") or []]
             return id_pedido, {**resumen_entrega(renglones),
-                               "renglones": [{k: r[k] for k in ("codigo", "id_articulo", "descripcion", "cantidad", "entregado", "falta")} for r in renglones]}
+                               "renglones": [{k: r[k] for k in ("codigo", "id_articulo", "descripcion", "cantidad", "entregado", "falta",
+                                                                  "pendiente_facturar")} for r in renglones]}
         with ThreadPoolExecutor(max_workers=CONSULTAS_EN_PARALELO) as ex:
             return {i: d for i, d in ex.map(uno, ids) if d is not None}
 

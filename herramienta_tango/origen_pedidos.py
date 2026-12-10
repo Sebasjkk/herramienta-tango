@@ -335,10 +335,12 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
                 asignado[p.id] = (por_corto[n].id, "leyenda")
                 break
     # Remitos (todos los de cada pedido, de la base) con su factura
-    remitos_leidos, rem_por_pedido, fecha_rem = True, {}, {}
+    remitos_leidos, rem_por_pedido, fecha_rem, fac_por_pedido = True, {}, {}, {}
     try:
         datos = base_tango.remitos_con_pedido()
         facturas = datos.get("facturas") or {}
+        # Facturas hechas directo sobre el pedido (sin remito: se cobra antes de entregar)
+        fac_por_pedido = {str(k): v for k, v in (datos.get("facturas_pedido") or {}).items()}
         for n, peds in (datos.get("remitos") or {}).items():
             for x in peds:
                 rem_por_pedido.setdefault(x.get("id"), []).append({"n_comp": n, "facturas": facturas.get(n, [])})
@@ -354,7 +356,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
         no por lo "entregado" del pedido: al anularlo o cerrarlo Tango deja en cero lo que faltaba descargar,
         y entonces el pedido parece entregado entero."""
         return (p.estado in SIN_ENTREGA and not p.numero_remito
-                and not (remitos_leidos and rem_por_pedido.get(p.id)))
+                and not (remitos_leidos and rem_por_pedido.get(p.id)) and not fac_por_pedido.get(str(p.id)))
 
     pedidos_por_id = {p.id: p for p in pedidos}
 
@@ -425,7 +427,7 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
         if not p or not c:
             continue
         r = res.setdefault(id_c, {"pedidos": [], "segun": segun, "pedidos_cods": set(), "pedido": 0.0, "entregado": 0.0,
-                                  "falta": 0.0, "remitos": []})
+                                  "falta": 0.0, "remitos": [], "facturado_sin_entregar": 0.0, "facturas_sin_remito": []})
         if segun != "base":
             r["segun"] = "parecido" if "parecido" in (segun, r["segun"]) else segun
         renglones_p = (avances.get(id_p) or {}).get("renglones") or []
@@ -442,6 +444,16 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
             r["entregado"] += float(x.get("entregado") or 0)
             if p.estado in (1, 2):
                 r["falta"] += float(x.get("falta") or 0)
+                # Factura antes del remito: Tango baja "pendiente a facturar" y deja "a descargar"
+                # (en un pedido cerrado los deja en cero, por eso solo en los abiertos)
+                if x.get("pendiente_facturar") is not None:
+                    cant = float(x.get("cantidad") or 0)
+                    facturado = cant - max(0.0, float(x.get("pendiente_facturar") or 0))
+                    r["facturado_sin_entregar"] += max(0.0, facturado - float(x.get("entregado") or 0))
+        ya_en_remitos = {(f.get("t_comp"), f.get("n_comp")) for x in remitos_p for f in x.get("facturas") or []}
+        for f in fac_por_pedido.get(str(id_p), []):
+            if (f.get("t_comp"), f.get("n_comp")) not in ya_en_remitos and f not in r["facturas_sin_remito"]:
+                r["facturas_sin_remito"].append({**f, "pedido": _corto_pedido(p.numero)})
         if remitos_leidos:
             for x in remitos_p:
                 f, corto = fecha_rem.get(_sin_ceros(x["n_comp"]), (None, x["n_comp"]))
@@ -454,14 +466,16 @@ def circuito(servicio, forzar: bool = False) -> tuple[dict, float]:
         total = len(renglones.get(c.numero.strip(), []))
         if not r:
             salida[c.id] = {"pedidos": [], "renglones": total, "renglones_pedidos": 0, "remitos": [], "segun": None,
-                            "pedido": 0, "entregado": 0, "falta": 0, "remitos_leidos": remitos_leidos}
+                            "pedido": 0, "entregado": 0, "falta": 0, "remitos_leidos": remitos_leidos,
+                            "facturado_sin_entregar": 0, "facturas_sin_remito": []}
             continue
         r["remitos"].sort(key=lambda x: x["fecha"] or "")
         r["pedidos"].sort(key=lambda x: x["fecha"] or "")
         salida[c.id] = {"pedidos": r["pedidos"], "renglones": total, "renglones_pedidos": len(r["pedidos_cods"]),
                         "remitos": r["remitos"], "segun": r["segun"], "pedido": round(r["pedido"], 4),
                         "entregado": round(r["entregado"], 4), "falta": round(r["falta"], 4),
-                        "remitos_leidos": remitos_leidos}
+                        "remitos_leidos": remitos_leidos, "facturado_sin_entregar": round(r["facturado_sin_entregar"], 4),
+                        "facturas_sin_remito": r["facturas_sin_remito"]}
     out = {"cotizaciones": salida, "base_leida": leida,
            "aviso": "" if leida else ("Los pedidos se asocian por parecido (mismo cliente y artículos en común). " + aviso_base).strip()}
     with _lock:

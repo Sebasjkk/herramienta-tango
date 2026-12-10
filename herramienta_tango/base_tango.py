@@ -346,6 +346,28 @@ def _sql_remitos_con_pedido(q) -> dict:
     except ErrorSQL as e:
         out["posibles"] = []
         out["posibles_error"] = str(e)
+    # Facturas hechas directo sobre el pedido, sin remito (el cliente paga antes de que se entregue):
+    # GVA55 une comprobantes con pedidos, igual que para los remitos. ESTADO_STK = P: falta entregar.
+    fac_ped = ("SELECT DISTINCT g.T_COMP COLLATE DATABASE_DEFAULT AS T_COMP, g.N_COMP COLLATE DATABASE_DEFAULT AS N_FAC, p.ID_GVA21 AS ID_PEDIDO "
+               "FROM GVA55 g JOIN GVA21 p ON p.NRO_PEDIDO COLLATE DATABASE_DEFAULT = g.NRO_PEDIDO COLLATE DATABASE_DEFAULT AND p.TALON_PED = g.TALON_PED "
+               "WHERE g.T_COMP = 'FAC' AND g.FECHA_PEDI >= DATEADD(day, -800, GETDATE())")
+    try:
+        out["facturas_pedido"] = q(f"SELECT x.T_COMP AS T_COMP, x.N_FAC AS N_FAC, x.ID_PEDIDO AS ID_PEDIDO, f.FECHA_EMIS AS FECHA, f.ESTADO_STK AS ESTADO_STK "
+                                   f"FROM ({fac_ped}) x LEFT JOIN GVA12 f ON f.T_COMP COLLATE DATABASE_DEFAULT = x.T_COMP AND f.N_COMP COLLATE DATABASE_DEFAULT = x.N_FAC")
+    except ErrorSQL as e:
+        out["facturas_pedido"] = []
+        out["facturas_pedido_error"] = str(e)
+    # Si estan pagas: sus cuotas (GVA46). Pagada = tiene cuotas y todas canceladas (ESTADO_VTO = CAN).
+    # Sin cuotas no se sabe (contado, o la tabla no es lo que se supone): no se da por pagada.
+    if out["facturas_pedido"]:
+        try:
+            out["pagos"] = q(f"SELECT v.T_COMP COLLATE DATABASE_DEFAULT AS T_COMP, v.N_COMP COLLATE DATABASE_DEFAULT AS N_FAC, COUNT(*) AS CUOTAS, "
+                             f"SUM(CASE WHEN ISNULL(v.ESTADO_VTO, '') COLLATE DATABASE_DEFAULT <> 'CAN' THEN v.IMPORTE_VT ELSE 0 END) AS PENDIENTE "
+                             f"FROM GVA46 v JOIN (SELECT DISTINCT T_COMP, N_FAC FROM ({fac_ped}) y) x ON x.T_COMP = v.T_COMP COLLATE DATABASE_DEFAULT "
+                             f"AND x.N_FAC = v.N_COMP COLLATE DATABASE_DEFAULT GROUP BY v.T_COMP, v.N_COMP")
+        except ErrorSQL as e:
+            out["pagos"] = []
+            out["pagos_error"] = str(e)
     return out
 
 # Renglones de un remito (por ID_STA14) con su descripcion y, si se encuentra la tabla, sus partidas.
@@ -516,7 +538,21 @@ def _remitos_con_pedido_local() -> dict:
              "sin_entregar": str(f.get("ESTADO_STK") or "").strip().upper() == "P"}
         if x not in posibles.setdefault(n, []):
             posibles[n].append(x)
+    pagos = {(str(f.get("T_COMP") or "").strip(), str(f.get("N_FAC") or "").strip()): f for f in _como_lista(datos.get("pagos"))}
+    facturas_pedido: dict = {}
+    for f in _como_lista(datos.get("facturas_pedido")):
+        t, n = str(f.get("T_COMP") or "").strip(), str(f.get("N_FAC") or "").strip()
+        pago = pagos.get((t, n))
+        pendiente = _num(pago.get("PENDIENTE")) if pago else None
+        x = {"tipo": _TIPOS.get(t, t), "numero": _numero_comprobante(n), "t_comp": t, "n_comp": n, "fecha": f.get("FECHA"),
+             "sin_entregar": str(f.get("ESTADO_STK") or "").strip().upper() == "P",
+             # True: todas sus cuotas canceladas; False: debe algo; None: no se sabe
+             "pagada": None if not pago or not int(pago.get("CUOTAS") or 0) or pendiente is None else pendiente <= 0.01,
+             "pendiente": round(pendiente, 2) if pendiente is not None else None}
+        if x not in facturas_pedido.setdefault(str(f.get("ID_PEDIDO")), []):
+            facturas_pedido[str(f.get("ID_PEDIDO"))].append(x)
     res = {"relacion": bool(datos.get("relacion")), "remitos": por_remito, "facturas": facturas,
+           "facturas_pedido": facturas_pedido,
            "facturas_leidas": not datos.get("facturas_error"),
            "estado_f": sorted({str(f.get("N_COMP") or "").strip() for f in _como_lista(datos.get("estado_f"))}),
            "posibles": posibles,
