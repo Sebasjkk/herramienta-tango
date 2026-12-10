@@ -1606,6 +1606,33 @@ def facturas_sin_remito(forzar: bool = False) -> dict:
     return _remoto("sin_remito", {"refrescar": "1"} if forzar else {})
 
 
+# ------------------------------------------------------------------ historial de costos de compra
+# Cada compra que le cambio el costo a un articulo (STA_AUDITORIA_COSTO_COMPRA). Ver costo_compras.py.
+VIGENCIA_COSTO_COMPRAS = 600
+
+
+def _costo_compras_local() -> dict:
+    from . import costo_compras
+    clave = ("costo_compras",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_COSTO_COMPRAS:
+        return _cache[clave][1]
+    res = costo_compras.armar(_correr(costo_compras.sql))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def historial_costos_compra(forzar: bool = False) -> dict:
+    """Los cambios de costo de compra de cada articulo (base, solo lectura)."""
+    if _es_demo():
+        from . import demo_base
+        return demo_base.historial_costos_compra()
+    if forzar:
+        _cache.pop(("costo_compras",), None)
+    if es_servidor():
+        return _costo_compras_local()
+    return _remoto("costo_compras", {"refrescar": "1"} if forzar else {})
+
+
 # ------------------------------------------------------------------ descuentos en facturas
 # Facturas (GVA12) y renglones (GVA53) de los ultimos dias con bonificacion mayor o igual a un
 # porcentaje. El nombre de la columna de bonificacion se busca entre los conocidos.
@@ -1888,6 +1915,10 @@ def responder_remoto(ruta: str, qs: dict):
         if p("refrescar") == "1":
             _cache.pop(("ordenes_compra",), None)
         return _ordenes_compra_local()
+    if ruta == "costo_compras":
+        if p("refrescar") == "1":
+            _cache.pop(("costo_compras",), None)
+        return _costo_compras_local()
     if ruta == "sin_remito":
         if p("refrescar") == "1":
             _cache.pop(("sin_remito",), None)

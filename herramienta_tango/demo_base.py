@@ -151,6 +151,31 @@ def facturas_sin_remito() -> dict:
                              "carpetas": [{"TCOMP_IN_C": "FC", "NCOMP_IN_C": "00009003", "ID_CARPETA": f"00001{1037:08d}"}]}, hoy)
 
 
+def historial_costos_compra() -> dict:
+    """Cambios de costo de compra inventados: la mayoria chicos, algunas subas fuertes y alguna baja."""
+    from . import costo_compras
+    c = _cliente()
+    r = _semilla("costo_compras")
+    hoy = date.today()
+    proveedores = [("P0002", "METALES DEL PLATA S.A."), ("P0003", "QUIMICA ANDINA SRL"), ("P0101", "ZINC INTERNACIONAL LTD")]
+    filas, n = [], 0
+    for a in r.sample(c.articulos, min(12, len(c.articulos))):
+        costo = round(c.base_precio[a["ID_STA11"]] * .6, 2)
+        cod, nom = r.choice(proveedores)
+        for dias in sorted(r.sample(range(3, 400), r.randint(1, 4)), reverse=True):
+            n += 1
+            nuevo = round(costo * r.choice([1.02, 1.04, 1.06, .97, 1.15, 1.25]), 2)
+            cot = 1000.0
+            local = cod != "P0101"
+            filas.append({"ID": n, "FECHA": (hoy - timedelta(days=dias)).isoformat(), "COD_PROVEE": cod, "NOMBRE": nom,
+                          "T_COMP": "FAC" if not local else "REM", "N_COMP": f"A0002{4000 + n:08d}", "COD_ARTICU": a["COD_STA11"],
+                          "DESCRIPCIO": a["DESCRIPCIO"], "COTIZACION": cot,
+                          "U_L_ANT": costo * cot, "U_E_ANT": 0 if local else costo, "U_L_ACT": nuevo * cot, "U_E_ACT": 0 if local else nuevo,
+                          "REP_ANT": costo, "REP_ACT": nuevo})
+            costo = nuevo
+    return costo_compras.armar({"cambios": filas}, hoy)
+
+
 def descuentos_facturas(dias: int, umbral: float) -> dict:
     c = _cliente()
     r = _semilla("desc")

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Subas de costo | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .barra .filtros { margin-top: 10px; }
+  .barra-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .nota { font-size: .86rem; color: var(--plomo); margin: 8px 2px; }
+  .tabla-envoltura { overflow-x: auto; }
+  .tabla a { color: inherit; }
+  .tabla .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .tabla td { vertical-align: top; }
+  .var { font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+  .var.sube { color: var(--ambar); }
+  .var.fuerte { color: var(--ambar-fuerte); }
+  .var.baja { color: var(--verde); }
+  .mono { font-family: var(--mono); white-space: nowrap; }
+  .tabla .art { min-width: 230px; }
+  .tabla .prov { min-width: 170px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Subas de costo</h1>
+          <div class="datos"><span id="estado">Consultando…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div class="barra">
+        <div class="buscador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar: artículo, proveedor, comprobante…" aria-label="Buscar">
+          <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
+        </div>
+        <div class="barra-filtros">
+          <div class="filtros" id="filtros" role="group" aria-label="Qué cambios"></div>
+          <select id="periodo" aria-label="Período">
+            <option value="30">Último mes</option>
+            <option value="90">Últimos 3 meses</option>
+            <option value="365">Último año</option>
+            <option value="0">Todo</option>
+          </select>
+        </div>
+      </div>
+      <p class="nota" id="explica"></p>
+      <div id="contenido"></div>
+      <p class="pie">Cada vez que una compra le cambió el último precio de compra o el de reposición a un artículo, según la auditoría de Tango (STA_AUDITORIA_COSTO_COMPRA, solo lectura). Los valores están en dólares: si la compra fue en pesos, se dividió por la cotización del comprobante. Es el precio de compra, sin gastos de importación: el costo de ingreso completo está en Costos.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("historial-costos");
+  const { $, el, fecha, pedir, cajaError, fmt, fmtPrecio, norm, tokens } = HT;
+  const vista = HT.vista({ ver: "subas", periodo: "90" });
+  const params = new URLSearchParams(location.search);
+  let datos = null;
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando…";
+    if (!datos) $("contenido").replaceChildren(HT.esqueleto(6));
+    try {
+      const d = await pedir("/api/costos/historial-compra", forzar);
+      datos = d.datos;
+      for (const x of datos.cambios) x._t = norm([x.codigo, x.descripcion, x.proveedor, x.cod_proveedor, x.comprobante].join(" "));
+      $("estado").textContent = HT.textoDatos(d);
+      dibujar();
+    } catch (e) { $("estado").textContent = "Sin datos"; $("contenido").replaceChildren(cajaError(e, () => cargar(true))); }
+  }
+
+  const usd = v => v == null ? "" : "US$ " + fmtPrecio.format(v);
+  const pct = v => (v > 0 ? "+" : "") + v.toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " %";
+  function celdaVar(v, fuerte) {
+    if (v == null) return el("td", "der", "");
+    return el("td", "der var " + (v < 0 ? "baja" : fuerte ? "fuerte" : v > 0 ? "sube" : ""), pct(v));
+  }
+
+  // Por articulo, dentro del periodo: el primer costo anterior y el ultimo actual.
+  function porArticulo(lista) {
+    const m = new Map();
+    for (const x of [...lista].reverse()) {        // de la mas vieja a la mas nueva
+      let a = m.get(x.codigo);
+      if (!a) m.set(x.codigo, a = { codigo: x.codigo, descripcion: x.descripcion, desde: x.anterior, hasta: x.actual, n: 0, fecha: x.fecha, proveedor: x.proveedor, _t: x._t });
+      if (a.desde == null) a.desde = x.anterior;
+      if (x.actual != null) a.hasta = x.actual;
+      a.n++; a.fecha = x.fecha; a.proveedor = x.proveedor || a.proveedor;
+    }
+    const r = [...m.values()];
+    for (const a of r) a.variacion = a.desde && a.hasta ? Math.round((a.hasta - a.desde) / a.desde * 1000) / 10 : null;
+    return r.sort((a, b) => (b.variacion ?? -1e9) - (a.variacion ?? -1e9));
+  }
+
+  const FILTROS = [
+    { id: "subas", titulo: "Subas fuertes", f: x => x.fuerte,
+      get ayuda() { return `Compras que subieron el precio de compra del artículo ${datos.umbral} % o más respecto de la anterior. Conviene revisar el precio de venta.`; } },
+    { id: "articulos", titulo: "Por artículo", articulos: true,
+      ayuda: "Cuánto cambió el precio de compra de cada artículo en el período: del primero al último cambio. Ordenado de la mayor suba a la mayor baja." },
+    { id: "todos", titulo: "Todos los cambios", f: () => true,
+      ayuda: "Cada compra que cambió el precio de compra o el de reposición de un artículo, de la más nueva a la más vieja." },
+  ];
+
+  function dibujar() {
+    const cont = $("contenido");
+    const ts = tokens($("q").value);
+    const dias = Number(vista.valores.periodo) || 0;
+    const enPeriodo = datos.cambios.filter(x => !dias || x.dias <= dias);
+    const coincide = x => ts.every(t => x._t.includes(t));
+    const actual = FILTROS.find(x => x.id === vista.valores.ver) || FILTROS[0];
+    const fs = $("filtros"); fs.replaceChildren();
+    for (const x of FILTROS) {
+      const n = x.articulos ? porArticulo(enPeriodo.filter(coincide)).length : enPeriodo.filter(y => x.f(y) && coincide(y)).length;
+      const b = el("button", "filtro", x.titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(x.id === actual.id)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => { vista.guardar({ ver: x.id }); dibujar(); });
+      fs.append(b);
+    }
+    $("explica").textContent = actual.ayuda;
+    const frag = (datos.avisos || []).map(a => el("p", "aviso", a));
+    const filas = actual.articulos ? porArticulo(enPeriodo.filter(coincide)) : enPeriodo.filter(y => actual.f(y) && coincide(y));
+    if (!filas.length) {
+      frag.push(el("p", "aviso", ts.length ? "No hay cambios de costo con eso en el período." :
+        actual.id === "subas" ? "No hubo subas fuertes de costo en el período." : "No hubo cambios de costo en el período."));
+      cont.replaceChildren(...frag);
+      return;
+    }
+    const fila = el("div"); fila.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 10px";
+    fila.append(el("p", "resumen", actual.articulos ? `${fmt.format(filas.length)} ${filas.length === 1 ? "artículo" : "artículos"}`
+      : `${fmt.format(filas.length)} ${filas.length === 1 ? "cambio" : "cambios"}`));
+    const acc = el("div"); acc.style.cssText = "display:flex;gap:6px";
+    const exp = HT.botonExportar(() => actual.articulos
+      ? HT.exportar("Subas de costo por artículo",
+          [["Artículo"], ["Descripción"], ["Desde US$", "numero"], ["Hasta US$", "numero"], ["Variación %", "numero"], ["Cambios", "numero"], ["Último cambio"], ["Proveedor"]],
+          filas.map(a => [a.codigo, a.descripcion, a.desde ?? "", a.hasta ?? "", a.variacion ?? "", a.n, fecha(a.fecha), a.proveedor]))
+      : HT.exportar("Cambios de costo de compra",
+          [["Fecha"], ["Artículo"], ["Descripción"], ["Proveedor"], ["Comprobante"], ["Antes US$", "numero"], ["Ahora US$", "numero"], ["Variación %", "numero"], ["Reposición antes", "numero"], ["Reposición ahora", "numero"]],
+          filas.map(x => [fecha(x.fecha), x.codigo, x.descripcion, x.proveedor, x.comprobante, x.anterior ?? "", x.actual ?? "", x.variacion ?? "", x.reposicion_anterior ?? "", x.reposicion_actual ?? ""])), "Exportar");
+    exp.className = "boton-texto";
+    acc.append(exp, HT.botonImprimir());
+    fila.append(acc);
+    frag.push(fila);
+    frag.push(actual.articulos ? tablaArticulos(filas) : tablaCambios(filas));
+    cont.replaceChildren(...frag);
+  }
+
+  function linkArt(cod, desc) {
+    const td = el("td", "art"); const a = el("a", "", cod); a.href = "/buscar?art=" + encodeURIComponent(cod);
+    td.append(a, el("span", "sub", desc || "")); return td;
+  }
+  function tabla(cols, filas) {
+    const t = el("table", "tabla"); const th = el("thead"); const tr = el("tr");
+    for (const [c, cl] of cols) tr.append(el("th", cl, c));
+    th.append(tr); const tb = el("tbody"); tb.append(...filas); t.append(th, tb);
+    const env = el("div", "tarjeta tabla-envoltura"); env.append(t); return env;
+  }
+  function tablaCambios(lista) {
+    return tabla([["Fecha", ""], ["Artículo", ""], ["Proveedor", ""], ["Antes", "der"], ["Ahora", "der"], ["Variación", "der"]], lista.map(x => {
+      const f = el("tr");
+      const prov = el("td", "prov", x.proveedor); prov.append(el("span", "sub", x.comprobante));
+      const ahora = el("td", "der mono", usd(x.actual));
+      if (x.reposicion_actual != null && x.reposicion_actual !== x.actual) ahora.append(el("span", "sub", "reposición " + fmtPrecio.format(x.reposicion_actual)));
+      const verArt = el("a", "", "historial"); verArt.href = "#"; verArt.addEventListener("click", ev => { ev.preventDefault(); verArticulo(x.codigo); });
+      const art = linkArt(x.codigo, x.descripcion); art.querySelector(".sub").append(" · ", verArt);
+      f.append(el("td", "mono", fecha(x.fecha)), art, prov, el("td", "der mono", usd(x.anterior)), ahora, celdaVar(x.variacion, x.fuerte));
+      return f;
+    }));
+  }
+  function tablaArticulos(lista) {
+    return tabla([["Artículo", ""], ["Desde", "der"], ["Hasta", "der"], ["Variación", "der"], ["Cambios", "der"], ["Último", ""]], lista.map(a => {
+      const f = el("tr");
+      const n = el("td", "der"); const b = el("a", "", fmt.format(a.n)); b.href = "#"; b.title = "Ver los cambios de este artículo";
+      b.addEventListener("click", ev => { ev.preventDefault(); verArticulo(a.codigo); }); n.append(b);
+      const ult = el("td", "mono", fecha(a.fecha)); ult.append(el("span", "sub", a.proveedor || ""));
+      f.append(linkArt(a.codigo, a.descripcion), el("td", "der mono", usd(a.desde)), el("td", "der mono", usd(a.hasta)),
+        celdaVar(a.variacion, a.variacion != null && a.variacion >= datos.umbral), n, ult);
+      return f;
+    }));
+  }
+  function verArticulo(cod) {
+    $("q").value = cod; $("limpiar").hidden = false;
+    vista.guardar({ ver: "todos", periodo: "0" }); $("periodo").value = "0";
+    dibujar(); window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  if (params.get("art")) { $("q").value = params.get("art"); $("limpiar").hidden = false; vista.guardar({ ver: "todos", periodo: "0" }); }
+  $("periodo").value = String(vista.valores.periodo);
+  $("periodo").addEventListener("change", () => { vista.guardar({ periodo: $("periodo").value }); datos && dibujar(); });
+  HT.conectarBuscador($("q"), $("limpiar"), () => datos && dibujar());
+  HT.autocompletar($("q"), () => !datos ? [] : datos.cambios.flatMap(x => [
+    { g: "Artículos", c: x.codigo, t: x.descripcion || x.codigo, v: x.codigo },
+    x.proveedor && { g: "Proveedores", t: x.proveedor, c: x.cod_proveedor },
+  ].filter(Boolean)));
+  $("actualizar").addEventListener("click", () => cargar(true));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

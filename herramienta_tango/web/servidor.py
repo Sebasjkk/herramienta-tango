@@ -74,6 +74,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     POST /api/servidor-tango/actualizar   la Herramienta del servidor busca e instala la version nueva
                                      (desde otra PC se le reenvia); lo unico que se le puede pedir
     GET /api/facturas/sin-remito     facturas de venta sin entregar y de compra sin recibir (sin_remito.py)
+    GET /api/costos/historial-compra cambios de costo de compra de cada articulo (costo_compras.py)
     GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
     POST /api/dhl/guia               {"carpeta": id, "guias": "K675562 ..."}  guias de la carpeta (vacio: se borran); en el servidor
     POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); se guarda en el servidor
@@ -446,6 +447,10 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
             r = {**r, "stock": None}
         return r, momento
 
+    def historial_costos_compra(qs: dict, forzar: bool):
+        from .. import base_tango
+        return _base(base_tango.historial_costos_compra, forzar)
+
     def sin_remito(qs: dict, forzar: bool):
         from .. import base_tango
         return _base(base_tango.facturas_sin_remito, forzar)
@@ -521,6 +526,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/articulos/traza": traza_articulo,
         "/api/compras/ordenes": ordenes_compra,
         "/api/facturas/sin-remito": sin_remito,
+        "/api/costos/historial-compra": historial_costos_compra,
         "/api/tango/descuentos": descuentos,
         "/api/tango/precios-fuera": precios_fuera,
     }
