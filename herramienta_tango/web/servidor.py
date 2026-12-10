@@ -70,7 +70,9 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
     GET /api/servidor-tango          version, actualizaciones y conexion de la Herramienta del servidor de
-                                     Tango, vistas desde otra PC (solo lectura)
+                                     Tango, vistas desde otra PC
+    POST /api/servidor-tango/actualizar   la Herramienta del servidor busca e instala la version nueva
+                                     (desde otra PC se le reenvia); lo unico que se le puede pedir
     GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
     POST /api/dhl/guia               {"carpeta": id, "guias": "K675562 ..."}  guias de la carpeta (vacio: se borran); en el servidor
     POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); se guarda en el servidor
@@ -978,12 +980,30 @@ def crear_manejador(contexto):
                             {"Content-Disposition": 'attachment; filename="Herramienta Sianco.url"'})
 
         # --------------------------------------------------------- GET
+        def _actualizar_servidor(self) -> None:
+            """Desde otra PC: que la Herramienta del servidor de Tango busque e instale la version nueva.
+            Es lo mismo que hace sola cada tanto, asi que se permite desde cualquier equipo de la red."""
+            destino = _recuentos_en_otra_pc()
+            if destino:
+                self._reenviar(destino, b"{}")
+                return
+            if self.headers.get(ENCABEZADO_PANEL) != "1":
+                self._json(403, {"ok": False, "error": "Pedido no permitido."})
+                return
+            if not contexto.actualizador:
+                self._json(200, {"ok": False, "error": "En la PC del servidor las actualizaciones están desactivadas (config.ini)."})
+                return
+            threading.Thread(target=contexto.actualizador.revisar, kwargs={"instalar": True}, daemon=True).start()
+            log.info(f"Actualizar: {self._quien()} pidió buscar la versión nueva desde otra PC")
+            self._json(200, {"ok": True, "datos": {"mensaje": "Buscando la versión nueva…"}})
+
         def _reenviar(self, destino: tuple[str, int], cuerpo: bytes | None = None) -> None:
             """Pasa el pedido tal cual a la Herramienta del servidor y devuelve su respuesta."""
             import urllib.error
             import urllib.request
             encabezados = {k: v for k, v in (("Content-Type", self.headers.get("Content-Type")),
-                                               (ENCABEZADO_NOMBRE, self.headers.get(ENCABEZADO_NOMBRE))) if v}
+                                               (ENCABEZADO_NOMBRE, self.headers.get(ENCABEZADO_NOMBRE)),
+                                               (ENCABEZADO_PANEL, self.headers.get(ENCABEZADO_PANEL))) if v}
             pedido = urllib.request.Request(f"http://{destino[0]}:{destino[1]}{self.path}", data=cuerpo,
                                             headers=encabezados, method=self.command)
             try:
@@ -1566,6 +1586,9 @@ def crear_manejador(contexto):
                         return
                     self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")
                     return
+            if url.path == "/api/servidor-tango/actualizar":
+                self._actualizar_servidor()
+                return
             if url.path in RUTAS_DHL:
                 destino = _recuentos_en_otra_pc()
                 if destino:

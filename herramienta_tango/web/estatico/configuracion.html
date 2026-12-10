@@ -279,10 +279,11 @@
           <div class="conf-columna">
             <div class="tarjeta" id="tarjeta-srv" hidden>
               <h2 id="srv-titulo">PC del servidor de Tango</h2>
-              <p class="bajada">La Herramienta de la PC donde está Tango: guarda los recuentos y la clave de DHL. Se ve desde acá; sus ajustes se cambian en esa PC.</p>
+              <p class="bajada">La Herramienta de la PC donde está Tango: guarda los recuentos y la clave de DHL. Desde acá se ve y se puede actualizar; sus demás ajustes se cambian en esa PC.</p>
               <div class="fila"><div class="fila-texto"><strong>Versión</strong><span id="srv-version"></span></div></div>
               <div class="fila"><div class="fila-texto"><strong>Conexión con Tango</strong><span id="srv-tango"></span></div></div>
-              <div class="fila"><div class="fila-texto"><strong>Actualizaciones</strong><span id="srv-act"></span></div></div>
+              <div class="fila"><div class="fila-texto"><strong>Actualizaciones</strong><span id="srv-act"></span></div>
+                <button type="button" class="boton" id="srv-actualizar" hidden>Actualizar el servidor</button></div>
             </div>
             <div class="tarjeta">
               <h2>Entrar desde otros equipos</h2>
@@ -557,6 +558,7 @@
   dibujarDhl();
 
   // ------------------------------------------------------------ la PC del servidor (vista desde otra PC)
+  let srvUltimo = null, srvBuscando = false, srvMensaje = "";
   async function dibujarServidorTango() {
     let r;
     try { r = await api("/api/servidor-tango"); } catch (e) { return; }
@@ -564,8 +566,10 @@
     if (!d || d.es_servidor) { $("tarjeta-srv").hidden = true; return; }
     $("tarjeta-srv").hidden = false;
     $("srv-titulo").textContent = "PC del servidor de Tango" + (d.equipo ? ` (${d.equipo})` : "");
+    srvUltimo = d;
     if (d.error) {
-      $("srv-version").textContent = d.error; $("srv-tango").textContent = "—"; $("srv-act").textContent = "—";
+      $("srv-version").textContent = srvBuscando ? "Reiniciando con la versión nueva…" : d.error;
+      $("srv-tango").textContent = "—"; $("srv-act").textContent = "—"; $("srv-actualizar").hidden = true;
       return;
     }
     let propia = "";
@@ -579,7 +583,32 @@
       : a.estado === "disponible" ? `Hay una versión nueva (${a.version_disponible}): ${a.automatica ? "se instala sola en unos minutos." : "se instala desde esa PC."}` + cuando
       : a.estado === "error" ? `${(a.mensaje || "No pudo buscar versiones nuevas").replace(/\.$/, "")}. Vuelve a probar sola.` + cuando
       : (a.mensaje || a.estado) + cuando;
+    if (srvBuscando || srvMensaje) $("srv-act").textContent = srvBuscando ? "Buscando e instalando la versión nueva…" : srvMensaje;
+    const b = $("srv-actualizar");
+    b.hidden = !a || a.estado === "desactivado";
+    b.disabled = srvBuscando || (a && ["instalando", "reiniciando"].includes(a.estado));
+    b.textContent = a && a.estado === "disponible" ? `Actualizar a la ${a.version_disponible}` : srvBuscando ? "Actualizando…" : "Buscar e instalar";
+    b.classList.toggle("primario", !!a && a.estado === "disponible");
   }
+  $("srv-actualizar").addEventListener("click", async () => {
+    const antes = srvUltimo || {};
+    const revAntes = antes.actualizacion && antes.actualizacion.ultima_revision;
+    srvBuscando = true; srvMensaje = ""; dibujarServidorTango();
+    const d = await api("/api/servidor-tango/actualizar", {});
+    if (!d.ok) { srvBuscando = false; srvMensaje = d.error || "No se pudo pedir."; dibujarServidorTango(); return; }
+    // Esperar a que revise (cambia la hora) o a que vuelva con otra version (si instalo, se reinicia)
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      await dibujarServidorTango();
+      const x = srvUltimo || {}, a = x.actualizacion || {};
+      if (x.version && x.version !== antes.version) { srvBuscando = false; srvMensaje = `Listo: el servidor ya tiene la ${x.version}.`; break; }
+      if (!x.error && a.ultima_revision !== revAntes && !["instalando", "reiniciando", "disponible"].includes(a.estado)) {
+        srvBuscando = false; srvMensaje = a.estado === "al_dia" ? "El servidor ya tiene la última versión." : ""; break;
+      }
+    }
+    srvBuscando = false; dibujarServidorTango();
+    setTimeout(() => { srvMensaje = ""; dibujarServidorTango(); }, 10000);
+  });
   dibujarServidorTango();
   setInterval(dibujarServidorTango, 60000);
 
