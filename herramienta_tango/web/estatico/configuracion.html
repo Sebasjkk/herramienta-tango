@@ -277,6 +277,13 @@
           </div>
 
           <div class="conf-columna">
+            <div class="tarjeta" id="tarjeta-srv" hidden>
+              <h2 id="srv-titulo">PC del servidor de Tango</h2>
+              <p class="bajada">La Herramienta de la PC donde está Tango: guarda los recuentos y la clave de DHL. Se ve desde acá; sus ajustes se cambian en esa PC.</p>
+              <div class="fila"><div class="fila-texto"><strong>Versión</strong><span id="srv-version"></span></div></div>
+              <div class="fila"><div class="fila-texto"><strong>Conexión con Tango</strong><span id="srv-tango"></span></div></div>
+              <div class="fila"><div class="fila-texto"><strong>Actualizaciones</strong><span id="srv-act"></span></div></div>
+            </div>
             <div class="tarjeta">
               <h2>Entrar desde otros equipos</h2>
               <p class="bajada">Tienen que estar en la red o el Wi-Fi de la oficina.</p>
@@ -548,6 +555,33 @@
     dibujarDhl(d.ok ? (d.datos && d.datos.configurado ? "Clave guardada." : "Clave borrada.") : (d.error || "No se pudo guardar."));
   });
   dibujarDhl();
+
+  // ------------------------------------------------------------ la PC del servidor (vista desde otra PC)
+  async function dibujarServidorTango() {
+    let r;
+    try { r = await api("/api/servidor-tango"); } catch (e) { return; }
+    const d = r && r.datos;
+    if (!d || d.es_servidor) { $("tarjeta-srv").hidden = true; return; }
+    $("tarjeta-srv").hidden = false;
+    $("srv-titulo").textContent = "PC del servidor de Tango" + (d.equipo ? ` (${d.equipo})` : "");
+    if (d.error) {
+      $("srv-version").textContent = d.error; $("srv-tango").textContent = "—"; $("srv-act").textContent = "—";
+      return;
+    }
+    let propia = "";
+    try { propia = (await api("/api/estado")).version || ""; } catch (e) { /* sin la propia, igual se muestra la del servidor */ }
+    $("srv-version").textContent = (d.version || "?") + (propia && d.version && propia !== d.version ? ` (esta PC tiene la ${propia})` : "");
+    $("srv-tango").textContent = (TEXTOS_TANGO[d.tango] || [d.tango || "?"])[0];
+    const a = d.actualizacion;
+    const cuando = a && a.ultima_revision ? ` Última revisión: ${new Date(a.ultima_revision).toLocaleString("es-AR", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })} h.` : "";
+    $("srv-act").textContent = !a || a.estado === "desactivado" ? "Desactivadas en esa PC."
+      : a.estado === "al_dia" ? "Al día; las versiones nuevas se instalan solas." + cuando
+      : a.estado === "disponible" ? `Hay una versión nueva (${a.version_disponible}): ${a.automatica ? "se instala sola en unos minutos." : "se instala desde esa PC."}` + cuando
+      : a.estado === "error" ? `${(a.mensaje || "No pudo buscar versiones nuevas").replace(/\.$/, "")}. Vuelve a probar sola.` + cuando
+      : (a.mensaje || a.estado) + cuando;
+  }
+  dibujarServidorTango();
+  setInterval(dibujarServidorTango, 60000);
 
   // ------------------------------------------------------------ estado periodico
   async function refrescar() {

@@ -69,6 +69,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
+    GET /api/servidor-tango          version, actualizaciones y conexion de la Herramienta del servidor de
+                                     Tango, vistas desde otra PC (solo lectura)
     GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
     POST /api/dhl/guia               {"carpeta": id, "guias": "K675562 ..."}  guias de la carpeta (vacio: se borran); en el servidor
     POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); se guarda en el servidor
@@ -313,6 +315,25 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
+    def servidor_tango(qs: dict, forzar: bool):
+        """Lo que dice /api/estado la Herramienta del servidor de Tango, para verlo en Configuracion de otra PC."""
+        import urllib.error
+        import urllib.request
+        from .. import base_tango
+        if base_tango.es_servidor():
+            return {"es_servidor": True}, time.time()
+        destino = base_tango._servidor_tango()
+        if not destino:
+            return {"es_servidor": False, "equipo": "", "error": "No está configurado cuál es el servidor de Tango."}, time.time()
+        res = {"es_servidor": False, "equipo": destino[0], "direccion": f"http://{destino[0]}:{destino[1]}"}
+        try:
+            with urllib.request.urlopen(res["direccion"] + "/api/estado", timeout=6) as r:
+                e = json.loads(r.read().decode("utf-8"))
+            res.update({"version": e.get("version"), "tango": e.get("tango"), "actualizacion": e.get("actualizacion")})
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            res["error"] = f"La Herramienta del servidor no contestó. ¿Está prendida? ({e})"
+        return res, time.time()
+
     def estado_dhl(qs: dict, forzar: bool):
         from .. import base_tango, dhl
         servidor = base_tango.es_servidor()
@@ -483,6 +504,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/dhl": estado_dhl,
+        "/api/servidor-tango": servidor_tango,
         "/api/valorizacion": valorizacion,
         "/api/valorizacion/aduana": aduana,
         "/api/precio-sugerido": precio_sugerido,
