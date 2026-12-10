@@ -129,7 +129,9 @@
 
   @media (min-width: 960px) {
     .busqueda.con-resultados { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px; align-items: start; }
-    .detalle { position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; }
+    /* La ficha queda fija debajo de la barra de busqueda: --alto-barra es su alto real (lo mide el script),
+       que cambia con las pestañas, los filtros abiertos y el ancho de la ventana */
+    .detalle { position: sticky; top: calc(var(--alto-barra, 88px) + 8px); max-height: calc(100vh - var(--alto-barra, 88px) - 24px); overflow-y: auto; }
       }
   @media (max-width: 959px) {
     .busqueda.viendo-ficha .resultados-col { display: none; }
@@ -257,6 +259,13 @@
   const { $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, fecha, unidad, pedir, textoError, cajaError } = HT;
   const EC = window.EtiquetaCodigo;
   HT.iniciar("buscar");
+  // Alto real de la barra pegada arriba, para que no tape el comienzo de la ficha del artículo
+  {
+    const barra = document.querySelector(".barra");
+    const medir = () => document.documentElement.style.setProperty("--alto-barra",
+      Math.ceil(barra.offsetHeight + (parseFloat(getComputedStyle(barra).top) || 0)) + "px");
+    if (barra) { medir(); if ("ResizeObserver" in window) new ResizeObserver(medir).observe(barra); window.addEventListener("resize", medir); }
+  }
 
   const PAGINA = 60;            // filas que se dibujan de entrada; "Mostrar más" suma otra tanda
   let mostrar = PAGINA;
