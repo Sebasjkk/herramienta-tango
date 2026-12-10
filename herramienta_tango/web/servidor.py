@@ -69,8 +69,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
-    GET /api/dhl                     si esta cargada la clave de DHL y si esta PC es la que consulta
-    POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); solo en el servidor
+    GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
+    POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); se guarda en el servidor
     GET /api/importaciones           carpetas de importacion y, por articulo, en camino y precio de compra (base, solo lectura)
     GET /api/articulos/<codigo>/movimientos    ultimos movimientos de stock (base, solo lectura)
     GET /api/articulos/traza?art=&desde=&hasta=  cuanto entro y salio, a que clientes y de que proveedores
@@ -261,6 +261,11 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
     if base_tango.es_servidor():
         return None
     return base_tango._servidor_tango()
+
+
+# Lo de DHL (la clave y su estado) vive en la Herramienta del servidor, que es la que consulta a DHL;
+# desde cualquier otra PC se ve y se carga igual, reenviandole el pedido.
+RUTAS_DHL = {"/api/dhl", "/api/dhl/clave"}
 
 
 def _a_json(valor) -> object:
@@ -974,7 +979,7 @@ def crear_manejador(contexto):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(url.query)
-            if es_ruta_recuento(url.path):
+            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     self._reenviar(destino)
@@ -1517,6 +1522,15 @@ def crear_manejador(contexto):
                 if destino:
                     largo = int(self.headers.get("Content-Length") or 0)
                     if largo > MAX_CUERPO_INVENTARIO:
+                        self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
+                        return
+                    self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")
+                    return
+            if url.path in RUTAS_DHL:
+                destino = _recuentos_en_otra_pc()
+                if destino:
+                    largo = int(self.headers.get("Content-Length") or 0)
+                    if largo > MAX_CUERPO:
                         self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
                         return
                     self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")

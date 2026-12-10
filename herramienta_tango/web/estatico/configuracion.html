@@ -250,7 +250,7 @@
                       <option value="dgf">Shipment Tracking v2 (DHL Global Forwarding, la que aprueba DHL)</option>
                     </select>
                     <input type="password" id="dhl-clave" class="campo" autocomplete="off" spellcheck="false" placeholder="API Key de developer.dhl.com">
-                    <span class="nota">En developer.dhl.com: My Apps → la app → Show en la API Key. Elegí arriba de qué API es. Vacío = se borra la clave.</span>
+                    <span class="nota">En developer.dhl.com: My Apps → la app → Show en la API Key. Elegí arriba de qué API es. Se guarda en la Herramienta del servidor de Tango, aunque la cargues desde otra PC. Vacío = se borra la clave.</span>
                     <span>
                       <button type="submit" class="boton primario">Guardar</button>
                       <button type="button" class="boton" id="dhl-cancelar">Cancelar</button>
@@ -522,10 +522,16 @@
 
   // ------------------------------------------------------------ DHL (lo consulta la Herramienta del servidor)
   async function dibujarDhl(aviso) {
-    let d;
-    try { d = (await api("/api/dhl")).datos; } catch (e) { return; }
-    if (!d || !d.servidor) { $("fila-dhl").hidden = true; return; }
+    let r;
+    try { r = await api("/api/dhl"); } catch (e) { return; }
+    const d = r && r.datos;
     $("fila-dhl").hidden = false;
+    if (!r || !r.ok || !d) {               // el servidor no contesta o tiene una version vieja
+      $("dhl-detalle").textContent = (r && r.error) || "No se pudo preguntar a la Herramienta del servidor.";
+      $("dhl-cambiar").hidden = true;
+      return;
+    }
+    $("dhl-cambiar").hidden = !$("form-dhl").hidden;
     if (d.api) $("dhl-api").value = d.api;
     $("dhl-detalle").textContent = aviso || (d.configurado
       ? `Clave cargada (${(d.apis || {})[d.api] || "DHL"}): Importaciones muestra dónde está cada envío con la guía anotada en la carpeta.`
