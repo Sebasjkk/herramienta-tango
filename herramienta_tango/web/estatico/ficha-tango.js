@@ -57,6 +57,7 @@
           if (f.largo) inp.maxLength = f.largo; if (f.tipo === "largo") inp.rows = 6;
           if (f.campo.includes("MAIL")) { inp.type = "email"; inp.autocomplete = "off"; }
         }
+        inp.name = f.campo;
         if (f.obligatorio) inp.required = true;
         if (CODIGOS.has(f.campo)) {
           inp.autocapitalize = "characters"; inp.spellcheck = false; inp.style.textTransform = "uppercase";

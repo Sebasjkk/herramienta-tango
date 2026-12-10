@@ -94,6 +94,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/<id>/campos   datos de la ficha del articulo que se pueden modificar
     POST /api/articulos/modificar    {"id": n, "cambios": {"COD_BARRA": "..."}}  copia en cambios_articulos.jsonl
     GET /api/articulos/nuevo?modelo=<id>  campos del alta (copia la configuracion del modelo)
+    GET /api/articulos/sap?familia=&medida=  SAP propuesto para un producto propio (saps.py); sin familia, las familias
     POST /api/articulos/crear        {"datos": {"COD_STA11": "...", "MODELO": "codigo", "DESCRIPCIO": "...", ...}}
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
     GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
@@ -728,6 +729,15 @@ def ruta_variable(contexto, ruta: str):
             todos, momento = contexto.servicio().renglones_cotizaciones(f)
             return [r for r in todos if r.numero.strip() == numero], momento
         return renglones
+    if partes == ["api", "articulos", "sap"]:
+        def sap_propuesto(qs, f):
+            from .. import saps
+            fam = (qs.get("familia") or [""])[0]
+            if not fam:
+                return {"familias": saps.familias()}, time.time()
+            arts, momento = contexto.servicio().articulos()
+            return saps.sugerir(fam, [(a.codigo, a.descripcion) for a in arts], (qs.get("medida") or [""])[0]), momento
+        return sap_propuesto
     if partes == ["api", "articulos", "nuevo"]:
         def plantilla_articulo(qs, f):
             m = (qs.get("modelo") or [""])[0]

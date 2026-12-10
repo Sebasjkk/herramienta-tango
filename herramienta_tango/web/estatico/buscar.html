@@ -182,6 +182,14 @@
   @media (hover: none) { .sug-pie { display: none; } }
   @media (max-width: 599px) { .sug-lista button { grid-template-columns: auto 1fr; } .sug-lista .s { grid-column: 2; justify-self: start; } }
   @media (prefers-reduced-motion: reduce) { .sug-cod { animation: none; } }
+  .generador-sap { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--borde, #ddd); border-radius: 8px; }
+  .generador-sap > summary { cursor: pointer; font-weight: 600; }
+  .fila-sap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+  .fila-sap select { flex: 1 1 200px; min-width: 0; }
+  .resultado-sap p { margin: 8px 0 0; overflow-wrap: anywhere; }
+  .resultado-sap .boton { margin-left: 6px; }
+  .resultado-sap ul { margin: 4px 0 0; padding-left: 18px; max-height: 140px; overflow: auto; font-size: .9em; }
+  .aviso-sap { color: var(--aviso, #8a5a00); }
   .cabecera .datos #nuevo-art { padding: 3px 11px; align-self: center; margin-left: 4px; }
 </style>
 </head>
@@ -341,12 +349,68 @@
       origen: "/api/articulos/nuevo" + (modelo && modelo.id ? "?modelo=" + modelo.id : ""),
       nota: "Los campos con * son obligatorios. Se copia la configuración del artículo modelo (impuestos, unidades, partidas, perfil); "
         + "no se copian precios ni proveedores. Conviene usar de modelo un artículo cargado hace poco.",
-      antes: f => f.modelo ? el("p", "nota", `Modelo: ${f.modelo.codigo} · ${f.modelo.descripcion}`) : null,
+      antes: f => {
+        const caja = el("div");
+        if (f.modelo) caja.append(el("p", "nota", `Modelo: ${f.modelo.codigo} · ${f.modelo.descripcion}`));
+        caja.append(generadorSap());
+        return caja;
+      },
       enviar: async datos => {
         const r = await HT.escribir("/api/articulos/crear", { datos });
         const cod = (r && (r.datos || r).codigo) || datos.COD_STA11;
         cargar(true).then(() => { if (arts.has(cod)) abrir(cod); });     // sin esperar: el formulario se cierra ya
       } });
+  }
+
+  // Generador de SAP para productos propios (regla en saps.py): elige familia (y medida si hace falta),
+  // pide el primer codigo libre y lo pone en «Código del artículo nuevo».
+  function generadorSap() {
+    const det = el("details", "generador-sap"); det.append(el("summary", "", "Generar SAP (producto propio)"));
+    const fila = el("div", "fila-sap");
+    const fam = el("select"); fam.append(new Option("Familia…", ""));
+    const med = el("input"); med.inputMode = "decimal"; med.hidden = true; med.size = 8;
+    const ir = el("button", "boton chico", "Proponer"); ir.type = "button";
+    const res = el("div", "resultado-sap");
+    fila.append(fam, med, ir); det.append(fila, res);
+    let familias = [];
+    det.addEventListener("toggle", async () => {
+      if (!det.open || familias.length) return;
+      try { familias = (await pedir("/api/articulos/sap", true)).datos.familias; }
+      catch (e) { res.replaceChildren(el("p", "mensaje-error", textoError(e))); return; }
+      for (const x of familias) fam.append(new Option(x.nombre, x.id));
+    });
+    const actual = () => familias.find(x => x.id === fam.value);
+    fam.addEventListener("change", () => {
+      const x = actual(); res.replaceChildren(x ? el("p", "nota", x.regla) : "");
+      med.hidden = !(x && x.modo === "medida"); med.placeholder = x && x.medida ? `${x.medida} (ej. ${x.ejemplo})` : "";
+      med.value = ""; if (!med.hidden) med.focus();
+    });
+    async function proponer() {
+      if (!fam.value) { fam.focus(); return; }
+      ir.disabled = true;
+      try {
+        const q = "familia=" + encodeURIComponent(fam.value) + (med.hidden ? "" : "&medida=" + encodeURIComponent(med.value));
+        const r = (await pedir("/api/articulos/sap?" + q, true)).datos;
+        const usar = el("button", "boton chico primario", "Usar " + r.codigo); usar.type = "button";
+        usar.addEventListener("click", () => {
+          const inp = det.closest(".editar-ficha")?.querySelector('[name="COD_STA11"]');
+          if (inp) { inp.value = r.codigo; inp.dispatchEvent(new Event("input")); inp.focus(); }
+        });
+        const linea = el("p", "", ""); linea.append(el("strong", "", r.codigo), " · " + r.como + " ", usar);
+        const partes = [linea];
+        if (r.aviso) partes.push(el("p", "aviso-sap", r.aviso));
+        if (r.existentes.length) {
+          const ex = el("details"); ex.append(el("summary", "", `Ya hay ${r.existentes.length} en la familia`));
+          const ul = el("ul"); for (const a of r.existentes) ul.append(el("li", "", `${a.codigo} · ${a.descripcion}`));
+          ex.append(ul); partes.push(ex);
+        }
+        res.replaceChildren(...partes);
+      } catch (e) { res.replaceChildren(el("p", "mensaje-error", textoError(e))); }
+      finally { ir.disabled = false; }
+    }
+    ir.addEventListener("click", proponer);
+    med.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); proponer(); } });
+    return det;
   }
 
   function asegurar(codigo, desc) {
