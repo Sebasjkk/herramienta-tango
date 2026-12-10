@@ -70,7 +70,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /valorizacion.xlsx           lo mismo en Excel
     GET /api/importaciones/dhl       estado en DHL de las carpetas abiertas con guia anotada (dhl.py)
     GET /api/dhl                     si esta cargada la clave de DHL y si esta PC es la que consulta
-    POST /api/dhl/clave              {"clave": "..."}  clave de la API de DHL (vacia: se borra); solo en el servidor
+    POST /api/dhl/clave              {"clave": "...", "api": "unified"|"dgf"}  clave de la API de DHL (vacia: se borra); solo en el servidor
     GET /api/importaciones           carpetas de importacion y, por articulo, en camino y precio de compra (base, solo lectura)
     GET /api/articulos/<codigo>/movimientos    ultimos movimientos de stock (base, solo lectura)
     GET /api/articulos/traza?art=&desde=&hasta=  cuanto entro y salio, a que clientes y de que proveedores
@@ -310,7 +310,8 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
     def estado_dhl(qs: dict, forzar: bool):
         from .. import base_tango, dhl
         servidor = base_tango.es_servidor()
-        return {"servidor": servidor, "configurado": dhl.configurado() if servidor else None}, time.time()
+        return {"servidor": servidor, "configurado": dhl.configurado() if servidor else None,
+                "api": dhl.api_actual() if servidor else None, "apis": dhl.APIS}, time.time()
 
     def valorizacion(qs: dict, forzar: bool):
         from .. import base_tango
@@ -1209,10 +1210,10 @@ def crear_manejador(contexto):
                         raise DatoInvalido("La clave de DHL se carga en la Herramienta de la PC del servidor de Tango, "
                                            "que es la que consulta a DHL.")
                     try:
-                        dhl.guardar_clave(texto("clave"))
+                        dhl.guardar_clave(texto("clave"), texto("api") or "unified")
                     except ValueError as e:
                         raise DatoInvalido(str(e)) from None
-                    r = {"configurado": dhl.configurado()}
+                    r = {"configurado": dhl.configurado(), "api": dhl.api_actual()}
                     log.info(f"DHL: {quien} {'cargó' if r['configurado'] else 'borró'} la clave")
                 elif ruta == "/api/opciones":
                     try:

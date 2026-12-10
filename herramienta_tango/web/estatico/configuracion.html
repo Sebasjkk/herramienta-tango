@@ -245,8 +245,12 @@
                   <strong>Seguimiento de DHL</strong>
                   <span id="dhl-detalle"></span>
                   <form id="form-dhl" hidden>
-                    <input type="password" id="dhl-clave" class="campo" autocomplete="off" spellcheck="false" placeholder="Consumer Key de developer.dhl.com">
-                    <span class="nota">En developer.dhl.com: My Apps → la app → API «Shipment Tracking v2 (DHL Global Forwarding)» → Show en la Consumer Key. Vacío = se borra la clave.</span>
+                    <select id="dhl-api" class="campo">
+                      <option value="unified">Shipment Tracking - Unified (la del autoservicio)</option>
+                      <option value="dgf">Shipment Tracking v2 (DHL Global Forwarding, la que aprueba DHL)</option>
+                    </select>
+                    <input type="password" id="dhl-clave" class="campo" autocomplete="off" spellcheck="false" placeholder="API Key de developer.dhl.com">
+                    <span class="nota">En developer.dhl.com: My Apps → la app → Show en la API Key. Elegí arriba de qué API es. Vacío = se borra la clave.</span>
                     <span>
                       <button type="submit" class="boton primario">Guardar</button>
                       <button type="button" class="boton" id="dhl-cancelar">Cancelar</button>
@@ -522,8 +526,9 @@
     try { d = (await api("/api/dhl")).datos; } catch (e) { return; }
     if (!d || !d.servidor) { $("fila-dhl").hidden = true; return; }
     $("fila-dhl").hidden = false;
+    if (d.api) $("dhl-api").value = d.api;
     $("dhl-detalle").textContent = aviso || (d.configurado
-      ? "Clave cargada: Importaciones muestra dónde está cada envío con la guía anotada en la carpeta."
+      ? `Clave cargada (${(d.apis || {})[d.api] || "DHL"}): Importaciones muestra dónde está cada envío con la guía anotada en la carpeta.`
       : "Sin clave. Con la clave de la API de DHL, Importaciones muestra si un envío ya llegó o pasó la aduana.");
     $("dhl-cambiar").textContent = d.configurado ? "Cambiar clave" : "Cargar clave";
   }
@@ -531,7 +536,7 @@
   $("dhl-cancelar").addEventListener("click", () => { $("form-dhl").hidden = true; $("dhl-cambiar").hidden = false; });
   $("form-dhl").addEventListener("submit", async e => {
     e.preventDefault();
-    const d = await api("/api/dhl/clave", { clave: $("dhl-clave").value });
+    const d = await api("/api/dhl/clave", { clave: $("dhl-clave").value, api: $("dhl-api").value });
     $("dhl-clave").value = "";
     if (d.ok) { $("form-dhl").hidden = true; $("dhl-cambiar").hidden = false; }
     dibujarDhl(d.ok ? (d.datos && d.datos.configurado ? "Clave guardada." : "Clave borrada.") : (d.error || "No se pudo guardar."));

@@ -114,5 +114,58 @@ class TestConsultas(unittest.TestCase):
             dhl.guardar_clave("con espacios no")
 
 
+def _unified(eventos, codigo="transit", eta=None):
+    ev = [{"timestamp": f, "statusCode": c, "status": t, "description": t,
+           "location": {"address": {"addressLocality": ciudad, "countryCode": pais}}} for f, c, t, ciudad, pais in eventos]
+    ultimo = ev[-1] if ev else {}
+    return {"shipments": [{"id": "K675562", "service": "dgf",
+                           "origin": {"address": {"addressLocality": "Westbury", "countryCode": "US"}},
+                           "destination": {"address": {"addressLocality": "Buenos Aires", "countryCode": "AR"}},
+                           "status": dict(ultimo, statusCode=codigo), "estimatedTimeOfDelivery": eta,
+                           "events": list(reversed(ev))}]}     # Unified los manda del mas nuevo al mas viejo
+
+
+class TestUnified(unittest.TestCase):
+    PARTIO = [("2026-12-01T10:00:00", "transit", "Picked up", "Westbury", "US"),
+              ("2026-12-02T10:00:00", "transit", "Export customs cleared", "New York", "US"),
+              ("2026-12-03T10:00:00", "transit", "Departed", "New York", "US")]
+
+    def test_en_viaje_con_estimada(self):
+        r = dhl.resumir("K675562", _unified(self.PARTIO, eta="2026-12-09T09:00:00"))
+        self.assertEqual((r["etapa"], r["llegada"], r["llegada_estimada"]), ("en_viaje", None, "2026-12-09 09:00"))
+        self.assertEqual((r["origen"], r["eventos"][0]["texto"], r["ultimo"]["texto"]), ("Westbury, US", "Picked up", "Departed"))
+
+    def test_llego_y_aduana(self):
+        llego = self.PARTIO + [("2026-12-04T08:00:00", "transit", "Arrived at destination", "Buenos Aires", "AR")]
+        r = dhl.resumir("K675562", _unified(llego))
+        self.assertEqual((r["etapa"], r["llegada"]), ("llego", "2026-12-04 08:00"))
+        libre = llego + [("2026-12-06T12:00:00", "transit", "Customs clearance completed", "Buenos Aires", "AR")]
+        self.assertEqual(dhl.resumir("K675562", _unified(libre))["etapa"], "liberado")
+
+    def test_entregado(self):
+        ev = self.PARTIO + [("2026-12-08T15:00:00", "delivered", "Delivered", "Buenos Aires", "AR")]
+        r = dhl.resumir("K675562", _unified(ev, codigo="delivered"))
+        self.assertEqual((r["etapa"], r["entrega"]), ("entregado", "2026-12-08 15:00"))
+
+    def test_sin_eventos(self):
+        self.assertEqual(dhl.resumir("K1", {"shipments": []})["etapa"], "preparando")
+
+    def test_clave_guarda_la_api(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(config, "CARPETA", Path(d)), \
+                mock.patch.dict(os.environ, {"HERRAMIENTA_TANGO_DHL_KEY": ""}), mock.patch.object(dhl, "_cargado", True):
+            os.environ.pop("HERRAMIENTA_TANGO_DEMO", None)
+            dhl.guardar_clave("abcdefgh1234", "unified")
+            self.assertEqual(dhl._leer(), ("unified", "abcdefgh1234"))
+            llamadas = []
+            with mock.patch.object(dhl, "_pedir_unified", lambda g, k: llamadas.append(k) or _unified(self.PARTIO)):
+                self.assertEqual(dhl.consultar("K675562", ahora=1000)["etapa"], "en_viaje")
+            self.assertEqual(llamadas, ["abcdefgh1234"])
+            dhl.guardar_clave("abcdefgh1234", "dgf")
+            self.assertEqual(dhl.api_actual(), "dgf")
+            with self.assertRaises(ValueError):
+                dhl.guardar_clave("abcdefgh1234", "otra")
+            dhl._cache.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

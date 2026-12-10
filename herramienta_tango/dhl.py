@@ -2,13 +2,19 @@
 Seguimiento de envios de DHL Global Forwarding (lo que se ve en myDHLi) para las carpetas de importacion.
 
 La guia de DHL (housebill: K675562 por avion, PIAC49480 por barco) se anota en la carpeta de Tango,
-en Observaciones o en una leyenda. Con eso la Herramienta del servidor consulta la API
-«Shipment Tracking v2 (DHL Global Forwarding)» y muestra en Importaciones si el envio ya llego a
-Argentina o ya paso la aduana, aunque todavia no se haya cargado el despacho en Tango.
+en Observaciones o en una leyenda. Con eso la Herramienta del servidor consulta a DHL y muestra en
+Importaciones si el envio ya llego a Argentina o ya paso la aduana, aunque todavia no se haya cargado
+el despacho en Tango.
 
-API: GET https://api.dhl.com/dgff/transportation/v2/shipment-tracking?search-type=housebill&value=K675562
-con el encabezado DHL-API-Key. La clave se saca en developer.dhl.com (My Apps) y se guarda cifrada
-con DPAPI en dhl.dat, como el token de Tango.
+Sirve cualquiera de las dos APIs de developer.dhl.com; en Configuracion se elige cual es la clave:
+- «Shipment Tracking v2 (DHL Global Forwarding)», la mas completa (codigo de cada hito, aduana,
+  demoras). DHL la habilita a mano con el numero de cuenta de Sianco (ARSIA005).
+  GET https://api.dhl.com/dgff/transportation/v2/shipment-tracking?search-type=housebill&value=K675562
+- «Shipment Tracking - Unified», la del autoservicio: estado general y eventos en texto, 250
+  consultas por dia y no mas de una cada 5 segundos.
+  GET https://api-eu.dhl.com/track/shipments?trackingNumber=K675562&service=dgf
+Las dos van con el encabezado DHL-API-Key. La clave se guarda cifrada con DPAPI en dhl.dat (como el
+token de Tango), con la API adelante: «unified:clave» o «dgf:clave».
 
 Condiciones de DHL que se respetan: las respuestas se guardan en dhl_seguimiento.json solo para no
 gastar consultas, y se borran a los 30 dias de entregado el envio; se muestra «Delivered by Deutsche
@@ -33,6 +39,9 @@ from . import config
 log = logging.getLogger("herramienta_tango")
 
 URL = "https://api.dhl.com/dgff/transportation/v2/shipment-tracking"
+URL_UNIFIED = "https://api-eu.dhl.com/track/shipments"
+APIS = {"unified": "Shipment Tracking - Unified", "dgf": "Shipment Tracking v2 (DHL Global Forwarding)"}
+RITMO_UNIFIED = 5.5              # segundos entre consultas a Unified (DHL permite una cada 5)
 TIMEOUT = 25
 VIGENCIA = 3 * 3600              # cada cuanto se vuelve a preguntar por un envio en curso
 VIGENCIA_ENTREGADO = 24 * 3600   # uno entregado casi no cambia
@@ -67,32 +76,48 @@ def _demo() -> bool:
     return os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1"
 
 
+def _leer() -> tuple[str | None, str | None]:
+    """(api, clave) guardadas. Sin «api:» adelante es la de Global Forwarding (como se guardaba antes)."""
+    texto = os.environ.get("HERRAMIENTA_TANGO_DHL_KEY", "").strip()     # solo para pruebas
+    if not texto:
+        ruta = _ruta_clave()
+        if not ruta.exists():
+            return None, None
+        try:
+            datos = ruta.read_bytes()
+            if os.name == "nt":
+                from .credenciales import _dpapi
+                datos = _dpapi(datos, cifrar=False)
+            texto = datos.decode("utf-8").strip()
+        except Exception:
+            log.warning("No se pudo leer dhl.dat (se guardó en otra PC).")
+            return None, None
+    if not texto:
+        return None, None
+    api, _, clave = texto.partition(":")
+    return (api, clave) if clave and api in APIS else ("dgf", texto)
+
+
 def leer_clave() -> str | None:
-    if os.environ.get("HERRAMIENTA_TANGO_DHL_KEY"):       # solo para pruebas
-        return os.environ["HERRAMIENTA_TANGO_DHL_KEY"].strip()
-    ruta = _ruta_clave()
-    if not ruta.exists():
-        return None
-    try:
-        datos = ruta.read_bytes()
-        if os.name == "nt":
-            from .credenciales import _dpapi
-            datos = _dpapi(datos, cifrar=False)
-        return datos.decode("utf-8").strip() or None
-    except Exception:
-        log.warning("No se pudo leer dhl.dat (se guardó en otra PC).")
-        return None
+    return _leer()[1]
 
 
-def guardar_clave(clave: str) -> None:
+def api_actual() -> str | None:
+    """Que API se usa: «unified», «dgf», o None sin clave."""
+    return "dgf" if _demo() else _leer()[0]
+
+
+def guardar_clave(clave: str, api: str = "unified") -> None:
     clave = (clave or "").strip()
     ruta = _ruta_clave()
     if not clave:
         ruta.unlink(missing_ok=True)
         return
+    if api not in APIS:
+        raise ValueError("Elegí de qué API de DHL es la clave.")
     if not re.fullmatch(r"[A-Za-z0-9_\-]{8,128}", clave):
-        raise ValueError("La clave de DHL tiene letras y números, sin espacios (es la «Consumer Key» de My Apps).")
-    datos = clave.encode("utf-8")
+        raise ValueError("La clave de DHL tiene letras y números, sin espacios (es la «API Key» de My Apps).")
+    datos = f"{api}:{clave}".encode("utf-8")
     if os.name == "nt":
         from .credenciales import _dpapi
         datos = _dpapi(datos, cifrar=True)
@@ -129,7 +154,9 @@ def _fecha(t) -> str | None:
 
 
 def resumir(guia: str, respuesta: dict) -> dict:
-    """La respuesta de la API, reducida a lo que usa Importaciones."""
+    """La respuesta de la API (cualquiera de las dos), reducida a lo que usa Importaciones."""
+    if isinstance(respuesta, dict) and "shipments" in respuesta:
+        return _resumir_unified(guia, respuesta)
     s = ((respuesta or {}).get("shipmentTracking") or {}).get("shipment") or {}
     eventos = [{"codigo": str(e.get("timestampCode") or ""), "texto": str(e.get("timestampDescription") or ""),
                 "fecha": _fecha(e.get("timestampDateTime")), "lugar": str(e.get("locationName") or "")}
@@ -159,6 +186,78 @@ def resumir(guia: str, respuesta: dict) -> dict:
                    "lugar": str(ultimo.get("locationName") or (eventos[-1]["lugar"] if eventos else ""))},
         "eventos": eventos[-12:],
         "demorado": str(s.get("status") or "") == "Delayed",
+    }
+
+
+# Unified no trae codigos de hito: solo statusCode (pre-transit, transit, delivered, failure) y el texto
+# del evento. La etapa sale del texto y de si el evento paso en el pais de destino.
+def _lugar(x: dict) -> tuple[str, str]:
+    a = ((x or {}).get("location") or {}).get("address") or (x or {}).get("address") or {}
+    return str(a.get("addressLocality") or ""), str(a.get("countryCode") or "").upper()
+
+
+def _etapa_evento(codigo: str, texto: str, en_destino: bool) -> str | None:
+    t = texto.lower()
+    if codigo == "delivered" or (re.search(r"\bdelivered\b", t) and not re.search(r"\b(not|un)\s*delivered", t)):
+        return "entregado"
+    if "cancel" in t:
+        return "cancelado"
+    if "out for delivery" in t:
+        return "liberado"
+    if "custom" in t and re.search(r"clear|releas", t) and "export" not in t and (en_destino or "import" in t):
+        return "liberado"
+    if en_destino and re.search(r"arriv|broker|custom|import", t):
+        return "llego"
+    if codigo == "transit" or re.search(r"depart|picked|pick-?up|export|transit", t):
+        return "en_viaje"
+    return None
+
+
+def _resumir_unified(guia: str, respuesta: dict) -> dict:
+    envios = [x for x in respuesta.get("shipments") or [] if isinstance(x, dict)]
+    s = next((x for x in envios if str(x.get("id") or "").upper() == guia.upper()), envios[0] if envios else {})
+    origen, destino = _lugar(s.get("origin")), _lugar(s.get("destination"))
+    pais_destino = destino[1] or "AR"
+    eventos = []
+    for e in s.get("events") or []:
+        if not isinstance(e, dict):
+            continue
+        ciudad, pais = _lugar(e)
+        texto = str(e.get("description") or e.get("status") or "")
+        en_destino = pais == pais_destino or "destination" in texto.lower()
+        eventos.append({"codigo": str(e.get("statusCode") or ""), "texto": texto, "fecha": _fecha(e.get("timestamp")),
+                        "lugar": ", ".join(x for x in (ciudad, pais) if x),
+                        "etapa": _etapa_evento(str(e.get("statusCode") or ""), texto, en_destino)})
+    eventos.sort(key=lambda e: e["fecha"] or "")
+    estado = s.get("status") or {}
+    codigo = str(estado.get("statusCode") or "")
+    etapas = [e["etapa"] for e in eventos if e["etapa"]]
+    if codigo == "delivered":
+        etapas.append("entregado")
+    elif codigo == "transit":
+        etapas.append("en_viaje")
+    if "entregado" in etapas:
+        etapa = "entregado"
+    elif "cancelado" in etapas:
+        etapa = "cancelado"
+    else:
+        etapa = max(etapas, key=ORDEN.index, default="preparando")
+    llegada = next((e["fecha"] for e in eventos if e["etapa"] in ("llego", "liberado")), None)
+    entrega = next((e["fecha"] for e in eventos if e["etapa"] == "entregado"), None) \
+        or (_fecha(estado.get("timestamp")) if codigo == "delivered" else None)
+    ciudad, pais = _lugar(estado)
+    producto = (s.get("details") or {}).get("product") or {}
+    return {
+        "guia": guia, "ok": True, "etapa": etapa, "texto": TEXTOS[etapa],
+        "modo": str(producto.get("productName") or ""),
+        "origen": ", ".join(x for x in origen if x), "destino": ", ".join(x for x in destino if x),
+        "llegada": llegada, "llegada_estimada": None if llegada else _fecha(s.get("estimatedTimeOfDelivery")),
+        "entrega": entrega,
+        "ultimo": {"texto": str(estado.get("description") or estado.get("status") or (eventos[-1]["texto"] if eventos else "")),
+                   "fecha": _fecha(estado.get("timestamp")) or (eventos[-1]["fecha"] if eventos else None),
+                   "lugar": ", ".join(x for x in (ciudad, pais) if x) or (eventos[-1]["lugar"] if eventos else "")},
+        "eventos": [{k: e[k] for k in ("codigo", "texto", "fecha", "lugar")} for e in eventos[-12:]],
+        "demorado": False,
     }
 
 
@@ -201,7 +300,28 @@ class ErrorDHL(Exception):
 
 
 def _pedir(guia: str, clave: str) -> dict:
-    url = URL + "?" + urllib.parse.urlencode({"search-type": "housebill", "value": guia})
+    """Shipment Tracking v2 (DHL Global Forwarding)."""
+    return _http(URL + "?" + urllib.parse.urlencode({"search-type": "housebill", "value": guia}), clave)
+
+
+_ritmo = threading.Lock()
+_ultimo_pedido = 0.0
+
+
+def _pedir_unified(guia: str, clave: str) -> dict:
+    """Shipment Tracking - Unified, respetando una consulta cada 5 segundos."""
+    global _ultimo_pedido
+    with _ritmo:
+        espera = RITMO_UNIFIED - (time.monotonic() - _ultimo_pedido)
+        if espera > 0:
+            time.sleep(espera)
+        try:
+            return _http(URL_UNIFIED + "?" + urllib.parse.urlencode({"trackingNumber": guia, "service": "dgf"}), clave)
+        finally:
+            _ultimo_pedido = time.monotonic()
+
+
+def _http(url: str, clave: str) -> dict:
     pedido = urllib.request.Request(url, headers={"DHL-API-Key": clave, "Accept": "application/json",
                                                   "User-Agent": "HerramientaTango"})
     try:
@@ -233,11 +353,11 @@ def consultar(guia: str, forzar: bool = False, ahora: float | None = None, pedir
     if _demo() and pedir is None:
         respuesta, error = _respuesta_demo(guia), None
     else:
-        clave = leer_clave()
+        api, clave = _leer()
         if not clave:
             return {"guia": guia, "ok": False, "error": "Falta la clave de DHL en Configuración."}
         try:
-            respuesta, error = (pedir or _pedir)(guia, clave), None
+            respuesta, error = (pedir or (_pedir_unified if api == "unified" else _pedir))(guia, clave), None
         except ErrorDHL as e:
             respuesta, error = None, str(e)
     dato = resumir(guia, respuesta) if error is None else {"guia": guia, "ok": False, "error": error}
