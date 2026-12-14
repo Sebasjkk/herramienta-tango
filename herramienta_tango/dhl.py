@@ -461,9 +461,18 @@ def consultar(guia: str, forzar: bool = False, ahora: float | None = None, pedir
     return dato
 
 
-def seguimiento(carpetas: list[dict], forzar: bool = False) -> dict:
+def guardado(guia: str) -> dict | None:
+    """Lo ultimo que se supo de la guia, sin consultar a DHL (None si nunca se consulto)."""
+    with _lock:
+        _cargar_cache()
+        x = _cache.get(guia)
+    return (x or {}).get("dato")
+
+
+def seguimiento(carpetas: list[dict], forzar: bool = False, solo_guardado: bool = False) -> dict:
     """{id_carpeta: [estado de cada guia]} de las carpetas abiertas con guia (de Tango o cargada aca).
-    cargadas: {id_carpeta: [guias]} cargadas en la Herramienta, para mostrarlas en la carpeta."""
+    cargadas: {id_carpeta: [guias]} cargadas en la Herramienta, para mostrarlas en la carpeta.
+    solo_guardado: no consulta a DHL, usa lo ultimo que se supo (para no hacer esperar a nadie)."""
     cargadas = guias_cargadas()
     res = {"configurado": configurado(), "leyenda": LEYENDA, "carpetas": {}, "cargadas": cargadas}
     if not res["configurado"]:
@@ -472,7 +481,12 @@ def seguimiento(carpetas: list[dict], forzar: bool = False) -> dict:
         guias = list(dict.fromkeys(list(c.get("guias") or []) + cargadas.get(str(c.get("id")), [])))
         if c.get("cerrada") or c.get("sin_movimiento") or not guias:
             continue
-        res["carpetas"][c["id"]] = [consultar(g, forzar) for g in guias]
+        if solo_guardado:
+            envios = [x for x in (guardado(g) for g in guias) if x]
+            if envios:
+                res["carpetas"][c["id"]] = envios
+        else:
+            res["carpetas"][c["id"]] = [consultar(g, forzar) for g in guias]
     return res
 
 

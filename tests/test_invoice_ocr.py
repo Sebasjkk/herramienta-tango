@@ -102,14 +102,38 @@ class TestGuardados(unittest.TestCase):
 
     def test_guardar_leer_y_borrar(self):
         self.assertEqual(invoice_ocr.guardados(), {})
-        d = invoice_ocr.guardar("0000100001037", {"numero": "99349906", "items": [{"sap": "1001448"}]}, "invoice.pdf")
-        self.assertEqual((d["archivo"], d["numero"]), ("invoice.pdf", "99349906"))
-        self.assertEqual(list(invoice_ocr.guardados()), ["0000100001037"])
-        invoice_ocr.guardar("0000100001037", {"numero": "2", "items": []}, "otro.pdf")     # otro invoice: reemplaza
-        self.assertEqual(invoice_ocr.guardados()["0000100001037"]["numero"], "2")
+        d = invoice_ocr.guardar("0000100001037", {"numero": "99349906", "items": [{"sap": "1001448"}]}, "invoice.pdf",
+                                "ana", pdf=b"%PDF-1", ocr={"paginas": []})
+        self.assertEqual((d["archivo"], d["numero"], d["cargado_por"], d["reemplazo"]), ("invoice.pdf", "99349906", "ana", False))
+        self.assertEqual(invoice_ocr.pdf(d["id"]), ("invoice.pdf", b"%PDF-1"))
+        # otro invoice: se suma (un pedido que viene en dos embarques)
+        e = invoice_ocr.guardar("0000100001037", {"numero": "2", "items": []}, "otro.pdf")
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["99349906", "2"])
+        # el mismo numero otra vez: reemplaza al anterior y borra su PDF
+        f = invoice_ocr.guardar("0000100001037", {"numero": "099349906", "items": []}, "de nuevo.pdf")
+        self.assertTrue(f["reemplazo"])
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["2", "099349906"])
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf(d["id"])
+        # el mismo invoice en otra carpeta: se guarda y avisa
+        g = invoice_ocr.guardar("0000100001040", {"numero": "2", "items": []}, "x.pdf")
+        self.assertEqual(g["otras_carpetas"], ["0000100001037"])
+        self.assertTrue(invoice_ocr.borrar("0000100001037", e["id"]))
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["099349906"])
         self.assertTrue(invoice_ocr.borrar("0000100001037"))
         self.assertFalse(invoice_ocr.borrar("0000100001037"))
-        self.assertEqual(invoice_ocr.guardados(), {})
+        self.assertEqual(list(invoice_ocr.guardados()), ["0000100001040"])
+
+    def test_formato_viejo_un_invoice_por_carpeta(self):
+        from herramienta_tango import config
+        import json
+        (config.CARPETA / "invoices.json").write_text(json.dumps({"0000100001037": {"numero": "1", "items": []}}), encoding="utf-8")
+        g = invoice_ocr.guardados()
+        self.assertEqual((g["0000100001037"][0]["numero"], g["0000100001037"][0]["id"]), ("1", "v1-1"))
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf("v1-1")
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf("../config")
 
     def test_sin_carpeta(self):
         with self.assertRaises(ValueError):

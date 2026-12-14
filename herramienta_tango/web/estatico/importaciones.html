@@ -102,6 +102,10 @@
   .invoice .mal { color: var(--ambar); font-weight: 700; }
   .invoice .bien { color: var(--verde); }
   .invoice .resumen-inv { margin: 6px 0 10px; }
+  .invoice .lista-mini li { align-items: flex-start; }
+  .invoice .acciones-inv { display: flex; gap: 12px; white-space: nowrap; }
+  .invoice .nota-inv { color: var(--plomo); }
+  .invoice td .sub { font-weight: 400; }
   .tabla-envoltura { overflow-x: auto; margin: 0 -18px; padding: 0 6px; }
   .tabla a { color: inherit; }
   .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
@@ -196,14 +200,10 @@
   // El filtro elegido queda recordado (uno para Carpetas y otro para En camino)
   const claveFiltro = { camino: "fc", carpetas: "f", envios: "fe" }[vista];
   const recordada = HT.vista({ [claveFiltro]: { camino: "todo", carpetas: "algo", envios: "camino" }[vista] });
-  let filtro = recordada.valores[claveFiltro];
+  let filtro = params.get("f") || recordada.valores[claveFiltro];
 
   const conFalta = c => c.renglones.some(r => r.falta > EPS);
   const diasSinMov = () => (datos && datos.dias_sin_movimiento) || 365;
-  const avance = c => {
-    const ped = c.renglones.reduce((a, r) => a + r.pedido, 0), lleg = c.renglones.reduce((a, r) => a + Math.min(r.nacionalizado, r.pedido), 0);
-    return ped > EPS ? Math.round(100 * lleg / ped) : 0;
-  };
   const total = c => c.renglones.reduce((a, r) => a + r.pedido * r.precio, 0);
   const desc = cod => (arts.get(cod) || {}).desc || "";
   const um = cod => unidad((arts.get(cod) || {}).um);
@@ -217,8 +217,6 @@
     { id: "costo", nombre: "Costo", largo: "Costo: flete, derechos y gastos" },
     { id: "cerrada", nombre: "Cerrada", largo: "Cerrar la carpeta en Tango" },
   ];
-  let costos = null;          // calculos guardados en Costos; null = todavia no se leyeron o no se pudo
-  let costosError = false;
   // Seguimiento de DHL (dhl.py): {configurado, leyenda, carpetas: {id: [envio]}, cargadas: {id: [guia]}}; null = todavia no se leyo
   let dhlDatos = null;
   const ORDEN_DHL = ["preparando", "en_viaje", "llego", "liberado", "entregado"];
@@ -228,90 +226,15 @@
     .sort((a, b) => ORDEN_DHL.indexOf(b.etapa) - ORDEN_DHL.indexOf(a.etapa))[0] || null;
   const fechaDhl = f => f ? fecha(f.slice(0, 10)) : "";
   const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  const sinCerosIzq = x => String(x || "").trim().replace(/^0+(?=.)/, "");
-  const calculosDe = c => costos ? costos.filter(k => (k.carpeta && k.carpeta === c.id) || (!k.carpeta && sinCerosIzq(k.carpeta_corto) === c.corto)) : null;
   const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
+  // Lo cargado en Costos para la carpeta (viene con la carpeta)
+  const calculosDe = c => c.costos || [];
 
-  // Para cada carpeta: en que estado esta cada paso, en que grupo va, que falta y que hay que hacer.
-  // e: hecho | parcial (empezado) | falta | nose (no se pudo saber)
-  const cacheCircuito = new Map();
-  function circuito(c) {
-    if (cacheCircuito.has(c)) return cacheCircuito.get(c);
-    const a = avance(c);
-    const llegoAlgo = a > 0 || c.despachos.length > 0;
-    const llegoTodo = llegoAlgo && !conFalta(c);
-    const sinFactura = (c.estado || "").toUpperCase() === "A";
-    const sinPartida = c.despachos.filter(x => !x.partida).length;
-    const calcs = calculosDe(c);
-    const incompletos = calcs ? calcs.filter(k => !k.completo) : [];
-    const costoCompleto = !!calcs && calcs.length > 0 && !incompletos.length;
-    const faltanCosto = [...new Set(incompletos.flatMap(k => k.pendientes || []))];
-    const p = {};
-    p.pedido = { e: "hecho", fecha: c.fecha, det: `${plural(c.renglones.length, "artículo", "artículos")} por ${c.moneda || ""} ${fmtPrecio.format(total(c))}`.replace("  ", " ") };
-    p.factura = !sinFactura || c.cerrada ? { e: "hecho", det: "La factura del proveedor está cargada en la carpeta." }
-      : llegoAlgo ? { e: "hecho", det: "Llegó mercadería, aunque en Tango la carpeta figura sin factura." }
-      : { e: "falta", det: "Todavía no tiene la factura del proveedor." };
-    const ultimo = c.despachos.length ? c.despachos[c.despachos.length - 1] : null;
-    p.despacho = llegoTodo ? { e: "hecho", fecha: ultimo && ultimo.fecha, det: (c.despachos.length > 1 ? `${c.despachos.length} despachos. ` : "") + "Llegó todo lo pedido." }
-      : llegoAlgo ? { e: "parcial", fecha: ultimo && ultimo.fecha, det: `Llegó el ${a}% de lo pedido; falta el resto.` }
-      : { e: "falta", det: "Todavía no hay despacho: no llegó nada a stock." };
-    const env = envioDe(c);
-    const llegoDhl = !llegoAlgo && env && ORDEN_DHL.indexOf(env.etapa) >= ORDEN_DHL.indexOf("llego");
-    if (!llegoAlgo && env) {
-      const cuando = env.etapa === "en_viaje" || env.etapa === "preparando"
-        ? (env.llegada_estimada ? `; llegada estimada ${fechaDhl(env.llegada_estimada)}` : "")
-        : (env.ultimo && env.ultimo.fecha ? ` (${fechaDhl(env.ultimo.fecha)})` : "");
-      p.despacho = { e: llegoDhl ? "parcial" : "falta", det: `DHL ${env.guia}: ${env.texto.toLowerCase()}${cuando}. Todavía no se cargó el despacho.` };
-    }
-    // Embarques cargados en Tango (CPA67): fecha de embarque y de llegada a puerto
-    const embs = c.embarques || [];
-    const enPuerto = !llegoAlgo && !llegoDhl
-      ? embs.map(e => e.fecha_puerto).filter(f => f && f <= hoyIso()).sort().pop() : null;
-    if (!llegoAlgo && !env && embs.length) {
-      const e = embs[embs.length - 1];
-      p.despacho = { e: enPuerto ? "parcial" : "falta", det: (e.fecha_embarque ? `Embarcó el ${fecha(e.fecha_embarque)}` : "Embarque cargado en Tango")
-        + (e.fecha_puerto ? `; ${e.fecha_puerto <= hoyIso() ? "llegó" : "llega"} a puerto el ${fecha(e.fecha_puerto)}` : "")
-        + ". Todavía no se cargó el despacho." };
-    }
-    const partidas = [...new Set(c.despachos.map(x => x.partida).filter(Boolean))];
-    p.stock = !llegoAlgo ? { e: "falta", det: "Tango crea las partidas al cargar el despacho." }
-      : sinPartida ? { e: "parcial", det: `${plural(sinPartida, "despacho entró", "despachos entraron")} sin número de partida.` }
-      : { e: "hecho", det: partidas.length ? `${plural(partidas.length, "partida", "partidas")} en stock.` : "En stock.", partidas };
-    p.costo = costosError ? { e: "nose", det: "No se pudo leer lo cargado en Costos." }
-      : costos === null ? { e: "nose", det: "Leyendo Costos…" }
-      : costoCompleto ? { e: "hecho", det: "Cargado en Costos y completo." }
-      : incompletos.length ? { e: "parcial", det: "Cargado en Costos, pero falta " + (faltanCosto.length ? faltanCosto.join(", ") : "marcarlo como completo") + "." }
-      : { e: "falta", det: llegoAlgo ? "Todavía no se cargó en Costos." : "Se carga en Costos cuando llega el despacho." };
-    p.cerrada = c.cerrada ? { e: "hecho", det: "Cerrada en Tango." } : { e: "falta", det: "Se cierra cuando llegó todo y el costo está completo." };
-
-    let r;
-    if (c.cerrada) r = { grupo: "fin", estado: "Terminada", falta: "Cerrada en Tango.", quien: "" };
-    else if (c.sin_movimiento) r = { grupo: "viejas", estado: "Sin movimiento",
-      falta: `Sigue abierta en Tango, pero no se mueve desde el ${fecha(c.ultimo_movimiento)}. No se cuenta como mercadería en camino.`,
-      quien: "Ver si se espera algo; si no, cerrarla en Tango" };
-    else if (sinPartida) r = { grupo: "algo", estado: "Partida sin número", alerta: true, paso: "stock",
-      falta: p.stock.det, quien: "Poner el número de partida" };
-    else if (llegoAlgo && costos && !costoCompleto) r = { grupo: "algo", estado: "Falta el costo", alerta: true, paso: "costo", accion: "costo",
-      falta: incompletos.length ? p.costo.det : "Llegó mercadería y todavía no se cargó su costo.", quien: "Cargarlo en Costos" };
-    else if (llegoTodo) r = { grupo: "algo", estado: "Lista para cerrar", alerta: true, paso: "cerrada",
-      falta: costoCompleto ? "Llegó todo y el costo está completo." : "Llegó todo.", quien: "Cerrar la carpeta en Tango" };
-    else if (llegoDhl) r = { grupo: "algo", estado: env.etapa === "llego" ? "Llegó a Argentina" : "Pasó la aduana", alerta: true, paso: "despacho",
-      falta: `Según DHL (${env.guia}), ${env.etapa === "llego" ? "llegó a Argentina" : env.etapa === "liberado" ? "ya se liberó en la aduana" : "ya se entregó"}`
-        + `${env.ultimo && env.ultimo.fecha ? " el " + fechaDhl(env.ultimo.fecha) : ""}. Todavía no se cargó el despacho en Tango.`,
-      quien: "Cargar el despacho" };
-    else if (enPuerto) r = { grupo: "algo", estado: "Llegó a puerto", alerta: true, paso: "despacho",
-      falta: `Según el embarque cargado en Tango, llegó a puerto el ${fecha(enPuerto)}. Todavía no se cargó el despacho.`,
-      quien: "Cargar el despacho" };
-    else if (llegoAlgo) r = { grupo: "espera", estado: `Llegó una parte (${a}%)`, paso: "despacho",
-      falta: "Falta que llegue el resto.", quien: "Cargar el despacho cuando llegue" };
-    else if (!sinFactura || env || embs.length) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
-      falta: env || embs.length ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Cargar el despacho cuando llegue" };
-    else r = { grupo: "espera", estado: "Esperando la factura", paso: "factura",
-      falta: "Pedido hecho; falta la factura del proveedor.", quien: "Cargarla en la carpeta cuando llegue" };
-    r.pasos = p;
-    cacheCircuito.set(c, r);
-    return r;
-  }
+  // El paso a paso, que falta y que hacer: lo calcula el servidor (control_importaciones.py, con pruebas)
+  // con la carpeta de Tango, lo cargado en Costos, lo ultimo que se supo de DHL y los invoices.
+  const SIN_CIRCUITO = { grupo: "espera", estado: "Actualizando…", falta: "", quien: "",
+    pasos: Object.fromEntries(PASOS.map(x => [x.id, { e: "nose", det: "Actualizando…" }])) };
+  const circuito = c => c.circuito || SIN_CIRCUITO;
   const claseEstado = c => { const r = circuito(c); return "etiqueta-estado " + (r.alerta ? "e-parcial" : r.grupo === "espera" ? "e-entregado" : "e-cerrado"); };
 
   const FILTROS = {
@@ -340,6 +263,7 @@
     ],
   };
   if (!FILTROS[vista].some(x => x.id === filtro)) filtro = FILTROS[vista][0].id;
+  if (params.get("f")) recordada.guardar({ [claveFiltro]: filtro });
 
   // ---------------------------------------------------------------- datos
   async function cargar(forzar) {
@@ -356,19 +280,20 @@
       };
       Promise.all([pedir("/api/stock/partidas", forzar), pedir("/api/stock/articulos", forzar)]).then(([a, b]) => indexStock(a, b), () => {});
     }
+    // Envios y Carpetas: las carpetas con su paso a paso, el control del invoice y lo cargado en Costos.
+    // DHL se consulta aparte (puede tardar); cuando contesta, se vuelve a pedir el control.
+    const ruta = vista === "camino" ? "/api/importaciones" : "/api/importaciones/control";
     if (vista !== "camino") {
-      // Los invoices leidos de cada carpeta (guardados en el servidor): se comparan solos con Tango
-      pedir("/api/importaciones/invoices", forzar).then(d => { invoices = d.datos || {}; render(); }, () => {});
-      // Lo cargado en Costos dice si el paso 5 esta hecho. Si no se puede leer, la pantalla igual anda.
-      pedir("/api/costos", forzar).then(d => { costos = d.datos.calculos || []; costosError = false; cacheCircuito.clear(); render(); },
-        () => { costosError = true; cacheCircuito.clear(); render(); });
-      // DHL: si no hay clave o no se puede consultar, la pantalla anda igual que antes
-      pedir("/api/importaciones/dhl", forzar).then(d => { dhlDatos = d.datos; cacheCircuito.clear(); render(); }, () => {});
+      pedir("/api/importaciones/dhl", forzar).then(d => {
+        dhlDatos = d.datos;
+        if (d.datos && Object.keys(d.datos.carpetas || {}).length) pedir(ruta, false).then(x => { datos = x.datos; render(); }, () => {});
+        else render();
+      }, () => {});
     }
     let previo = null;
-    const usar = d => { datos = d.datos; cacheCircuito.clear(); $("estado").textContent = HT.textoDatos(d); render(); };
+    const usar = d => { datos = d.datos; $("estado").textContent = HT.textoDatos(d); render(); };
     try {
-      usar(await pedir("/api/importaciones", forzar, { previo: g => { previo = g; usar(g); } }));
+      usar(await pedir(ruta, forzar, { previo: g => { previo = g; usar(g); } }));
     } catch (e) {
       if (previo) { $("estado").textContent = HT.textoDatos(previo).replace("actualizando…", "sin conexión con Tango"); return; }
       $("estado").textContent = "Sin datos";
@@ -394,7 +319,7 @@
         const d = (await HT.escribir("/api/dhl/guia", { carpeta: c.id, guias: inp.value })).datos || {};
         if (d.seguimiento) dhlDatos = d.seguimiento;
         else dhlDatos.cargadas = Object.assign({}, dhlDatos.cargadas, { [c.id]: d.guias || [] });
-        cacheCircuito.clear(); render();
+        render(); recargarControl();
       } catch (err) {
         msg.textContent = err.message || "No se pudo guardar."; btn.disabled = false;
       }
@@ -423,80 +348,90 @@
     return s;
   }
 
-  // Invoice del proveedor (la «Factura comercial» de myDHLi, escaneada): se lee con el OCR de Windows
-  // y se compara renglon por renglon con la carpeta en Tango (SAP = codigo de articulo).
-  let invoices = null;        // {id_carpeta: invoice leido}; null = todavia no se leyo
-  function compararInvoice(c, inv) {
-    const porCod = new Map(c.renglones.map(r => [sinCerosIzq(r.codigo), r]));
-    const vistos = new Set();
-    const filas = inv.items.map(x => {
-      const r = porCod.get(sinCerosIzq(x.sap));
-      if (r) vistos.add(sinCerosIzq(x.sap));
-      const problemas = [];
-      if (!r) problemas.push("No está en la carpeta");
-      else {
-        if (x.cantidad != null && Math.abs(x.cantidad - r.pedido) > 0.001) problemas.push(`Cantidad: en Tango ${num(r.pedido)}`);
-        if (x.precio != null && Math.abs(x.precio - r.precio) > Math.max(0.011, r.precio * 0.005)) problemas.push(`Precio: en Tango ${fmtPrecio.format(r.precio)}`);
-      }
-      if (x.cantidad == null || x.precio == null) problemas.push("No se pudo leer bien: revisalo en el PDF");
-      return { x, r, problemas };
-    });
-    const faltan = c.renglones.filter(r => !vistos.has(sinCerosIzq(r.codigo)));
-    return { filas, faltan };
+  // Invoice del proveedor (la «Factura comercial» de myDHLi, escaneada): se lee con el OCR de Windows y el
+  // servidor lo compara con la carpeta en Tango (control_importaciones.py): varios invoices por carpeta, el
+  // mismo SAP en varios lotes, la PO de cada renglon y las unidades (LB / KG).
+  const controlInvoice = c => c.invoice ? { mal: c.invoice.mal, texto: c.invoice.texto } : null;
+  const ESTADO_FILA = { ok: "Coincide", parcial: "Coincide (llegó una parte)" };
+
+  async function recargarControl() {
+    try { datos = (await pedir("/api/importaciones/control", false)).datos; render(); } catch (e) { HT.avisar(e.message, null, 8); }
   }
-  // Resumen del control para las listas: null si la carpeta no tiene invoice cargado
-  function controlInvoice(c) {
-    const inv = invoices && invoices[c.id];
-    if (!inv) return null;
-    const { filas, faltan } = compararInvoice(c, inv);
-    const n = filas.filter(f => f.problemas.length).length;
-    return { mal: n > 0, texto: n ? `Invoice: ${plural(n, "diferencia", "diferencias")} con Tango` : faltan.length ? "Invoice: coincide (llegó una parte)" : "Invoice: coincide con Tango" };
+
+  function subirInvoice(c, b) {
+    const i = el("input"); i.type = "file"; i.accept = "application/pdf,.pdf"; i.hidden = true;
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      const txt = b.textContent;
+      b.disabled = true; b.textContent = "Leyendo el invoice…";
+      HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name, carpeta: c.id })).datos;
+        const otras = (d.otras_carpetas || []).map(x => (datos.carpetas.find(y => y.id === x) || {}).corto || x);
+        HT.avisar(!d.items.length ? "No encontré renglones en el PDF: no se guardó. ¿Es la «Factura comercial»?"
+          : `Invoice ${d.numero || ""} leído: ${plural(d.items.length, "renglón", "renglones")}.`
+            + (d.reemplazo ? " Reemplazó al que ya estaba con el mismo número." : "")
+            + (otras.length ? ` Ojo: también está cargado en la carpeta ${otras.join(", ")}.` : ""), null, otras.length ? 12 : 5);
+        if (d.items.length) await recargarControl();
+      } catch (e) { HT.avisar(e.message, null, 10); }
+      b.disabled = false; b.textContent = txt;
+    });
+    document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
   }
 
   function seccionInvoice(c) {
-    if (c.cerrada) return null;
-    const s = el("section", "seccion invoice"); s.append(el("h3", "", "Invoice del proveedor"));
-    const inv = invoices && invoices[c.id];
+    const ctl = c.invoice;
+    if (c.cerrada && !ctl) return null;
+    const s = el("section", "seccion invoice"); s.append(el("h3", "", ctl && ctl.invoices.length > 1 ? "Invoices del proveedor" : "Invoice del proveedor"));
     const fila = el("p", "nota");
-    const b = el("button", "boton-texto", inv ? "Cargar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
-    fila.append(b, inv ? "" : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada SAP, cantidad y precio con la carpeta en Tango.");
+    const b = el("button", "boton-texto", ctl ? "Agregar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
+    b.addEventListener("click", () => subirInvoice(c, b));
+    if (!c.cerrada) fila.append(b, ctl ? " Si el pedido viene en varios embarques, cargá cada invoice: se suman." : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada SAP, cantidad y precio con la carpeta en Tango.");
     s.append(fila);
-    b.addEventListener("click", () => {
-      const i = el("input"); i.type = "file"; i.accept = "application/pdf,.pdf"; i.hidden = true;
-      i.addEventListener("change", async () => {
-        const f = i.files[0]; if (!f) return;
-        b.disabled = true; b.textContent = "Leyendo el invoice…";
-        HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
-        try {
-          const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
-          const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name, carpeta: c.id })).datos;
-          invoices = { ...(invoices || {}), [c.id]: { ...d, archivo: d.archivo || f.name } };
-          HT.avisar(`Invoice leído: ${plural(d.items.length, "renglón", "renglones")}.`, null, 4);
-          s.replaceWith(seccionInvoice(c));
-        } catch (e) { HT.avisar(e.message, null, 10); b.disabled = false; b.textContent = "Controlar con el invoice (PDF)"; }
-      });
-      document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
-    });
-    if (!inv) return s;
-    const { filas, faltan } = compararInvoice(c, inv);
-    const conProblema = filas.filter(f => f.problemas.length).length;
-    const pos = [...new Set(inv.items.map(x => x.po).filter(Boolean))];
-    s.append(el("p", "resumen-inv", `Invoice ${inv.numero || "?"}${inv.fecha ? " del " + inv.fecha.replaceAll(".", "/") : ""}`
-      + `${pos.length ? " · PO " + pos.join(", ") : ""} · ${plural(filas.length, "renglón", "renglones")} · US$ ${fmtPrecio.format(inv.total ?? inv.suma)} · `
-      + (conProblema ? `${plural(conProblema, "renglón no coincide", "renglones no coinciden")} con Tango` : "todo coincide con Tango")
-      + (faltan.length ? ` · ${plural(faltan.length, "artículo de la carpeta no vino", "artículos de la carpeta no vinieron")} en este invoice` : "")));
-    for (const a of inv.avisos || []) s.append(el("p", "aviso", a));
+    if (!ctl) return s;
+    // los invoices cargados
+    const ul = el("ul", "lista-mini");
+    for (const m of ctl.invoices) {
+      const li = el("li"); const izq = el("span");
+      const nombreCarp = id => (datos.carpetas.find(y => y.id === id) || {}).corto || id;
+      izq.append(el("b", "", `Invoice ${m.numero || "?"}`), m.fecha ? ` del ${String(m.fecha).replaceAll(".", "/")}` : "",
+        m.pos && m.pos.length ? ` · PO ${m.pos.join(", ")}` : "",
+        m.de_otra_carpeta ? ` · cargado en la carpeta ${nombreCarp(m.cargado_en)} (${plural(m.renglones, "renglón es", "renglones son")} de esta)`
+          : ` · ${plural(m.renglones, "renglón", "renglones")}` + (m.total != null ? ` · US$ ${fmtPrecio.format(m.total)}` : ""));
+      const otras = Object.entries(m.en_otras_carpetas || {});
+      if (otras.length) izq.append(el("span", "sub", otras.map(([k, n]) => `${plural(n, "renglón va", "renglones van")} a la carpeta ${k} (su PO)`).join(" · ")));
+      for (const a of m.avisos || []) izq.append(el("span", "sub mal", a));
+      izq.append(el("span", "sub", `«${m.archivo || "invoice"}»${m.cargado ? " · cargado " + HT.fechaHora(m.cargado, true) : ""}${m.cargado_por ? " por " + m.cargado_por : ""}`));
+      const der = el("span", "acciones-inv");
+      if (m.con_pdf) { const v = el("a", "boton-texto", "Ver PDF"); v.href = "/api/importaciones/invoice/pdf?id=" + encodeURIComponent(m.id); v.target = "_blank"; der.append(v); }
+      if (!m.de_otra_carpeta) {
+        const borrar = el("button", "boton-texto", "Borrar"); borrar.type = "button";
+        borrar.addEventListener("click", async () => {
+          if (!confirm(`¿Borrar el invoice ${m.numero || ""} de esta carpeta?`)) return;
+          try { await HT.escribir("/api/importaciones/invoice/borrar", { carpeta: c.id, id: m.id }); await recargarControl(); }
+          catch (e) { HT.avisar(e.message, null, 8); }
+        });
+        der.append(borrar);
+      }
+      li.append(izq, der); ul.append(li);
+    }
+    s.append(ul);
+    const { filas, faltan } = ctl;
+    s.append(el("p", "resumen-inv", ctl.diferencias ? `${plural(ctl.diferencias, "artículo no coincide", "artículos no coinciden")} con Tango`
+      : "Todo lo que vino coincide con Tango" + (faltan.length ? ` · ${plural(faltan.length, "artículo de la carpeta todavía no vino", "artículos de la carpeta todavía no vinieron")} en ningún invoice` : "")));
     const tabla = el("table", "tabla"); const th = el("tr");
     for (const [t, cl] of [["SAP", ""], ["Cantidad", "der"], ["Precio", "der"], ["Total", "der"], ["Posición", ""], ["Lote", ""], ["Control", ""]]) th.append(el("th", cl, t));
     const thead = el("thead"); thead.append(th); const tb = el("tbody");
-    for (const { x, problemas } of filas) {
-      const tr = el("tr");
-      const art = el("td"); const l = el("a", "", x.sap); l.href = "/buscar?art=" + encodeURIComponent(x.sap);
-      art.append(l, el("span", "sub", desc(x.sap) || x.descripcion));
-      const ctl = el("td", problemas.length ? "mal" : "bien", problemas.length ? problemas.join(" · ") : "Coincide");
+    for (const f of filas) {
+      const x = f.invoice, tr = el("tr");
+      const art = el("td"); const l = el("a", "", f.codigo); l.href = "/buscar?art=" + encodeURIComponent(f.codigo);
+      art.append(l, el("span", "sub", desc(f.codigo) || x.descripcion));
+      const control = el("td", f.problemas.length ? "mal" : "bien", f.problemas.length ? f.problemas.join(" · ") : ESTADO_FILA[f.estado] || "Coincide");
+      for (const n of f.notas) control.append(el("span", "sub", n));
       tr.append(art, el("td", "der", x.cantidad != null ? `${num(x.cantidad)} ${x.unidad || ""}`.trim() : "?"),
         el("td", "der", x.precio != null ? fmtPrecio.format(x.precio) : "?"), el("td", "der", x.total != null ? fmtPrecio.format(x.total) : ""),
-        el("td", "", x.posicion ? `${x.posicion}${x.origen ? " · " + x.origen : ""}` : ""), el("td", "", x.lote || ""), ctl);
+        el("td", "", x.posicion ? `${x.posicion}${x.origen ? " · " + x.origen : ""}` : ""), el("td", "", (x.lotes || []).join(", ")), control);
       tb.append(tr);
     }
     for (const r of faltan) {
@@ -504,25 +439,18 @@
       const art = el("td"); const l = el("a", "", r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
       art.append(l, el("span", "sub", desc(r.codigo)));
       tr.append(art, el("td", "der", num(r.pedido)), el("td", "der", fmtPrecio.format(r.precio)), el("td"), el("td"), el("td"),
-        el("td", "mal", "Está en la carpeta y no vino en este invoice"));
+        el("td", "nota-inv", "Está en la carpeta y todavía no vino en ningún invoice"));
       tb.append(tr);
     }
     tabla.append(thead, tb);
     const env = el("div", "tabla-envoltura"); env.append(tabla); s.append(env);
-    const pie = el("p", "nota", `Leído de «${inv.archivo}»${inv.cargado ? " el " + fecha(inv.cargado.slice(0, 10)) : ""} con el reconocimiento de texto de Windows. `
-      + "Se compara solo con lo que hay hoy en Tango cada vez que se abre la carpeta. Si algo no coincide, mirá el PDF antes de corregir Tango. ");
-    const borrar = el("button", "boton-texto", "Borrar"); borrar.type = "button";
-    borrar.addEventListener("click", async () => {
-      if (!confirm("¿Borrar el invoice cargado en esta carpeta?")) return;
-      try { await HT.escribir("/api/importaciones/invoice/borrar", { carpeta: c.id }); const n = { ...invoices }; delete n[c.id]; invoices = n; s.replaceWith(seccionInvoice(c)); }
-      catch (e) { HT.avisar(e.message, null, 8); }
-    });
-    pie.append(borrar, " ");
-    const exp = HT.botonExportar(() => HT.exportar(`Invoice ${inv.numero || ""} - carpeta ${c.numero_corto || c.id}`,
-      [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Control"]],
-      [...filas.map(({ x, problemas }) => [x.sap, desc(x.sap) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", x.po || "",
-        x.posicion || "", x.origen || "", x.lote || "", problemas.join(" · ") || "Coincide"]),
-       ...faltan.map(r => [r.codigo, desc(r.codigo), r.pedido, "", r.precio, "", "", "", "", "", "Está en la carpeta y no vino en este invoice"])]), "Exportar");
+    const pie = el("p", "nota", "Leído con el reconocimiento de texto de Windows. Se compara solo con lo que hay hoy en Tango cada vez que se abre la carpeta. "
+      + "Si algo no coincide, mirá el PDF antes de corregir Tango. ");
+    const exp = HT.botonExportar(() => HT.exportar(`Invoice - carpeta ${c.corto}`,
+      [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Invoice"], ["Control"]],
+      [...filas.map(f => { const x = f.invoice; return [f.codigo, desc(f.codigo) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", (x.pos || []).join(", "),
+        x.posicion || "", x.origen || "", (x.lotes || []).join(", "), (x.invoices || []).join(", "), [...f.problemas, ...f.notas].join(" · ") || ESTADO_FILA[f.estado] || "Coincide"]; }),
+       ...faltan.map(r => [r.codigo, desc(r.codigo), r.pedido, "", r.precio, "", "", "", "", "", "", "Está en la carpeta y todavía no vino en ningún invoice"])]), "Exportar");
     exp.className = "boton-texto"; pie.append(exp);
     s.append(pie);
     return s;

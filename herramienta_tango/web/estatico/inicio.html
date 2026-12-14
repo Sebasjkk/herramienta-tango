@@ -145,9 +145,9 @@
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
   // Dos grupos: Urgente (numero en rojo) y Para seguir. Dentro de cada uno el orden es fijo
   // para que no salten de lugar. Los negativos no van en la lista: un link al pie.
-  const TEMAS = ["ped", "rem", "rep", "cot", "mez", "imp", "neg"];
-  const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
-  const estado = new Map();       // id -> { n, tit, sub, href, urgente } | null (nada pendiente) | "falla"
+  const TEMAS = ["ped", "rem", "rep", "cot", "mez", "impa", "imp", "neg"];
+  const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", impa: "importaciones", neg: "stock" };
+  const estado = new Map();       // id -> { n, tit, sub, href, urgente } | [varios] | null (nada pendiente) | "falla"
   let primeraVez = true;
 
   function poner(id, x) { estado.set(id, x); dibujar(); }
@@ -163,7 +163,7 @@
     const neg = estado.get("neg");
     $("negativos").hidden = !(neg && neg !== "falla");
     if (neg && neg !== "falla") $("negativos").replaceChildren(el("b", "", fmt.format(neg.n)), ` ${neg.tit.toLowerCase()} en Tango ›`);
-    const items = TEMAS.filter(id => id !== "neg").map(id => estado.get(id)).filter(x => x && x !== "falla");
+    const items = TEMAS.filter(id => id !== "neg").flatMap(id => estado.get(id)).filter(x => x && x !== "falla");
     if (primeraVez && listos.length < TEMAS.length && !items.length) {
       if (!caja.firstChild) caja.append(HT.esqueleto(4, "plano"));
       return;
@@ -301,6 +301,20 @@
     } catch { poner("imp", "falla"); }
   }
 
+  // ---------------------------------------------------------------- importaciones: lo que hay que hacer
+  // Lo calcula el servidor (control_importaciones.py): llegó y no hay despacho, despacho sin partida,
+  // diferencias con el invoice, mercadería sin costo y carpetas listas para cerrar.
+  async function importacionesAvisos(forzar) {
+    const pintar = d => {
+      const av = (d.datos && d.datos.avisos) || [];
+      poner("impa", av.length ? av.map(a => ({ n: a.n, tit: a.titulo, sub: a.sub, href: a.href, urgente: a.urgente })) : null);
+    };
+    try {
+      const d = await pedir("/api/importaciones/control", forzar, { previo: pintar });
+      pintar(d); return d;
+    } catch { poner("impa", "falla"); }
+  }
+
   // ---------------------------------------------------------------- abiertos hace poco (de este equipo)
   const TIPOS_REC = { articulo: "Artículo", cliente: "Cliente", pedido: "Pedido", remito: "Remito", cotizacion: "Cotización", partida: "Partida", traza: "Trazabilidad" };
   // Ficha: el nombre y, en mono, el codigo o el cliente (sin repetir el tipo: "Artículo 1041073" -> "1041073")
@@ -330,7 +344,7 @@
     cargando = true; guardadoMasViejo = null;
     abiertos();
     const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(),
-                                  remitosSinFacturar(forzar), importaciones(forzar)])).filter(Boolean);
+                                  remitosSinFacturar(forzar), importaciones(forzar), importacionesAvisos(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
       : guardadoMasViejo ? textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";

@@ -371,6 +371,54 @@
     });
   }
 
+  // ------------------------------------------------------------------ el invoice del proveedor
+  // Lo leido del invoice en Importaciones (control_importaciones.para_costo): cantidad y precio ya en la
+  // unidad de compra de Tango, posicion arancelaria y los derechos de la ultima vez para esa posicion.
+  function elegirInvoice(invs) {
+    return new Promise(listo => {
+      HT.ventana("¿De qué invoice es este despacho?", (d, cerrar) => {
+        d.append(el("p", "nota", "La carpeta tiene varios invoices cargados en Importaciones. Elegí el del despacho para tomar sus cantidades, precios y posiciones."));
+        const cont = el("div", "elegir-carpeta");
+        for (const x of invs) {
+          const b = el("button"); b.type = "button";
+          b.append(el("b", "", `Invoice ${x.numero || "?"} `), el("small", "", [x.fecha ? String(x.fecha).replaceAll(".", "/") : "", `${x.renglones.length} productos`,
+            x.total != null ? usd(x.total) : "", x.de_otra_carpeta ? "cargado en otra carpeta" : ""].filter(Boolean).join(" · ")));
+          b.addEventListener("click", () => { cerrar(); listo(x); });
+          cont.append(b);
+        }
+        const no = el("button", "boton-texto", "Ninguno: usar lo pedido en la carpeta"); no.type = "button";
+        no.addEventListener("click", () => { cerrar(); listo(null); });
+        const acc = el("div", "acciones"); acc.append(no);
+        d.append(cont, acc);
+        d.addEventListener("close", () => listo(null));
+      });
+    });
+  }
+  function usarInvoice(base, inv) {
+    const porCod = new Map(inv.renglones.map(x => [sinCeros(x.codigo), x]));
+    const vistos = new Set();
+    base.renglones = base.renglones.filter(r => {
+      const x = porCod.get(sinCeros(r.codigo));
+      if (!x) return false;                     // no vino en este invoice: no es de este despacho
+      vistos.add(sinCeros(r.codigo));
+      if (x.cantidad != null) r.cantidad = x.cantidad;
+      if (x.precio != null) r.precio = x.precio;
+      if (x.posicion) r.posicion = x.posicion;
+      if (r.derechos == null && x.derechos != null) r.derechos = x.derechos;
+      return true;
+    });
+    for (const x of inv.renglones) {            // vino en el invoice y no está en la carpeta de Tango
+      if (vistos.has(sinCeros(x.codigo))) continue;
+      const a = descripciones.get(sinCeros(x.codigo)) || {};
+      base.renglones.push({ codigo: x.codigo, descripcion: a.descripcion || x.descripcion || "", cantidad: x.cantidad, unidad: a.unidad || "",
+        equivalencia: x.equivalencia || 1, precio: x.precio, derechos: derechosDe(x.codigo) ?? x.derechos, posicion: x.posicion || "" });
+    }
+    if (!base.renglones.length) return;
+    base.referencia = base.referencia ? `${base.referencia} · invoice ${inv.numero || ""}` : `Invoice ${inv.numero || ""}`;
+    base.nota = `Cantidades, precios y posiciones del invoice ${inv.numero || ""} (leído en Importaciones). Revisalos contra el despacho.`;
+    HT.avisar(`Se tomaron del invoice ${inv.numero || ""}: ${inv.renglones.length} productos con su cantidad, precio y posición.`, null, 6);
+  }
+
   // ------------------------------------------------------------------ elegir carpeta para un calculo nuevo
   async function elegirCarpeta() {
     let carpetas;
@@ -442,6 +490,11 @@
           unidad: (r.equivalencia || 1) === 1 ? (a.unidad || "") : "", equivalencia: r.equivalencia || 1, precio: r.precio,
           derechos: derechosDe(r.codigo), posicion: "" }; });
       // de la misma carpeta, los gastos y la cotizacion de un calculo anterior no se copian: cada despacho trae los suyos
+      // Si en Importaciones se cargó el invoice del proveedor, cantidades, precios y posiciones salen de ahí
+      let invs = [];
+      try { invs = (await pedir("/api/importaciones/para-costo?carpeta=" + encodeURIComponent(c.id), false)).datos.invoices || []; } catch { }
+      const inv = invs.length > 1 ? await elegirInvoice(invs) : invs[0] || null;
+      if (inv) usarInvoice(base, inv);
     } else {
       base.renglones = [{ codigo: "", descripcion: "", cantidad: null, unidad: "", equivalencia: 1, precio: null, derechos: null, posicion: "" }];
     }

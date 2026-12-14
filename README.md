@@ -10,7 +10,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 |---|---|---|
 | Inicio | Listo | Resumen: cotizaciones por vencer, pedidos pendientes, stock negativo o bajo punto de pedido, mezclas sin subir, últimos cambios de precios |
 | Buscar artículo | Listo | Buscar (`/buscar`): catálogo completo con filtros y orden, vistos hace poco; ficha con stock por lote, movimientos (base), precios y cotizaciones |
-| Importaciones | Listo | Carpetas (`/importaciones`): pedido, llegado y faltante por artículo, total, despachos y partidas. En camino (`/importaciones?vista=camino`): todo lo que viene por artículo, con el stock de hoy y el último precio |
+| Importaciones | Listo | Envíos (`/importaciones`) y Carpetas (`/importaciones?vista=carpetas`): el paso a paso de cada carpeta y qué falta hacer, y el control con los invoices del proveedor (varios por carpeta; cada renglón va a la carpeta de su PO; LB/KG; el PDF queda guardado). La lógica está en `control_importaciones.py` y la usan también Inicio (avisos) y Costos (toma cantidades, precios y posiciones del invoice). En camino (`/importaciones?vista=camino`): todo lo que viene por artículo, con el stock de hoy y el último precio. Invoices reales anonimizados para las pruebas: `scripts/anonimizar_invoice.py` → `tests/invoices/` |
 | Clientes | Listo | Clientes (`/clientes`): lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega |
 | Stock por partida | Listo | Stock |
 | Listas de precios | Ver y modificar | Precios |
@@ -81,6 +81,9 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `/api/stock/partidas` | Saldo por partida (artículo, depósito, lote, despacho, vencimiento, saldo) |
 | `/api/articulos` | Artículos (código, descripción, código de barras, NCM, usa partidas, punto de pedido...) |
 | `/api/importaciones` | Carpetas de importación (base, solo lectura) y, por artículo, lo que está en camino (pedido − nacionalizado en carpetas abiertas) y el historial de precios de compra |
+| `/api/importaciones/control` | Las carpetas con su paso a paso, el control del invoice del proveedor, lo cargado en Costos y los avisos para Inicio (`control_importaciones.py`; DHL: lo último que se supo) |
+| `/api/importaciones/para-costo?carpeta=` | Los renglones de cada invoice de la carpeta (cantidad y precio en la unidad de compra de Tango, posición y derechos), para empezar el cálculo en Costos |
+| `/api/importaciones/invoice/pdf?id=` | El PDF de un invoice cargado |
 | `POST /api/inventario/comparar` | Compara el Excel de inventario (Inventario_Metco, .xls o .xlsx) con el stock de Tango: diferencias contra Central, lo que no está en Tango, lo que solo está en Tango, y un Excel con todo. No modifica Tango |
 | `/api/pedidos/avance` | Cuánto se entregó de cada pedido pendiente: sin entregar, parcial o entregado, con porcentaje y lo que falta |
 | `/api/pedidos/<id>/remitos` | Remitos y devoluciones hechos contra el pedido (base, solo lectura; busca la columna que une remito y pedido en esa versión de Tango) |

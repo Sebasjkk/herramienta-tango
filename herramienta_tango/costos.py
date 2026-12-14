@@ -341,6 +341,20 @@ class Costos:
             "productos": len(r["renglones"]), "fob": c["fob"], "total": c["total"], "coeficiente": c["coeficiente"],
             "revisar": c["revisar"], "avisos": len(c["avisos"]), "completo": completo(r), "pendientes": c["pendientes"]}
 
+    def derechos_por_posicion(self) -> dict[str, float]:
+        """Posicion arancelaria -> derechos % que se usaron la ultima vez (para proponerlos en un calculo nuevo)."""
+        with self._lock:
+            datos = self._leer()
+        out: dict[str, tuple] = {}
+        for r in datos:
+            for x in r.get("renglones") or []:
+                pos = re.sub(r"\D", "", x.get("posicion") or "")
+                if pos and x.get("derechos") is not None:
+                    clave = (r.get("fecha") or "", r.get("id") or 0)
+                    if pos not in out or clave >= out[pos][0]:
+                        out[pos] = (clave, x["derechos"])
+        return {k: v[1] for k, v in out.items()}
+
     def todos(self) -> list[dict]:
         with self._lock:
             datos = self._leer()

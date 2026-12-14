@@ -212,24 +212,56 @@ def armar(ocr: dict) -> dict:
     suma = round(sum(x["total"] or 0 for x in items), 2)
     if total is not None and items and abs(suma - total) > 0.05:
         avisos.append(f"Los renglones leídos suman {suma:,.2f} y el invoice dice {total:,.2f}: puede haber un renglón mal leído.")
+    if items and not numero:
+        avisos.append("No encontré el número de invoice: revisá que sea la «Factura comercial» del proveedor.")
     for x in items:
         if x["cantidad"] is None or x["precio"] is None:
             avisos.append(f"No pude leer la cantidad o el precio del SAP {x['sap']}.")
-    return {"numero": numero, "fecha": fecha, "total": total, "suma": suma, "items": items, "avisos": avisos}
+    # el formato que se conoce (Oerlikon Metco): renglones con «(Plant …)», numero y total del invoice
+    formato = "oerlikon" if items and numero and total is not None else None
+    return {"numero": numero, "fecha": fecha, "total": total, "suma": suma, "items": items, "avisos": avisos, "formato": formato}
 
 
 def leer(contenido: bytes) -> dict:
     return armar(ocr_pdf(contenido))
 
 
+def demo(carpeta: dict) -> dict:
+    """Modo demo (sin OCR de Windows): un invoice inventado a partir de la carpeta, con un precio distinto
+    y un renglon partido en dos lotes, para ver el control."""
+    items = []
+    for k, r in enumerate((carpeta.get("renglones") or [])[:4]):
+        cant, precio = r.get("pedido") or 1, r.get("precio") or 10
+        if k == 1:
+            precio = round(precio * 1.03, 2)
+        base = {"sap": r.get("codigo"), "descripcion": "DEMO", "origen": "US", "posicion": "8481100090",
+                "po": str(carpeta.get("corto") or ""), "unidad": "KG", "recargos": []}
+        partes = [cant / 2, cant - cant / 2] if k == 2 and cant > 1 else [cant]
+        for j, c in enumerate(partes):
+            items.append({**base, "lote": f"3077{j}", "cantidad": c, "precio": precio, "total": round(c * precio, 2)})
+    total = round(sum(x["total"] for x in items), 2)
+    return {"numero": "99" + str(carpeta.get("corto") or "0").zfill(6), "fecha": "10.12.2026", "total": total, "suma": total,
+            "items": items, "avisos": [], "formato": "oerlikon"}
+
+
+def leer_con_ocr(contenido: bytes) -> tuple[dict, dict]:
+    """(invoice, lo que leyo el OCR): el OCR se guarda para poder volver a armarlo o hacer pruebas."""
+    ocr = ocr_pdf(contenido)
+    return armar(ocr), ocr
+
+
 # ------------------------------------------------------------------ invoices guardados por carpeta
 # Lo leido de cada invoice queda guardado en la PC del servidor (invoices.json), asi la carpeta
-# se compara sola cada vez que se abre, desde cualquier PC. El PDF no se guarda.
+# se compara sola cada vez que se abre, desde cualquier PC. Una carpeta puede tener varios invoices
+# (un pedido que viene en varios embarques). Al lado queda el PDF y lo que leyo el OCR (carpeta
+# «invoices»), para poder mirarlo si alguien duda de un numero y para armar pruebas con invoices reales.
 import datetime as _dt
+import secrets as _secrets
 import threading as _threading
 
 _lock = _threading.Lock()
 _demo_guardados: dict = {}
+_demo_archivos: dict = {}
 
 
 def _demo() -> bool:
@@ -241,41 +273,133 @@ def _ruta():
     return config.CARPETA / "invoices.json"
 
 
-def guardados() -> dict[str, dict]:
-    """{id_carpeta: invoice leido}."""
+def _carpeta_archivos():
+    from . import config
+    return config.CARPETA / "invoices"
+
+
+def _id_valido(id_inv: str) -> bool:
+    return bool(re.fullmatch(r"[0-9a-z-]{1,40}", str(id_inv or "")))
+
+
+def _normalizar(d) -> dict[str, list[dict]]:
+    """{id_carpeta: [invoices]}. Antes se guardaba uno solo por carpeta ({id_carpeta: invoice})."""
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for carpeta, v in d.items():
+        lista = v if isinstance(v, list) else [v] if isinstance(v, dict) else []
+        lista = [x for x in lista if isinstance(x, dict)]
+        for k, x in enumerate(lista):
+            x.setdefault("id", f"v1-{k + 1}")
+        if lista:
+            out[str(carpeta)] = lista
+    return out
+
+
+def guardados() -> dict[str, list[dict]]:
+    """{id_carpeta: [invoices leidos]}, del mas viejo al mas nuevo."""
     if _demo():
-        return dict(_demo_guardados)
+        return _normalizar(json.loads(json.dumps(_demo_guardados)))
     try:
-        d = json.loads(_ruta().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
+        return _normalizar(json.loads(_ruta().read_text(encoding="utf-8")))
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
 
 
-def guardar(carpeta: str, invoice: dict, archivo: str, quien: str = "") -> dict:
+def _numero_norm(n) -> str:
+    return re.sub(r"\D", "", str(n or "")).lstrip("0")
+
+
+def en_otras_carpetas(numero, carpeta: str, todos: dict | None = None) -> list[str]:
+    """Carpetas (distintas de esta) donde ya esta cargado un invoice con ese numero."""
+    n = _numero_norm(numero)
+    if not n:
+        return []
+    todos = guardados() if todos is None else todos
+    return [c for c, lista in todos.items() if c != carpeta and any(_numero_norm(x.get("numero")) == n for x in lista)]
+
+
+def guardar(carpeta: str, invoice: dict, archivo: str, quien: str = "", pdf: bytes | None = None, ocr: dict | None = None) -> dict:
+    """Suma el invoice a la carpeta. Si la carpeta ya tenia uno con el mismo numero, lo reemplaza."""
     carpeta = str(carpeta or "").strip()
     if not carpeta:
         raise ValueError("Falta la carpeta.")
-    dato = {**invoice, "archivo": str(archivo or "")[:120], "cargado": _dt.datetime.now().isoformat(timespec="minutes")}
+    id_inv = _dt.datetime.now().strftime("%Y%m%d%H%M%S") + "-" + _secrets.token_hex(3)
+    dato = {**invoice, "id": id_inv, "archivo": str(archivo or "")[:120], "cargado": _dt.datetime.now().isoformat(timespec="minutes"),
+            "cargado_por": str(quien or "")[:60], "con_pdf": pdf is not None}
     with _lock:
         todos = guardados()
-        todos[carpeta] = dato
+        lista = todos.setdefault(carpeta, [])
+        n = _numero_norm(dato.get("numero"))
+        reemplazados = [x for x in lista if n and _numero_norm(x.get("numero")) == n]
+        for x in reemplazados:
+            lista.remove(x)
+            _borrar_archivos(x["id"])
+        lista.append(dato)
+        if pdf is not None:
+            _escribir_archivo(id_inv + ".pdf", pdf)
+        if ocr is not None:
+            _escribir_archivo(id_inv + ".ocr.json", json.dumps(ocr, ensure_ascii=False).encode("utf-8"))
         _escribir(todos)
-    return dato
+        otras = en_otras_carpetas(dato.get("numero"), carpeta, todos)
+    return {**dato, "reemplazo": bool(reemplazados), "otras_carpetas": otras}
 
 
-def borrar(carpeta: str) -> bool:
+def borrar(carpeta: str, id_inv: str | None = None) -> bool:
+    """Borra un invoice de la carpeta (o todos, sin id)."""
+    carpeta = str(carpeta or "").strip()
     with _lock:
         todos = guardados()
-        hubo = todos.pop(str(carpeta or "").strip(), None) is not None
+        lista = todos.get(carpeta) or []
+        quitar = [x for x in lista if not id_inv or x.get("id") == id_inv]
+        for x in quitar:
+            lista.remove(x)
+            _borrar_archivos(x["id"])
+        if not lista:
+            todos.pop(carpeta, None)
         _escribir(todos)
-    return hubo
+    return bool(quitar)
+
+
+def pdf(id_inv: str) -> tuple[str, bytes]:
+    """(nombre del archivo, PDF) de un invoice guardado."""
+    if not _id_valido(id_inv):
+        raise FileNotFoundError(id_inv)
+    nombre = next((x.get("archivo") for lista in guardados().values() for x in lista if x.get("id") == id_inv), None)
+    if nombre is None:
+        raise FileNotFoundError(id_inv)
+    contenido = _demo_archivos.get(id_inv + ".pdf") if _demo() else None
+    if contenido is None:
+        contenido = (_carpeta_archivos() / (id_inv + ".pdf")).read_bytes()
+    return nombre or "invoice.pdf", contenido
+
+
+def _escribir_archivo(nombre: str, contenido: bytes) -> None:
+    if _demo():
+        _demo_archivos[nombre] = contenido
+        return
+    d = _carpeta_archivos()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / nombre).write_bytes(contenido)
+
+
+def _borrar_archivos(id_inv: str) -> None:
+    if not _id_valido(id_inv):
+        return
+    for nombre in (id_inv + ".pdf", id_inv + ".ocr.json"):
+        _demo_archivos.pop(nombre, None)
+        if not _demo():
+            try:
+                (_carpeta_archivos() / nombre).unlink()
+            except OSError:
+                pass
 
 
 def _escribir(todos: dict) -> None:
     if _demo():
         _demo_guardados.clear()
-        _demo_guardados.update(todos)
+        _demo_guardados.update(json.loads(json.dumps(todos)))
         return
     ruta = _ruta()
     tmp = ruta.with_suffix(".tmp")

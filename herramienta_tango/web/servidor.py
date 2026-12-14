@@ -49,8 +49,12 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
     POST /api/importaciones/invoice  {"carpeta", "nombre", "archivo": base64 del PDF del invoice} -> sus renglones (invoice_ocr.py,
                                      OCR de Windows); con carpeta queda guardado en el servidor
-    POST /api/importaciones/invoice/borrar  {"carpeta"} olvida el invoice de la carpeta
-    GET  /api/importaciones/invoices el invoice leido de cada carpeta
+    POST /api/importaciones/invoice/borrar  {"carpeta", "id"?} olvida un invoice de la carpeta (sin id, todos)
+    GET  /api/importaciones/invoices los invoices leidos de cada carpeta
+    GET  /api/importaciones/invoice/pdf?id=  el PDF de un invoice cargado
+    GET  /api/importaciones/control  carpetas con su paso a paso, el control del invoice, lo cargado en Costos y
+                                     los avisos para Inicio (control_importaciones.py; DHL: lo ultimo que se supo)
+    GET  /api/importaciones/para-costo?carpeta=ID  los renglones de cada invoice de la carpeta, listos para Costos
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
     GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
@@ -170,6 +174,7 @@ import binascii
 import json
 import logging
 import mimetypes
+import os
 import threading
 import urllib.parse
 from dataclasses import asdict, is_dataclass
@@ -279,7 +284,8 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 # desde cualquier otra PC se ve y se carga igual, reenviandole el pedido.
 RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 # Los invoices de las carpetas se leen y se guardan en la PC del servidor (los ven todas)
-RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices"}
+RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices",
+                 "/api/importaciones/invoice/pdf", "/api/importaciones/control", "/api/importaciones/para-costo"}
 
 
 def _a_json(valor) -> object:
@@ -329,6 +335,45 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
     def invoices_guardados(qs: dict, forzar: bool):
         from .. import invoice_ocr
         return invoice_ocr.guardados(), time.time()
+
+    def unidades_stock() -> dict:
+        """codigo -> unidad de stock, para saber en que unidad compra Tango (si Tango no contesta, sin unidades)."""
+        try:
+            return {a.codigo: a.unidad for a in s().articulos()[0]}
+        except Exception as e:                      # el control anda igual, sin convertir unidades
+            log.warning("Importaciones: sin unidades de los artículos (%s)", e)
+            return {}
+
+    def importaciones_control(qs: dict, forzar: bool):
+        from .. import base_tango, control_importaciones, costos, dhl, invoice_ocr
+        try:
+            datos = base_tango.importaciones_datos(forzar)
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+        try:
+            calculos, error = costos.registro().todos(), False
+        except Exception as e:
+            log.warning("Importaciones: no se pudo leer Costos (%s)", e)
+            calculos, error = None, True
+        try:
+            seg = dhl.seguimiento(datos["carpetas"], solo_guardado=True)
+        except Exception as e:
+            log.warning("Importaciones: no se pudo leer lo guardado de DHL (%s)", e)
+            seg = None
+        return control_importaciones.controlar(datos, invoice_ocr.guardados(), calculos, seg, unidades_stock(),
+                                               costos_error=error), time.time()
+
+    def importaciones_para_costo(qs: dict, forzar: bool):
+        from .. import base_tango, control_importaciones, costos, invoice_ocr
+        carpeta = (qs.get("carpeta") or [""])[0].strip()
+        if not carpeta:
+            raise PedidoInvalido("Falta la carpeta.")
+        try:
+            datos = base_tango.importaciones_datos(forzar)
+            return control_importaciones.para_costo(datos, invoice_ocr.guardados(), carpeta, unidades_stock(),
+                                                    costos.registro().derechos_por_posicion()), time.time()
+        except (ValueError, base_tango.BaseNoDisponible) as e:
+            raise PedidoInvalido(str(e)) from None
 
     def servidor_tango(qs: dict, forzar: bool):
         """Lo que dice /api/estado la Herramienta del servidor de Tango, para verlo en Configuracion de otra PC."""
@@ -527,6 +572,8 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/importaciones/invoices": invoices_guardados,
+        "/api/importaciones/control": importaciones_control,
+        "/api/importaciones/para-costo": importaciones_para_costo,
         "/api/dhl": estado_dhl,
         "/api/servidor-tango": servidor_tango,
         "/api/valorizacion": valorizacion,
@@ -1090,6 +1137,14 @@ def crear_manejador(contexto):
                         self._estatico("inicio.html")
                 elif url.path == "/acceso-directo.url":
                     self._acceso_directo()
+                elif url.path == "/api/importaciones/invoice/pdf":
+                    from .. import invoice_ocr
+                    try:
+                        nombre, contenido = invoice_ocr.pdf((qs.get("id") or [""])[0])
+                    except (FileNotFoundError, OSError):
+                        raise PedidoInvalido("No está el PDF de ese invoice (los cargados antes no se guardaban).") from None
+                    self._responder(200, "application/pdf", contenido,
+                                    {"Content-Disposition": "inline; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/cotizacion/") and url.path.endswith(".pdf"):
                     id_texto = url.path[len("/cotizacion/"):-4]
                     if not id_texto.isdigit():
@@ -1350,15 +1405,20 @@ def crear_manejador(contexto):
                     except (binascii.Error, ValueError):
                         raise DatoInvalido("No se pudo leer el archivo.") from None
                     try:
-                        r = invoice_ocr.leer(contenido)
+                        if os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1":     # sin el OCR de Windows: uno inventado
+                            from .. import base_tango
+                            car = next((c for c in base_tango.importaciones_datos()["carpetas"] if c["id"] == texto("carpeta")), {})
+                            r, ocr = invoice_ocr.demo(car), {"paginas": []}
+                        else:
+                            r, ocr = invoice_ocr.leer_con_ocr(contenido)
                     except invoice_ocr.InvoiceIlegible as e:
                         raise DatoInvalido(str(e)) from None
                     if texto("carpeta") and r["items"]:
-                        r = invoice_ocr.guardar(texto("carpeta"), r, texto("nombre"), quien)
+                        r = invoice_ocr.guardar(texto("carpeta"), r, texto("nombre"), quien, pdf=contenido, ocr=ocr)
                     log.info(f"Importaciones: {quien} leyó el invoice «{texto('nombre')}» ({len(r['items'])} renglones)")
                 elif ruta == "/api/importaciones/invoice/borrar":
                     from .. import invoice_ocr
-                    r = {"borrado": invoice_ocr.borrar(texto("carpeta"))}
+                    r = {"borrado": invoice_ocr.borrar(texto("carpeta"), texto("id") or None)}
                 elif ruta.startswith("/api/vinculos/"):
                     reg = _vinculos()
                     remito = texto("remito")
