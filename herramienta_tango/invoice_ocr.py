@@ -189,7 +189,7 @@ def armar(ocr: dict) -> dict:
                 i = next((k for k, (_, t) in enumerate(fila) if k > 0 and t.rstrip(")").isdigit() and "Plant" in toks[k - 1]), None)
                 desc = " ".join(toks[i + 1:]) if i is not None else re.sub(r".*Plant\s*\S*\)?\s*", "", todo)
                 actual = {"sap": m.group(1), "descripcion": desc.strip(), "origen": None, "posicion": None, "po": None, "lote": None,
-                          "cantidad": None, "unidad": None, "precio": None, "total": None, "recargos": []}
+                          "cantidad": None, "unidad": None, "precio": None, "total": None, "recargos": [], "_unidades": []}
                 items.append(actual)
                 continue
             if re.match(r"total items\b", todo, re.I):
@@ -216,6 +216,8 @@ def armar(ocr: dict) -> dict:
             precio, tot = _numero("".join(t for x, t in fila if 0.66 <= x < 0.79)), _numero("".join(t for x, t in fila if x >= 0.79))
             cant = _numero(col_cant[0]) if col_cant else None
             unidad = next((t.upper() for t in col_cant[1:] if t.upper() in UNIDADES), None)
+            if unidad:
+                actual["_unidades"].append(unidad)       # la unidad es la misma en todas las filas del renglon
             if cant is None and precio and tot:
                 c = tot / precio                          # el OCR a veces no ve la cantidad: sale de total / precio
                 cant = round(c) if abs(c - round(c)) < 0.01 else None
@@ -227,9 +229,23 @@ def armar(ocr: dict) -> dict:
                 actual["recargos"].append({"concepto": _texto(fila, 0, 0.5), "precio": precio, "total": tot})
             elif actual["cantidad"] is None or "net" in etiqueta:
                 actual.update(cantidad=cant, unidad=unidad, precio=precio, total=tot)
+    avisos = []
     for x in items:                                     # la PO de la cabecera, para los renglones que no dicen la suya
         if not x["po"] and po_cabecera:
             x["po"] = po_cabecera
+        unidades = x.pop("_unidades")
+        if x["unidad"] is None and unidades:            # si en la fila del precio no se leyo, de las otras filas
+            x["unidad"] = max(set(unidades), key=unidades.count)
+        # cantidad x precio tiene que dar el total: si no, el OCR leyo mal la cantidad (un «1 SET» leido «41 SET»)
+        c, pr, tot = x["cantidad"], x["precio"], x["total"]
+        if c is not None and pr and tot is not None and abs(c * pr - tot) > max(0.02, abs(tot) * 0.005):
+            otra = tot / pr
+            if abs(otra - round(otra)) < 0.01 and round(otra) > 0:
+                avisos.append(f"SAP {x['sap']}: leí cantidad {c:g}, pero precio × cantidad no da el total; "
+                              f"se usó {round(otra)} (total ÷ precio). Revisalo en el PDF.")
+                x["cantidad"], x["cantidad_corregida"] = round(otra), c
+            else:
+                avisos.append(f"SAP {x['sap']}: cantidad × precio ({c:g} × {pr:,.2f}) no da el total ({tot:,.2f}). Revisalo en el PDF.")
     for x in items:                                     # lo que no se leyo en el invoice, del remito
         cant, unidad = remito.get(x["sap"], (None, None))
         if x["unidad"] is None and unidad and (x["cantidad"] is None or x["cantidad"] == cant):
@@ -237,7 +253,11 @@ def armar(ocr: dict) -> dict:
         if x["cantidad"] is None and cant and x["total"]:
             x["cantidad"], x["unidad"], x["precio"] = cant, unidad, round(x["total"] / cant, 4)
             x["del_remito"] = True
-    avisos = []
+    for x in items:                                     # el remito (Delivery Note) dice lo que se mando de cada SAP
+        cant, unidad = remito.get(x["sap"], (None, None))
+        if cant is not None and x["cantidad"] is not None and abs(cant - x["cantidad"]) > 0.001 \
+                and (not unidad or not x["unidad"] or unidad == x["unidad"]):
+            avisos.append(f"SAP {x['sap']}: el invoice dice {x['cantidad']:g} y el remito {cant:g}{' ' + unidad if unidad else ''}. Revisalo en el PDF.")
     if not items:
         avisos.append("No encontré renglones de invoice en el PDF (ítems con «(Plant …)»). ¿Es la «Factura comercial»?")
     suma = round(sum(x["total"] or 0 for x in items), 2)

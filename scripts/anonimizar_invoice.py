@@ -63,15 +63,18 @@ def anonimizar_pagina(pagina: dict) -> dict:
     es_remito = any(re.sub(r"[^a-z ]", "", t.lower()).strip() in ("delivery note", "packing list") for t in texto[:20])
     # la cabecera termina en la fila de titulos de los renglones («Item  Item Detail ... Total value»)
     # o en el primer renglon; en una pagina sin renglones, toda la pagina es cabecera
-    inicio = next((i for i, t in enumerate(texto) if re.search(r"item\s+detail", t, re.I)), None)
-    if inicio is None:
-        inicio = next((i for i, t in enumerate(texto) if re.search(r"\b\d{7,8}\s*\(?\s*Plant\b", t)), len(filas))
+    # (o en la primera fila de un renglon que viene de la pagina anterior: tipo, precio, lote...)
+    inicio = next((i for i, t in enumerate(texto) if re.search(
+        r"item\s*detail|\btype\b.*\bquantity|total item price|net price|surcharge|^\s*batch\b|sales order number|\b\d{7,8}\s*\(?\s*plant\b",
+        t, re.I)), len(filas))
     fin = next((i for i, t in enumerate(texto) if re.match(r"\s*total items\b", t, re.I)), None)
     quedan = []
     for i, (f, t) in enumerate(zip(filas, texto)):
         palabras = f
         if es_remito:
-            ok = i < 20 and _CABECERA.search(t) or re.search(r"\b\d{7,8}\b", t)
+            # el titulo y los renglones (SAP a la izquierda); numero de cliente, contacto y direccion no
+            ok = (i < 20 and re.search(r"delivery note|packing list", t, re.I)) or \
+                any(float(p[0]) / ancho < 0.3 and re.fullmatch(r"\d{7,8}", str(p[2])) for p in f)
         elif i < inicio:
             # cabecera: del recuadro de la derecha, solo los titulos y lo que esta abajo de «Invoice Number»
             # y de «Your Reference» (numero, fecha y PO); direcciones, contactos y mails no
