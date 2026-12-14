@@ -86,6 +86,53 @@ class TestLeerPdf(unittest.TestCase):
         self.assertIsNone(cp.fecha_es("31 febrero 2026"))
 
 
+# Cotizacion sin la columna SAP (los articulos se buscan por descripcion)
+SIN_SAP = ocr([
+    [(285, "Buenos Aires, 20 de agosto de 2026")],
+    [(285, "TALLER EJEMPLO S.R.L.")],
+    [(800, "COTIZACION BA3199")],
+    [(300, "Item"), (420, "Cant."), (900, "Descripción"), (1500, "Unit Price"), (1700, "Total")],
+    [(1750, "Price")],
+    [(300, "1"), (420, "1"), (600, "7GH Hydrogen Multi-Stage Regulator"), (1500, "694,00"), (1750, "694,00")],
+    [(300, "2"), (420, "1"), (600, "DJ102 ASSY VALVE CORE"), (1500, "1.479,00"), (1750, "1.479,00")],
+    [(300, "3"), (420, "1"), (600, "COMPLETE UNIT DJ8WL HARDWARE PACKAGE"), (1500, "6.159,60"), (1750, "6.159,60")],
+    [(1750, "8.332,60")],
+])
+
+
+class TestSinSap(unittest.TestCase):
+    ARTICULOS = [NS(codigo="1000777", descripcion="7GH HYDROGEN REGULATOR", descripcion_adicional="", sinonimo=""),
+                 NS(codigo="1000888", descripcion="VALVE CORE ASSY", descripcion_adicional="DJ102", sinonimo=""),
+                 NS(codigo="1000999", descripcion="HARDWARE PACKAGE DJ2700", descripcion_adicional="", sinonimo=""),
+                 NS(codigo="1000111", descripcion="OXYGEN REGULATOR", descripcion_adicional="", sinonimo="")]
+
+    def test_lee_renglones_sin_sap(self):
+        r = cp.armar(SIN_SAP)
+        self.assertEqual([(x["sap"], x["descripcion"], x["precio"]) for x in r["renglones"]],
+                         [("", "7GH Hydrogen Multi-Stage Regulator", 694.0), ("", "DJ102 ASSY VALVE CORE", 1479.0),
+                          ("", "COMPLETE UNIT DJ8WL HARDWARE PACKAGE", 6159.6)])
+        self.assertEqual((r["total"], r["avisos"]), (8332.6, []))
+
+    def test_busca_por_descripcion(self):
+        # el modelo (7GH, DJ102) pesa mas; tambien se busca en la descripcion adicional
+        self.assertEqual(cp.buscar_por_descripcion("7GH Hydrogen Multi-Stage Regulator", self.ARTICULOS)[0].codigo, "1000777")
+        self.assertEqual(cp.buscar_por_descripcion("DJ102 ASSY VALVE CORE", self.ARTICULOS)[0].codigo, "1000888")
+        # sin el modelo no se elige solo: queda como sugerencia
+        a, parecidos = cp.buscar_por_descripcion("COMPLETE UNIT DJ8WL HARDWARE PACKAGE", self.ARTICULOS)
+        self.assertIsNone(a)
+        self.assertEqual([p.codigo for p in parecidos], ["1000999"])
+        self.assertEqual(cp.buscar_por_descripcion("ALGO QUE NO ESTA", self.ARTICULOS), (None, []))
+
+    def test_para_cargar_avisa_que_confirme(self):
+        class S(Servicio):
+            def articulos(s):
+                return self.ARTICULOS, 0
+        r = cp.para_cargar(cp.armar(SIN_SAP), S())
+        self.assertEqual([x["codigo"] for x in r["renglones"]], ["1000777", "1000888", ""])
+        self.assertIn("Confirmalo", r["avisos"][0])
+        self.assertIn("1000999", r["avisos"][2])
+
+
 class TestParaCargar(unittest.TestCase):
     def test_busca_cliente_y_articulos_en_tango(self):
         r = cp.para_cargar(cp.armar(PDF), Servicio())

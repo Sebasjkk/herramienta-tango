@@ -104,8 +104,9 @@ def _es_sap(t: str) -> bool:
     return bool(re.fullmatch(r"[0-9A-Z][0-9A-Z-]{3,14}", t)) and any(c.isdigit() for c in t)
 
 
-def _renglon(toks: list[str]) -> dict | None:
-    """'1 7,26 KG 1018636 METCO 8234 47,00 341,22' -> el renglon; None si no tiene esa forma."""
+def _renglon(toks: list[str], con_sap: bool = True) -> dict | None:
+    """'1 7,26 KG 1018636 METCO 8234 47,00 341,22' -> el renglon; None si no tiene esa forma.
+    Sin la columna SAP (con_sap=False): '1 1 7GH Hydrogen Multi-Stage Regulator 694,00 694,00'."""
     if len(toks) < 5 or not re.fullmatch(r"\d{1,3}", toks[0]):
         return None
     cantidades = numero_es(toks[1])
@@ -115,13 +116,16 @@ def _renglon(toks: list[str]) -> dict | None:
     unidad = ""
     if k < len(toks) and toks[k].upper().strip(".") in UNIDADES:
         unidad, k = toks[k].upper().strip("."), k + 1
-    if k >= len(toks) or not _es_sap(toks[k]):
-        return None
-    sap = toks[k]
+    if con_sap:
+        if k >= len(toks) or not _es_sap(toks[k]):
+            return None
+        sap, k = toks[k], k + 1
+    else:
+        sap = ""
     precios, totales = numero_es(toks[-2]), numero_es(toks[-1])
-    if not precios or not totales:
+    if not precios or not totales or len(toks) - 2 <= k:
         return None
-    descripcion = " ".join(toks[k + 1:-2]).strip()
+    descripcion = " ".join(toks[k:-2]).strip()
     # Entre las lecturas posibles, la que cierra la cuenta cantidad x precio = total
     mejor = None
     for c in cantidades:
@@ -133,7 +137,7 @@ def _renglon(toks: list[str]) -> dict | None:
     dif, cantidad, precio, total = mejor
     aviso = None
     if dif > max(0.02, total * 0.005):
-        aviso = f"SAP {sap}: {_fmt(cantidad)} x {_fmt(precio)} no da {_fmt(total)} (revisá lo que leyó)."
+        aviso = f"{('SAP ' + sap) if sap else descripcion[:30]}: {_fmt(cantidad)} x {_fmt(precio)} no da {_fmt(total)} (revisá lo que leyó)."
     return {"item": int(toks[0]), "sap": sap, "descripcion": descripcion, "unidad": unidad,
             "cantidad": cantidad, "precio": precio, "total": total, "aviso": aviso}
 
@@ -154,7 +158,7 @@ def armar(ocr: dict) -> dict:
         # el cliente es el primer renglon despues de la fecha (los siguientes son la direccion)
         r["cliente"] = next((t for t in textos[i_fecha + 1:i_fecha + 4] if t and not _bajo(t).startswith("para")), "")
 
-    en_renglones = False
+    en_renglones = con_sap = False
     for toks, t in zip(filas, textos):
         b = _bajo(t)
         m = re.search(r"cotizaci[o0]n\s*:?\s*([a-z]{0,3}\s?-?\d{3,8})\b", b)
@@ -176,12 +180,13 @@ def armar(ocr: dict) -> dict:
                 if b.startswith(clave) and ":" in t:
                     r["condiciones"].append(f"{nombre}: {_despues_de_dos_puntos(t)}")
                     break
-        if "sap" in b and "descrip" in b:
-            en_renglones = True
+        # encabezado de los renglones; hay cotizaciones sin la columna SAP (se buscan por descripcion)
+        if "descrip" in b and ("sap" in b or "item" in b or "cant" in b):
+            en_renglones, con_sap = True, "sap" in b
             continue
         if not en_renglones:
             continue
-        ren = _renglon(toks)
+        ren = _renglon(toks, con_sap)
         if ren:
             aviso = ren.pop("aviso")
             if aviso:
@@ -238,6 +243,49 @@ def buscar_cliente(nombre: str, clientes: list) -> tuple[object | None, list]:
     return None, [c for p, c in puntajes[:5] if p >= 0.3]
 
 
+# ------------------------------------------------------------------ articulo por descripcion (cotizaciones sin SAP)
+PALABRAS_VACIAS = {"DE", "LA", "EL", "Y", "CON", "PARA", "POR", "THE", "OF", "FOR", "AND", "WITH", "A", "EN", "X"}
+
+
+def _palabras(t: str) -> list[str]:
+    t = re.sub(r"[^A-Z0-9]+", " ", _sin_acentos(t or "").upper())
+    return [p for p in t.split() if p not in PALABRAS_VACIAS and (len(p) > 1 or p.isdigit())]
+
+
+def _es_modelo(p: str) -> bool:
+    """Las palabras que identifican la pieza: tienen numeros (7GH, DJ102, DJ8WL, 1350114)."""
+    return any(c.isdigit() for c in p) and len(p) >= 3
+
+
+def buscar_por_descripcion(descripcion: str, articulos: list) -> tuple[object | None, list]:
+    """(el articulo, si hay uno claro; los parecidos, mejor primero). Compara palabra por palabra con la descripcion,
+    la adicional y el sinonimo de Tango; las que tienen numeros (el modelo: 7GH, DJ102) pesan mucho mas."""
+    buscadas = set(_palabras(descripcion))
+    if not buscadas:
+        return None, []
+    peso = {p: 3.0 if _es_modelo(p) else 1.0 for p in buscadas}
+    maximo = sum(peso.values())
+    puntajes = []
+    for a in articulos:
+        suyas = set(_palabras(" ".join(str(getattr(a, k, "") or "") for k in ("descripcion", "descripcion_adicional", "sinonimo", "codigo"))))
+        comunes = buscadas & suyas
+        if not comunes:
+            continue
+        modelos = [p for p in comunes if _es_modelo(p)]
+        puntaje = sum(peso[p] for p in comunes) / maximo
+        puntajes.append((puntaje, len(modelos), a))
+    puntajes.sort(key=lambda x: (-x[0], -x[1]))
+    parecidos = [a for p, m, a in puntajes[:3] if p >= 0.25]
+    if not puntajes:
+        return None, []
+    mejor, modelos, a = puntajes[0]
+    segundo = puntajes[1][0] if len(puntajes) > 1 else 0.0
+    # Solo se elige solo si coincide el modelo, cubre buena parte de la descripcion y le saca ventaja al segundo
+    if modelos and mejor >= 0.5 and mejor - segundo >= 0.2:
+        return a, parecidos
+    return None, parecidos
+
+
 def para_cargar(leida: dict, servicio) -> dict:
     """Lo leido, como lo espera el formulario de «Para cargar en Tango» (cotizaciones_para_cargar.py)."""
     avisos = list(leida["avisos"])
@@ -266,8 +314,17 @@ def para_cargar(leida: dict, servicio) -> dict:
     for x in leida["renglones"]:
         a = None
         if articulos is not None:
-            a = articulos.get(x["sap"].upper())
-            if not a:
+            if not x["sap"]:
+                a, parecidos = buscar_por_descripcion(x["descripcion"], todos)
+                if a:
+                    avisos.append(f"Renglón {x['item']}: no tiene SAP; por la descripción es {a.codigo} · {a.descripcion}. Confirmalo.")
+                else:
+                    avisos.append(f"Renglón {x['item']}: no tiene SAP y no estoy seguro de cuál es «{x['descripcion'][:50]}»"
+                                  + (": ¿" + " o ".join(f"{p.codigo} · {p.descripcion}" for p in parecidos) + "?" if parecidos else
+                                     ". Elegilo en el formulario."))
+            else:
+                a = articulos.get(x["sap"].upper())
+            if not a and x["sap"]:
                 parecidos = sin_ceros.get(x["sap"].upper().lstrip("0"), [])
                 if len(parecidos) == 1:
                     a = parecidos[0]
