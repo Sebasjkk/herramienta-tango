@@ -250,3 +250,118 @@ def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "
         raise RobotError(f"Se cambió de ventana mientras escribía: me detuve después de {r.get('escritos', 0)} "
                          f"de {len(lista)} renglones. Revisá en Tango lo que quedó.")
     return {"escritos": int(r.get("escritos") or 0), "total": len(lista)}
+
+
+# ------------------------------------------------------------------ diagnostico de la pantalla de Tango
+# Para saber si el robot puede dejar de contar Enter: lista lo que Windows «ve» de la ventana de cotizaciones,
+# de dos formas. UI Automation (cada control con su tipo, nombre, id y, si se puede, su valor) y las ventanas
+# hijas de Win32 (clase y texto). Si los campos se ven con su valor, el robot puede escribir en cada uno por
+# nombre o posicion y leer de vuelta lo que quedo. Solo lee: no toca nada en Tango.
+_SCRIPT_DIAGNOSTICO = r"""
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class HijasHT {
+  public delegate bool Cada(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr padre, Cada f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, StringBuilder s);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  public static List<string> Listar(IntPtr ventana) {
+    var r = new List<string>(); RECT w; GetWindowRect(ventana, out w);
+    EnumChildWindows(ventana, (h, p) => {
+      if (r.Count >= 800) return false;
+      var c = new StringBuilder(256); GetClassName(h, c, 256);
+      var t = new StringBuilder(512); SendMessage(h, 0x000D, (IntPtr)512, t);
+      RECT x; GetWindowRect(h, out x);
+      r.Add(String.Join("\t", new string[] { h.ToString(), GetParent(h).ToString(), GetDlgCtrlID(h).ToString(), c.ToString(),
+        t.ToString().Replace("\t", " ").Replace("\r", " ").Replace("\n", " "), (x.L - w.L) + "," + (x.T - w.T) + "," + (x.R - x.L) + "," + (x.B - x.T),
+        IsWindowVisible(h) ? "1" : "0" }));
+      return true; }, IntPtr.Zero);
+    return r;
+  }
+}
+"@
+$ventana = $null
+foreach ($v in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+  if ($v.Current.Name.ToUpper().Contains("GENERACION DE COTIZACIONES")) { $ventana = $v; break }
+}
+if (-not $ventana) { Write-Output '{"error":"ventana"}'; exit 3 }
+$base = $ventana.Current.BoundingRectangle
+$walker = [Windows.Automation.TreeWalker]::RawViewWalker
+$uia = New-Object System.Collections.ArrayList
+function Recorrer($e, $nivel) {
+  if ($uia.Count -ge 1500 -or $nivel -gt 14) { return }
+  $c = $e.Current
+  $valor = $null
+  try { $valor = $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
+  $r = $c.BoundingRectangle
+  $pos = if ($r.IsEmpty) { "" } else { "$([int]($r.X - $base.X)),$([int]($r.Y - $base.Y)),$([int]$r.Width),$([int]$r.Height)" }
+  $tipo = ($c.ControlType.ProgrammaticName -replace "ControlType\.", "")
+  $patrones = (($e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace "PatternIdentifiers\.Pattern", "" }) -join ",")
+  $item = @{ n = $nivel; tipo = $tipo; nombre = $c.Name; id = $c.AutomationId; clase = $c.ClassName; valor = $valor; pos = $pos;
+    foco = $c.HasKeyboardFocus; enfocable = $c.IsKeyboardFocusable; patrones = $patrones }
+  [void]$uia.Add($item)
+  $h = $walker.GetFirstChild($e)
+  while ($h -ne $null) { Recorrer $h ($nivel + 1); $h = $walker.GetNextSibling($h) }
+}
+Recorrer $ventana 0
+$win32 = [HijasHT]::Listar([IntPtr]$ventana.Current.NativeWindowHandle)
+@{ ventana = $ventana.Current.Name; clase = $ventana.Current.ClassName; proceso = (Get-Process -Id $ventana.Current.ProcessId).ProcessName;
+   tamano = "$([int]$base.Width)x$([int]$base.Height)"; uia = $uia; win32 = @($win32) } | ConvertTo-Json -Depth 4 -Compress
+"""
+
+
+def resumir(d: dict) -> dict:
+    """Lo que dice el diagnostico, en criollo: si el robot puede leer y escribir campo por campo."""
+    uia, win32 = d.get("uia") or [], d.get("win32") or []
+    editables = [x for x in uia if x.get("tipo") in ("Edit", "ComboBox") or "Value" in (x.get("patrones") or "")]
+    con_valor = [x for x in editables if (x.get("valor") or "").strip()]
+    nombres = " ".join(str(x.get("nombre") or "") for x in uia).upper()
+    textos_win32 = " ".join(f.split("\t")[4] for f in win32 if f.count("\t") >= 6).upper()
+    rotulos = [r for r in ("CÓDIGO DE CLIENTE", "TALONARIO", "OBSERVACIONES", "LISTA DE PRECIOS")
+               if r in nombres or r in textos_win32 or r.replace("Ó", "O") in nombres or r.replace("Ó", "O") in textos_win32]
+    if len(con_valor) >= 4:
+        veredicto = (f"Se puede: Windows ve {len(editables)} campos y lee el valor de {len(con_valor)}. "
+                     "El robot puede escribir en cada campo y verificar lo que quedó.")
+    elif len(win32) >= 10:
+        veredicto = (f"Probablemente: UI Automation ve poco, pero hay {len(win32)} controles internos de Windows. "
+                     "Hay que mirar el detalle para ver si se pueden leer.")
+    else:
+        veredicto = ("No parece: Windows casi no ve los campos de esta pantalla. El robot tendría que seguir con el "
+                     "teclado (o con clics en la posición de cada campo).")
+    return {"ventana": d.get("ventana"), "proceso": d.get("proceso"), "clase": d.get("clase"), "tamano": d.get("tamano"),
+            "elementos": len(uia), "campos": len(editables), "campos_con_valor": len(con_valor), "win32": len(win32),
+            "rotulos": rotulos, "veredicto": veredicto,
+            "ejemplos": [{k: x.get(k) for k in ("tipo", "nombre", "id", "valor", "pos")} for x in con_valor[:12]]}
+
+
+def diagnostico(tiempo: int = 90) -> dict:
+    """Corre el diagnostico en la ventana de cotizaciones abierta en esta PC. Devuelve {"resumen", "detalle"}."""
+    if os.name != "nt":
+        raise RobotError("El diagnóstico solo funciona en Windows, en la PC donde está abierto Tango.")
+    with tempfile.TemporaryDirectory(prefix="ht_diag_") as d:
+        ps = os.path.join(d, "diagnostico.ps1")
+        with open(ps, "w", encoding="utf-8-sig") as f:
+            f.write(_SCRIPT_DIAGNOSTICO)
+        try:
+            p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps],
+                               capture_output=True, timeout=tiempo, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RobotError(f"No se pudo hacer el diagnóstico: {e}") from None
+    salida = p.stdout.decode("utf-8", "replace").strip()
+    try:
+        datos = json.loads(salida[salida.index("{"):])
+    except ValueError:
+        error = p.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RobotError("No se pudo hacer el diagnóstico" + (f": {error[0]}" if error else ".")) from None
+    if datos.get("error") == "ventana":
+        raise RobotError("No encontré abierta la ventana «Generación de cotizaciones» de Tango en esta PC.")
+    return {"resumen": resumir(datos), "detalle": datos}

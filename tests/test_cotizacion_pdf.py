@@ -254,5 +254,23 @@ class TestRobot(unittest.TestCase):
             rt.teclas([{"codigo": "X", "cantidad": 1}], "{cantidad}{ENTER}")
 
 
+class TestDiagnostico(unittest.TestCase):
+    def test_se_puede(self):
+        uia = [{"tipo": "Window", "nombre": "GENERACION DE COTIZACIONES - Tango Ventas"}]
+        uia += [{"tipo": "Edit", "nombre": n, "valor": v, "patrones": "Value", "pos": "1,2,3,4"}
+                for n, v in (("Talonario Cotización:", "128"), ("Código de Cliente:", "SCIPIO"), ("Lista de Precios:", "10"),
+                             ("Código Transporte:", "30"), ("Observaciones:", ""))]
+        r = rt.resumir({"ventana": "GENERACION DE COTIZACIONES", "uia": uia, "win32": []})
+        self.assertEqual((r["campos"], r["campos_con_valor"]), (5, 4))
+        self.assertTrue(r["veredicto"].startswith("Se puede"))
+        self.assertIn("CÓDIGO DE CLIENTE", r["rotulos"])
+
+    def test_no_se_ve_nada(self):
+        r = rt.resumir({"uia": [{"tipo": "Window", "nombre": "GENERACION"}], "win32": []})
+        self.assertTrue(r["veredicto"].startswith("No parece"))
+        r = rt.resumir({"uia": [], "win32": ["1\t0\t0\tEdit\tSCIPIO\t0,0,10,10\t1"] * 12})
+        self.assertTrue(r["veredicto"].startswith("Probablemente"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -145,6 +145,8 @@ dice quien hace el cambio y queda en el registro junto con la IP):
     POST /api/cotizaciones/para-cargar/borrar   {"id": n}
     POST /api/cotizaciones/para-cargar/leer-pdf {"nombre", "archivo": base64 del PDF} -> la cotizacion hecha fuera de Tango,
                                      armada para el formulario (cotizacion_pdf.py, OCR de Windows); no guarda nada
+    POST /api/robot/diagnostico      {} que ve Windows de la ventana de cotizaciones de Tango de ESTA PC (UI Automation y Win32),
+                                     para saber si el robot puede escribir campo por campo; solo lee
     POST /api/robot/cotizacion       {"renglones": [{codigo, cantidad, precio, bonificacion}], "con_cliente", "cliente"} escribe el
                                      cliente (desde Talonario) y los renglones en la
                                      ventana de cotizaciones de Tango de ESTA PC (robot_tango.py); solo desde la misma PC
@@ -223,7 +225,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/cotizaciones/para-cargar/guardar", "/api/cotizaciones/para-cargar/cargada",
              "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
-             "/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion",
+             "/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion", "/api/robot/diagnostico",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
              "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave", "/api/dhl/guia",
@@ -673,7 +675,7 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Mezclas marcadas como subidas a Tango", f"{n} {'mezcla' if n == 1 else 'mezclas'}", "/mezclas"
     if ruta == "/api/mezclas/borrar":
         return "stock", "Mezcla borrada", f"Mezcla {texto('id')}", "/mezclas"
-    if ruta in ("/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion"):
+    if ruta in ("/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion", "/api/robot/diagnostico"):
         return None
     if ruta.startswith("/api/cotizaciones/para-cargar/"):
         cli = (r.get("cliente") or {}).get("nombre", "")
@@ -1535,6 +1537,16 @@ def crear_manejador(contexto):
                     except cotizacion_pdf.CotizacionIlegible as e:
                         raise DatoInvalido(str(e)) from None
                     log.info(f"Cotizaciones: {quien} leyó el PDF «{texto('nombre')}» ({len(r['renglones'])} renglones)")
+                elif ruta == "/api/robot/diagnostico":
+                    from .. import robot_tango
+                    if not self._es_local():
+                        raise DatoInvalido("El diagnóstico mira el Tango de la PC donde está abierta la Herramienta: abrila desde "
+                                           "el acceso directo de la PC donde tenés Tango.")
+                    try:
+                        r = robot_tango.diagnostico()
+                    except robot_tango.RobotError as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} hizo el diagnóstico de la pantalla de Tango ({r['resumen']['veredicto'][:60]})")
                 elif ruta == "/api/robot/cotizacion":
                     from .. import robot_tango
                     if not self._es_local():

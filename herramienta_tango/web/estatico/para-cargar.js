@@ -296,7 +296,31 @@
           HT.avisar("Ajustes del robot guardados");
         } catch (e) { HT.avisar(textoError(e)); }
       });
-      d.append(det);
+      // Diagnostico: que ve Windows de la pantalla de Tango (para que el robot deje de contar Enter)
+      const diag = el("details"); diag.append(el("summary", "", "Diagnóstico de la pantalla de Tango"));
+      diag.append(el("p", "nota", "Con la cotización abierta en Tango (Agregar, con el cliente y un renglón cargados a mano), tocá «Diagnosticar». "
+        + "Solo mira la pantalla: no escribe nada. Después tocá «Descargar el detalle» y mandá ese archivo."));
+      const bDiag = el("button", "boton chico", "Diagnosticar"); bDiag.type = "button";
+      const res = el("div");
+      diag.append(bDiag, res);
+      bDiag.addEventListener("click", async () => {
+        bDiag.disabled = true; bDiag.textContent = "Mirando la pantalla de Tango…"; res.replaceChildren();
+        try {
+          const r = (await HT.escribir("/api/robot/diagnostico", {})).datos;
+          const z = r.resumen;
+          res.append(el("p", "", z.veredicto),
+            el("p", "nota", `${z.proceso || ""} · ${z.elementos} elementos · ${z.campos} campos (${z.campos_con_valor} con valor) · ${z.win32} controles internos`
+              + (z.rotulos.length ? " · ve: " + z.rotulos.join(", ") : "")));
+          const bajar = el("button", "boton chico", "Descargar el detalle"); bajar.type = "button";
+          bajar.addEventListener("click", () => {
+            const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" }));
+            a.download = "diagnostico-tango.json"; document.body.append(a); a.click(); a.remove();
+          });
+          res.append(bajar);
+        } catch (e) { res.append(el("p", "mensaje-error", textoError(e))); }
+        bDiag.disabled = false; bDiag.textContent = "Diagnosticar";
+      });
+      d.append(det, diag);
 
       const f = el("form"); d.append(f);
       const { ok, error } = HT.botones(f, "Escribir", cerrar);
