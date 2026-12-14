@@ -54,8 +54,6 @@ de la empresa consulte Tango sin conocer su API:
     GET  /api/importaciones/invoice/pdf?id=  el PDF de un invoice cargado
     GET  /api/importaciones/tablero  las carpetas por etapa (pedida, en viaje, esperando despacho...) con lo
                                      que falta en cada una (tablero_importaciones.py)
-    GET  /api/importaciones/control  carpetas con su paso a paso, el control del invoice, lo cargado en Costos y
-                                     los avisos para Inicio (control_importaciones.py; DHL: lo ultimo que se supo)
     GET  /api/importaciones/para-costo?carpeta=ID  los renglones de cada invoice de la carpeta, listos para Costos
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
@@ -291,7 +289,7 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 # Los invoices de las carpetas se leen y se guardan en la PC del servidor (los ven todas)
 RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices",
-                 "/api/importaciones/invoice/pdf", "/api/importaciones/control", "/api/importaciones/para-costo",
+                 "/api/importaciones/invoice/pdf", "/api/importaciones/para-costo",
                  "/api/importaciones/tablero"}
 
 
@@ -372,9 +370,6 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
                                                   costos_error=error)
         control["errores"] = datos.get("errores") or {}
         return control, seg
-
-    def importaciones_control(qs: dict, forzar: bool):
-        return _control(forzar)[0], time.time()
 
     def importaciones_tablero(qs: dict, forzar: bool):
         from .. import tablero_importaciones
@@ -603,7 +598,6 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/importaciones/invoices": invoices_guardados,
-        "/api/importaciones/control": importaciones_control,
         "/api/importaciones/tablero": importaciones_tablero,
         "/api/importaciones/para-costo": importaciones_para_costo,
         "/api/dhl": estado_dhl,
@@ -744,11 +738,11 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Faltantes importados del Excel", f"«{texto('nombre')}» · {r.get('nuevos', 0)} nuevos", "/faltantes"
     if ruta == "/api/dhl/guia":
         return "importaciones", "Guía de DHL " + ("cargada" if r.get("guias") else "borrada"), \
-            f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones"
+            f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/importaciones/invoice" and texto("carpeta") and r.get("items"):
-        return "importaciones", "Invoice cargado", f"Carpeta {texto('carpeta')} · invoice {r.get('numero') or ''} · {len(r['items'])} renglones", "/importaciones?vista=carpetas"
+        return "importaciones", "Invoice cargado", f"Carpeta {texto('carpeta')} · invoice {r.get('numero') or ''} · {len(r['items'])} renglones", "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/importaciones/invoice/borrar" and r.get("borrado"):
-        return "importaciones", "Invoice borrado", f"Carpeta {texto('carpeta')}", "/importaciones?vista=carpetas"
+        return "importaciones", "Invoice borrado", f"Carpeta {texto('carpeta')}", "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/dhl/clave":
         return "sistema", "Clave de DHL " + ("cargada" if r.get("configurado") else "borrada"), "", ""
     if ruta == "/api/opciones":

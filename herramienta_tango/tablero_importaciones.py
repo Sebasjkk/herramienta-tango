@@ -138,29 +138,29 @@ def faltas(c: dict, et: str, ll: dict | None, hoy_iso: str) -> list[dict]:
     out = []
     rs = c.get("renglones") or []
     if et == "esperando":
-        out.append({"urgente": True, "texto": _texto_llegada(ll, hoy_iso) + ", y todavía no se cargó el despacho.",
+        out.append({"tipo": "llego", "urgente": True, "texto": _texto_llegada(ll, hoy_iso) + ", y todavía no se cargó el despacho.",
                     "accion": "Cargar el despacho en Tango"})
     sin_partida = [d for d in c.get("despachos") or [] if not d.get("partida")]
     if sin_partida:
-        out.append({"urgente": True, "texto": _plural(len(sin_partida), "despacho entró", "despachos entraron") + " sin número de partida.",
+        out.append({"tipo": "partida", "urgente": True, "texto": _plural(len(sin_partida), "despacho entró", "despachos entraron") + " sin número de partida.",
                     "accion": "Poner el número de partida en Tango"})
     inv = c.get("invoice") or {}
     if inv.get("mal"):
-        out.append({"urgente": True, "texto": inv.get("texto") or "El invoice no coincide con Tango.", "accion": "Revisar contra el PDF",
-                    "href": f"/importaciones?ver={c['id']}"})
+        out.append({"tipo": "invoice", "urgente": True, "texto": inv.get("texto") or "El invoice no coincide con Tango.",
+                    "accion": "Revisarlo contra el PDF (más abajo, en Factura del proveedor)"})
     if et == "despachada":
         faltan = [r for r in rs if r["falta"] > EPS and not r.get("cerrado")]
-        out.append({"urgente": False, "texto": f"Falta llegar {_plural(len(faltan), 'artículo', 'artículos')} de lo pedido.",
+        out.append({"tipo": "saldo", "urgente": False, "texto": f"Falta llegar {_plural(len(faltan), 'artículo', 'artículos')} de lo pedido.",
                     "accion": f"Si viene en otro envío, abrir la carpeta de saldo (PO.{c['corto']}/1); si no va a venir, cerrar esos renglones en Tango"})
     if et == "costo":
         incompletos = [k for k in c.get("costos") or [] if not k.get("completo")]
         pend = list(dict.fromkeys(p for k in incompletos for p in k.get("pendientes") or []))
         texto = ("Está cargado en Costos, pero falta " + (", ".join(pend) if pend else "marcarlo como completo") + ".") if incompletos \
             else "Llegó la mercadería y todavía no se cargó su costo."
-        out.append({"urgente": False, "texto": texto, "accion": "Cargarlo en Costos", "href": f"/costos?carpeta={c['corto']}"})
+        out.append({"tipo": "costo", "urgente": False, "texto": texto, "accion": "Cargarlo en Costos", "href": f"/costos?carpeta={c['corto']}"})
     embarcada = bool(c.get("embarques")) or any(r["nacionalizado"] > EPS for r in rs)
     if et in ACTIVAS and embarcada and not any(x["tipo"] == "proveedor" for x in c.get("comprobantes") or []):
-        out.append({"urgente": False, "texto": "La factura del proveedor no está atada a la carpeta en Tango.",
+        out.append({"tipo": "factura", "urgente": False, "texto": "La factura del proveedor no está atada a la carpeta en Tango.",
                     "accion": "Cargarla en la carpeta"})
     out.sort(key=lambda x: not x["urgente"])
     return out
@@ -177,6 +177,30 @@ def _orden(c: dict) -> tuple:
     return ("",)   # terminadas y viejas: quedan como estaban (lo mas nuevo primero)
 
 
+# Avisos para Inicio: un renglon por tipo de tarea (tipo, singular, plural, que hacer)
+_AVISOS = [
+    ("llego", "Carpeta esperando despacho", "Carpetas esperando despacho", "Cargar el despacho en Tango"),
+    ("partida", "Carpeta con un despacho sin partida", "Carpetas con despachos sin partida", "Poner el número de partida"),
+    ("invoice", "Carpeta con diferencias con el invoice", "Carpetas con diferencias con el invoice", "Revisar contra el PDF"),
+    ("costo", "Carpeta para cerrar: falta el costo", "Carpetas para cerrar: falta el costo", "Cargarlo en Costos"),
+]
+
+
+def avisos(carpetas: list[dict]) -> list[dict]:
+    out = []
+    for tipo, uno, varios, hacer in _AVISOS:
+        cs = [c for c in carpetas if c["etapa"] in ACTIVAS and any(f["tipo"] == tipo for f in c["faltas"])]
+        if not cs:
+            continue
+        urgente = any(f["urgente"] for c in cs for f in c["faltas"] if f["tipo"] == tipo)
+        cortos = [c["corto"] for c in cs]
+        lista = ", ".join(cortos[:4]) + (f" y {len(cortos) - 4} más" if len(cortos) > 4 else "")
+        out.append({"tipo": tipo, "n": len(cs), "urgente": urgente, "titulo": uno if len(cs) == 1 else varios,
+                    "sub": f"{hacer} · {'carpeta' if len(cs) == 1 else 'carpetas'} {lista}", "carpetas": cortos,
+                    "href": f"/importaciones?ver={cs[0]['id']}" if len(cs) == 1 else "/importaciones"})
+    return out
+
+
 def armar(control: dict, dhl: dict | None = None, hoy: datetime.date | None = None) -> dict:
     """De control_importaciones.controlar (carpetas con invoice y costos) al tablero por etapa."""
     hoy = hoy or datetime.date.today()
@@ -189,7 +213,7 @@ def armar(control: dict, dhl: dict | None = None, hoy: datetime.date | None = No
         rs = c.get("renglones") or []
         pedido = sum(r["pedido"] for r in rs)
         x = {k: v for k, v in c.items() if k != "circuito"}
-        x.update({"etapa": et, "llegada": ll, "envio": env, "resumen": _resumen(c, et, ll, hoy_iso),
+        x.update({"etapa": et, "llegada": ll, "envio": env, "envios": ((dhl or {}).get("carpetas") or {}).get(c["id"]) or [], "resumen": _resumen(c, et, ll, hoy_iso),
                   "faltas": faltas(c, et, ll, hoy_iso),
                   "total": round(sum(r["pedido"] * r["precio"] for r in rs), 2),
                   "avance": round(100 * sum(r["nacionalizado"] for r in rs) / pedido) if pedido else 0})
@@ -197,6 +221,8 @@ def armar(control: dict, dhl: dict | None = None, hoy: datetime.date | None = No
     salida.sort(key=lambda c: c.get("ultimo_movimiento") or "", reverse=True)
     salida.sort(key=_orden)
     cuantas = {e["id"]: sum(1 for c in salida if c["etapa"] == e["id"]) for e in ETAPAS}
-    return {"etapas": ETAPAS, "activas": list(ACTIVAS), "cuantas": cuantas, "carpetas": salida,
+    info_dhl = {k: (dhl or {}).get(k) for k in ("configurado", "leyenda", "cargadas")} if dhl is not None else None
+    return {"etapas": ETAPAS, "activas": list(ACTIVAS), "cuantas": cuantas, "carpetas": salida, "avisos": avisos(salida),
+            "info_dhl": info_dhl,
             "proveedores": control.get("proveedores") or [], "costos_error": control.get("costos_error"),
             "dhl": control.get("dhl"), "errores": control.get("errores") or {}}

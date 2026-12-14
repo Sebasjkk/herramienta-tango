@@ -1,4 +1,4 @@
-"""Control de importaciones: paso a paso de cada carpeta, invoice contra Tango, avisos y datos para Costos."""
+"""Control de importaciones: invoice contra Tango y datos para Costos."""
 import datetime
 import unittest
 
@@ -159,79 +159,22 @@ def envio(etapa, fecha="2026-12-10"):
             "llegada_estimada": "2026-12-20", "ultimo": {"fecha": fecha + "T10:00:00"}}
 
 
-class TestCircuito(unittest.TestCase):
-    def test_esperando_la_factura(self):
-        r = ci.circuito(carpeta(1, [("1", 5, 0, 0, 1, 10)], estado="A"), [], None, HOY)
-        self.assertEqual((r["grupo"], r["estado"], r["paso"]), ("espera", "Esperando la factura", "factura"))
-        self.assertEqual(r["pasos"]["pedido"]["det"], "1 artículo por US$ 50,00")
-
-    def test_en_viaje_segun_dhl(self):
-        r = ci.circuito(carpeta(1, [("1", 5, 0, 0, 1, 10)]), [], envio("en_viaje"), HOY)
-        self.assertEqual((r["grupo"], r["estado"]), ("espera", "En viaje"))
-        self.assertIn("llegada estimada 20/12/2026", r["falta"])
-
-    def test_llego_segun_dhl_y_no_hay_despacho(self):
-        r = ci.circuito(carpeta(1, [("1", 5, 0, 0, 1, 10)]), [], envio("llego"), HOY)
-        self.assertEqual((r["grupo"], r["estado"], r["tipo"]), ("algo", "Llegó a Argentina", "llego"))
-        self.assertIn("el 10/12/2026", r["falta"])
-
-    def test_llego_a_puerto_segun_el_embarque(self):
-        emb = [{"fecha_embarque": "2026-12-01", "fecha_puerto": "2026-12-12"}]
-        r = ci.circuito(carpeta(1, [("1", 5, 0, 0, 1, 10)], embarques=emb), [], None, HOY)
-        self.assertEqual((r["estado"], r["tipo"]), ("Llegó a puerto", "llego"))
-
-    def test_partida_sin_numero(self):
-        c = carpeta(1, [("1", 5, 5, 5, 1, 10)], despachos=[{"despacho": "D1", "partida": "", "fecha": "2026-12-01"}])
-        self.assertEqual(ci.circuito(c, [], None, HOY)["tipo"], "partida")
-
-    def test_falta_el_costo_y_lista_para_cerrar(self):
-        c = carpeta(1, [("1", 5, 5, 5, 1, 10)], despachos=[{"despacho": "D1", "partida": "P1", "fecha": "2026-12-01"}])
-        r = ci.circuito(c, [], None, HOY)
-        self.assertEqual((r["estado"], r["accion"]), ("Falta el costo", "costo"))
-        incompleto = [{"id": 1, "carpeta": c["id"], "completo": False, "pendientes": ["flete y seguro"]}]
-        self.assertIn("falta flete y seguro", ci.circuito(c, incompleto, None, HOY)["falta"])
-        completo = [{"id": 1, "carpeta": "", "carpeta_corto": "0001", "completo": True}]   # atado por numero corto
-        r = ci.circuito(c, completo, None, HOY)
-        self.assertEqual((r["estado"], r["tipo"], r["falta"]), ("Lista para cerrar", "cerrar", "Llegó todo y el costo está completo."))
-
-    def test_costos_sin_leer(self):
-        c = carpeta(1, [("1", 5, 5, 5, 1, 10)], despachos=[{"despacho": "D1", "partida": "P1", "fecha": "2026-12-01"}])
-        r = ci.circuito(c, None, None, HOY, costos_error=True)
-        self.assertEqual(r["pasos"]["costo"]["e"], "nose")
-        self.assertEqual(r["estado"], "Lista para cerrar")        # sin Costos no se puede decir que falta el costo
-
-    def test_llego_una_parte(self):
-        c = carpeta(1, [("1", 10, 4, 4, 1, 10)], despachos=[{"despacho": "D1", "partida": "P1", "fecha": "2026-12-01"}])
-        r = ci.circuito(c, [{"id": 1, "carpeta": c["id"], "completo": True}], None, HOY)
-        self.assertEqual((r["grupo"], r["estado"]), ("espera", "Llegó una parte (40%)"))
-
-    def test_cerrada_y_vieja(self):
-        self.assertEqual(ci.circuito(carpeta(1, [], cerrada=True), [], None, HOY)["grupo"], "fin")
-        self.assertEqual(ci.circuito(carpeta(1, [("1", 1, 0, 0, 1, 1)], sin_movimiento=True), [], None, HOY)["grupo"], "viejas")
-
+class TestEnvio(unittest.TestCase):
     def test_el_envio_mas_avanzado(self):
         c = carpeta(1, [])
         dhl = {"carpetas": {c["id"]: [envio("llego"), envio("en_viaje"), {"ok": False, "guia": "X"}]}}
         self.assertEqual(ci.envio_de(c, dhl)["etapa"], "llego")
 
 
-class TestAvisos(unittest.TestCase):
-    def test_avisos_para_inicio(self):
-        desp = [{"despacho": "D1", "partida": "P1", "fecha": "2026-12-01"}]
-        cs = [carpeta(1, [("1", 5, 0, 0, 1, 10)]),                                       # llego segun DHL
-              carpeta(2, [("1", 5, 5, 5, 1, 10)], despachos=desp),                       # sin costo
-              carpeta(3, [("1", 5, 5, 5, 1, 10)], despachos=desp),                       # sin costo
-              carpeta(4, [("1", 5, 0, 0, 1, 10)]),                                       # invoice con diferencias
-              carpeta(5, [("1", 5, 5, 5, 1, 10)], despachos=desp, cerrada=True)]         # cerrada: nada
-        dhl = {"carpetas": {cs[0]["id"]: [envio("llego")]}}
-        inv = {cs[3]["id"]: [invoice("7", [item("1", 5, 12)])]}
-        r = ci.controlar({"carpetas": cs}, inv, [], dhl, {}, HOY)
-        av = {a["tipo"]: a for a in r["avisos"]}
-        self.assertEqual(list(av), ["llego", "invoice", "costo"])
-        self.assertEqual((av["llego"]["n"], av["llego"]["urgente"], av["llego"]["href"]), (1, True, "/importaciones?ver=" + cs[0]["id"]))
-        self.assertEqual((av["costo"]["n"], av["costo"]["titulo"], av["costo"]["href"]),
-                         (2, "Carpetas con mercadería y sin costo", "/importaciones?vista=carpetas&f=algo"))
-        self.assertEqual(av["invoice"]["carpetas"], ["4"])
+class TestControlar(unittest.TestCase):
+    def test_carpetas_con_invoice_y_costos(self):
+        cs = [carpeta(1, [("1", 5, 0, 0, 1, 10)]), carpeta(4, [("1", 5, 0, 0, 1, 10)])]
+        inv = {cs[1]["id"]: [invoice("7", [item("1", 5, 12)])]}
+        r = ci.controlar({"carpetas": cs}, inv, [], None, {}, HOY)
+        self.assertEqual([c["corto"] for c in r["carpetas"]], ["1", "4"])
+        self.assertTrue(r["carpetas"][1]["invoice"]["mal"])
+        self.assertNotIn("avisos", r)
+        self.assertNotIn("circuito", r["carpetas"][0])
 
 
 class TestParaCosto(unittest.TestCase):

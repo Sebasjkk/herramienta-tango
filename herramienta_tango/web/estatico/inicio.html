@@ -291,7 +291,7 @@
       const abiertas = d.datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && c.renglones.some(r => r.falta > EPS));
       if (!abiertas.length) return poner("imp", null);
       const arts = abiertas.reduce((t, c) => t + c.renglones.filter(r => r.falta > EPS).length, 0);
-      poner("imp", { n: abiertas.length, href: "/importaciones?vista=camino",
+      poner("imp", { n: abiertas.length, href: "/importaciones",
         tit: plural(abiertas.length, "Carpeta de importación en camino", "Carpetas de importación en camino"),
         sub: `${fmt.format(arts)} ${plural(arts, "artículo", "artículos")} por llegar` });
     };
@@ -302,15 +302,15 @@
   }
 
   // ---------------------------------------------------------------- importaciones: lo que hay que hacer
-  // Lo calcula el servidor (control_importaciones.py): llegó y no hay despacho, despacho sin partida,
-  // diferencias con el invoice, mercadería sin costo y carpetas listas para cerrar.
+  // Lo calcula el servidor (tablero_importaciones.py): esperando despacho, despacho sin partida,
+  // diferencias con el invoice y carpetas para cerrar sin costo.
   async function importacionesAvisos(forzar) {
     const pintar = d => {
       const av = (d.datos && d.datos.avisos) || [];
       poner("impa", av.length ? av.map(a => ({ n: a.n, tit: a.titulo, sub: a.sub, href: a.href, urgente: a.urgente })) : null);
     };
     try {
-      const d = await pedir("/api/importaciones/control", forzar, { previo: pintar });
+      const d = await pedir("/api/importaciones/tablero", forzar, { previo: pintar });
       pintar(d); return d;
     } catch { poner("impa", "falla"); }
   }

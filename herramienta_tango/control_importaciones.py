@@ -1,9 +1,6 @@
 """
-Control de las carpetas de importacion: en que paso esta cada una, que falta hacer y si el invoice
-del proveedor coincide con lo cargado en Tango.
-
-Antes esto se calculaba en la pagina (importaciones.html). Aca queda en un solo lugar, con pruebas,
-y lo usan la pantalla de Importaciones, los avisos de Inicio y Costos.
+Control del invoice del proveedor contra lo cargado en Tango, y lo cargado en Costos de cada carpeta.
+Lo usan el tablero de Importaciones (tablero_importaciones.py: etapas y que falta) y Costos.
 
 Entradas (todas ya leidas; este modulo no consulta nada):
   datos      importaciones.armar(): carpetas con renglones, despachos y embarques
@@ -11,9 +8,6 @@ Entradas (todas ya leidas; este modulo no consulta nada):
   calculos   costos.registro().todos(): calculos de costo (None si no se pudieron leer)
   dhl        dhl.seguimiento(): {"carpetas": {id_carpeta: [envio]}, ...} (None sin datos de DHL)
   unidades   {codigo: unidad de stock de Tango} para saber en que unidad compra Tango
-
-El paso a paso de una carpeta:
-  1 Pedido   2 Factura del proveedor   3 Despacho   4 Partidas en stock   5 Costo   6 Cerrada
 
 El invoice:
   - Una carpeta puede tener varios invoices (un pedido que viene en varios embarques): se suman.
@@ -35,15 +29,6 @@ LIBRA_KG = 0.45359237
 ORDEN_DHL = ["preparando", "en_viaje", "llego", "liberado", "entregado"]
 # Diferencia de precio que se tolera: medio por ciento (o un centavo)
 TOLERANCIA_PRECIO = 0.005
-
-PASOS = [
-    {"id": "pedido", "nombre": "Pedido", "largo": "Pedido al proveedor"},
-    {"id": "factura", "nombre": "Factura", "largo": "Factura del proveedor"},
-    {"id": "despacho", "nombre": "Despacho", "largo": "Despacho"},
-    {"id": "stock", "nombre": "En stock", "largo": "Partidas en stock"},
-    {"id": "costo", "nombre": "Costo", "largo": "Costo: flete, derechos y gastos"},
-    {"id": "cerrada", "nombre": "Cerrada", "largo": "Cerrar la carpeta en Tango"},
-]
 
 
 # ------------------------------------------------------------------ utilidades
@@ -313,21 +298,7 @@ def control_invoice(carpeta: dict, reparto: dict | None, unidades: dict | None =
             "mal": bool(mal or avisos), "parcial": parcial, "texto": texto}
 
 
-# ------------------------------------------------------------------ paso a paso
-def _avance(c: dict) -> int:
-    ped = sum(float(r.get("pedido") or 0) for r in c["renglones"])
-    lleg = sum(min(float(r.get("nacionalizado") or 0), float(r.get("pedido") or 0)) for r in c["renglones"])
-    return round(100 * lleg / ped) if ped > EPS else 0
-
-
-def _con_falta(c: dict) -> bool:
-    return any(float(r.get("falta") or 0) > EPS for r in c["renglones"])
-
-
-def total_carpeta(c: dict) -> float:
-    return sum(float(r.get("pedido") or 0) * float(r.get("precio") or 0) for r in c["renglones"])
-
-
+# ------------------------------------------------------------------ costos y DHL de la carpeta
 def calculos_de(c: dict, calculos: list[dict] | None) -> list[dict] | None:
     if calculos is None:
         return None
@@ -342,171 +313,20 @@ def envio_de(c: dict, dhl: dict | None) -> dict | None:
     return max(ok, key=lambda x: ORDEN_DHL.index(x["etapa"])) if ok else None
 
 
-def circuito(c: dict, calculos: list[dict] | None, envio: dict | None, hoy: datetime.date | None = None,
-             costos_error: bool = False) -> dict:
-    """Para la carpeta: el estado de cada paso, el grupo (algo | espera | viejas | fin), que falta y que hacer.
-    Cada paso: e = hecho | parcial | falta | nose."""
-    hoy_iso = (hoy or datetime.date.today()).isoformat()
-    a = _avance(c)
-    llego_algo = a > 0 or bool(c["despachos"])
-    llego_todo = llego_algo and not _con_falta(c)
-    sin_factura = _txt(c.get("estado")).upper() == "A"
-    sin_partida = sum(1 for x in c["despachos"] if not x.get("partida"))
-    calcs = calculos_de(c, calculos)
-    incompletos = [k for k in calcs or [] if not k.get("completo")]
-    costo_completo = bool(calcs) and not incompletos
-    faltan_costo = list(dict.fromkeys(p for k in incompletos for p in k.get("pendientes") or []))
-    moneda = c.get("moneda") or ""
-
-    p = {"pedido": {"e": "hecho", "fecha": c.get("fecha"),
-                    "det": f"{_plural(len(c['renglones']), 'artículo', 'artículos')} por {moneda + ' ' if moneda else ''}{_precio(total_carpeta(c))}"}}
-    p["factura"] = ({"e": "hecho", "det": "La factura del proveedor está cargada en la carpeta."} if not sin_factura or c.get("cerrada")
-                    else {"e": "hecho", "det": "Llegó mercadería, aunque en Tango la carpeta figura sin factura."} if llego_algo
-                    else {"e": "falta", "det": "Todavía no tiene la factura del proveedor."})
-    ultimo = c["despachos"][-1] if c["despachos"] else None
-    if llego_todo:
-        p["despacho"] = {"e": "hecho", "fecha": ultimo and ultimo.get("fecha"),
-                         "det": (f"{len(c['despachos'])} despachos. " if len(c["despachos"]) > 1 else "") + "Llegó todo lo pedido."}
-    elif llego_algo:
-        p["despacho"] = {"e": "parcial", "fecha": ultimo and ultimo.get("fecha"), "det": f"Llegó el {a}% de lo pedido; falta el resto."}
-    else:
-        p["despacho"] = {"e": "falta", "det": "Todavía no hay despacho: no llegó nada a stock."}
-    env = envio
-    llego_dhl = not llego_algo and env is not None and ORDEN_DHL.index(env["etapa"]) >= ORDEN_DHL.index("llego")
-    ult = (env or {}).get("ultimo") or {}
-    if not llego_algo and env:
-        if env["etapa"] in ("en_viaje", "preparando"):
-            cuando = f"; llegada estimada {fecha_ar(env['llegada_estimada'])}" if env.get("llegada_estimada") else ""
-        else:
-            cuando = f" ({fecha_ar(ult['fecha'])})" if ult.get("fecha") else ""
-        p["despacho"] = {"e": "parcial" if llego_dhl else "falta",
-                         "det": f"DHL {env.get('guia')}: {_txt(env.get('texto')).lower()}{cuando}. Todavía no se cargó el despacho."}
-    embs = c.get("embarques") or []
-    en_puerto = None
-    if not llego_algo and not llego_dhl:
-        fs = sorted(e["fecha_puerto"] for e in embs if e.get("fecha_puerto") and e["fecha_puerto"] <= hoy_iso)
-        en_puerto = fs[-1] if fs else None
-    if not llego_algo and not env and embs:
-        e = embs[-1]
-        det = f"Embarcó el {fecha_ar(e['fecha_embarque'])}" if e.get("fecha_embarque") else "Embarque cargado en Tango"
-        if e.get("fecha_puerto"):
-            det += f"; {'llegó' if e['fecha_puerto'] <= hoy_iso else 'llega'} a puerto el {fecha_ar(e['fecha_puerto'])}"
-        p["despacho"] = {"e": "parcial" if en_puerto else "falta", "det": det + ". Todavía no se cargó el despacho."}
-    partidas = list(dict.fromkeys(x["partida"] for x in c["despachos"] if x.get("partida")))
-    if not llego_algo:
-        p["stock"] = {"e": "falta", "det": "Tango crea las partidas al cargar el despacho."}
-    elif sin_partida:
-        p["stock"] = {"e": "parcial", "det": f"{_plural(sin_partida, 'despacho entró', 'despachos entraron')} sin número de partida."}
-    else:
-        p["stock"] = {"e": "hecho", "det": f"{_plural(len(partidas), 'partida', 'partidas')} en stock." if partidas else "En stock.",
-                      "partidas": partidas}
-    if costos_error:
-        p["costo"] = {"e": "nose", "det": "No se pudo leer lo cargado en Costos."}
-    elif calculos is None:
-        p["costo"] = {"e": "nose", "det": "Leyendo Costos…"}
-    elif costo_completo:
-        p["costo"] = {"e": "hecho", "det": "Cargado en Costos y completo."}
-    elif incompletos:
-        p["costo"] = {"e": "parcial", "det": "Cargado en Costos, pero falta " + (", ".join(faltan_costo) if faltan_costo else "marcarlo como completo") + "."}
-    else:
-        p["costo"] = {"e": "falta", "det": "Todavía no se cargó en Costos." if llego_algo else "Se carga en Costos cuando llega el despacho."}
-    p["cerrada"] = {"e": "hecho", "det": "Cerrada en Tango."} if c.get("cerrada") else \
-        {"e": "falta", "det": "Se cierra cuando llegó todo y el costo está completo."}
-
-    if c.get("cerrada"):
-        r = {"grupo": "fin", "estado": "Terminada", "falta": "Cerrada en Tango.", "quien": ""}
-    elif c.get("sin_movimiento"):
-        r = {"grupo": "viejas", "estado": "Sin movimiento",
-             "falta": f"Sigue abierta en Tango, pero no se mueve desde el {fecha_ar(c.get('ultimo_movimiento'))}. "
-                      "No se cuenta como mercadería en camino.",
-             "quien": "Ver si se espera algo; si no, cerrarla en Tango"}
-    elif sin_partida:
-        r = {"grupo": "algo", "estado": "Partida sin número", "alerta": True, "paso": "stock", "tipo": "partida",
-             "falta": p["stock"]["det"], "quien": "Poner el número de partida"}
-    elif llego_algo and calculos is not None and not costo_completo:
-        r = {"grupo": "algo", "estado": "Falta el costo", "alerta": True, "paso": "costo", "accion": "costo", "tipo": "costo",
-             "falta": p["costo"]["det"] if incompletos else "Llegó mercadería y todavía no se cargó su costo.", "quien": "Cargarlo en Costos"}
-    elif llego_todo:
-        r = {"grupo": "algo", "estado": "Lista para cerrar", "alerta": True, "paso": "cerrada", "tipo": "cerrar",
-             "falta": "Llegó todo y el costo está completo." if costo_completo else "Llegó todo.", "quien": "Cerrar la carpeta en Tango"}
-    elif llego_dhl:
-        etapa = env["etapa"]
-        cuando = f" el {fecha_ar(ult['fecha'])}" if ult.get("fecha") else ""
-        que = "llegó a Argentina" if etapa == "llego" else "ya se liberó en la aduana" if etapa == "liberado" else "ya se entregó"
-        r = {"grupo": "algo", "estado": "Llegó a Argentina" if etapa == "llego" else "Pasó la aduana", "alerta": True,
-             "paso": "despacho", "tipo": "llego",
-             "falta": f"Según DHL ({env.get('guia')}), {que}{cuando}. Todavía no se cargó el despacho en Tango.",
-             "quien": "Cargar el despacho"}
-    elif en_puerto:
-        r = {"grupo": "algo", "estado": "Llegó a puerto", "alerta": True, "paso": "despacho", "tipo": "llego",
-             "falta": f"Según el embarque cargado en Tango, llegó a puerto el {fecha_ar(en_puerto)}. Todavía no se cargó el despacho.",
-             "quien": "Cargar el despacho"}
-    elif llego_algo:
-        r = {"grupo": "espera", "estado": f"Llegó una parte ({a}%)", "paso": "despacho",
-             "falta": "Falta que llegue el resto.", "quien": "Cargar el despacho cuando llegue"}
-    elif not sin_factura or env or embs:
-        r = {"grupo": "espera", "estado": "Por salir" if env and env["etapa"] == "preparando" else "En viaje", "paso": "despacho",
-             "falta": p["despacho"]["det"] if env or embs else "Ya está facturada; todavía no hay despacho.",
-             "quien": "Cargar el despacho cuando llegue"}
-    else:
-        r = {"grupo": "espera", "estado": "Esperando la factura", "paso": "factura",
-             "falta": "Pedido hecho; falta la factura del proveedor.", "quien": "Cargarla en la carpeta cuando llegue"}
-    r.setdefault("alerta", False)
-    r["pasos"] = p
-    r["avance"] = a
-    return r
-
-
 # ------------------------------------------------------------------ todo junto
 def controlar(datos: dict, invoices: dict | None = None, calculos: list[dict] | None = None, dhl: dict | None = None,
               unidades: dict | None = None, hoy: datetime.date | None = None, costos_error: bool = False) -> dict:
-    """Las carpetas con su paso a paso, el control del invoice y lo cargado en Costos, y los avisos para Inicio."""
+    """Las carpetas con el control del invoice y lo cargado en Costos."""
     carpetas = datos.get("carpetas") or []
     reparto = repartir(carpetas, invoices or {})
     salida = []
     for c in carpetas:
-        circ = circuito(c, calculos, envio_de(c, dhl), hoy, costos_error)
         inv = control_invoice(c, reparto["por_carpeta"].get(c["id"]), unidades)
         calcs = [{k: x.get(k) for k in ("id", "referencia", "completo", "pendientes", "fecha")} for x in calculos_de(c, calculos) or []]
-        salida.append({**c, "circuito": circ, "invoice": inv, "costos": calcs})
-    return {"carpetas": salida, "pasos": PASOS, "proveedores": datos.get("proveedores") or [],
+        salida.append({**c, "invoice": inv, "costos": calcs})
+    return {"carpetas": salida, "proveedores": datos.get("proveedores") or [],
             "dias_sin_movimiento": datos.get("dias_sin_movimiento"), "invoices_duplicados": reparto["duplicados"],
-            "costos_error": costos_error, "dhl": dhl is not None, "avisos": avisos(salida)}
-
-
-_AVISOS = [
-    # tipo, urgente, singular, plural, que hacer, filtro de la pantalla
-    ("llego", True, "Carpeta llegó y no tiene despacho", "Carpetas llegaron y no tienen despacho", "Cargar el despacho en Tango", "algo"),
-    ("partida", True, "Carpeta con un despacho sin partida", "Carpetas con despachos sin partida", "Poner el número de partida", "algo"),
-    ("invoice", True, "Carpeta con diferencias con el invoice", "Carpetas con diferencias con el invoice", "Revisar contra el PDF", "algo"),
-    ("costo", False, "Carpeta con mercadería y sin costo", "Carpetas con mercadería y sin costo", "Cargarlo en Costos", "algo"),
-    ("cerrar", False, "Carpeta lista para cerrar", "Carpetas listas para cerrar", "Cerrarla en Tango", "algo"),
-]
-
-
-def avisos(carpetas: list[dict]) -> list[dict]:
-    """Lo que hay que hacer en importaciones, para Inicio: un renglon por tipo de tarea."""
-    por: dict[str, list[dict]] = defaultdict(list)
-    for c in carpetas:
-        if c.get("cerrada") or c.get("sin_movimiento"):
-            continue
-        tipo = c["circuito"].get("tipo")
-        if tipo:
-            por[tipo].append(c)
-        inv = c.get("invoice")
-        if inv and inv.get("diferencias"):
-            por["invoice"].append(c)
-    out = []
-    for tipo, urgente, uno, varios, hacer, filtro in _AVISOS:
-        cs = por.get(tipo)
-        if not cs:
-            continue
-        cortos = [x.get("corto") or x["id"] for x in cs]
-        href = f"/importaciones?ver={cs[0]['id']}" if len(cs) == 1 else f"/importaciones?vista=carpetas&f={filtro}"
-        lista = ", ".join(cortos[:4]) + (f" y {len(cortos) - 4} más" if len(cortos) > 4 else "")
-        out.append({"tipo": tipo, "n": len(cs), "urgente": urgente, "titulo": uno if len(cs) == 1 else varios,
-                    "sub": f"{hacer} · {'carpeta' if len(cs) == 1 else 'carpetas'} {lista}", "href": href, "carpetas": cortos})
-    return out
+            "costos_error": costos_error, "dhl": dhl is not None}
 
 
 # ------------------------------------------------------------------ para Costos

@@ -316,7 +316,7 @@ class TestServidor(unittest.TestCase):
     def test_pagina_importaciones(self):
         estado, cuerpo = self._get("/importaciones")
         self.assertEqual(estado, 200)
-        self.assertIn(b"Carpetas de importaci", cuerpo)
+        self.assertIn(b"/api/importaciones/tablero", cuerpo)
         _, js = self._get("/comun.js")
         self.assertIn(b'seccion: "importaciones"', js)
         estado, cuerpo = self._get("/api/importaciones")          # sin base (no es Windows): explica, no rompe

@@ -172,5 +172,25 @@ class TestTablero(unittest.TestCase):
         self.assertEqual(car["979"]["etapa"], "terminada")
         self.assertEqual(car["979"]["faltas"], [])
 
+    def test_avisos_para_inicio(self):
+        r, car = _tablero()
+        av = {a["tipo"]: a for a in r["avisos"]}
+        self.assertEqual(list(av), ["llego", "partida", "costo"])
+        self.assertEqual((av["llego"]["n"], av["llego"]["urgente"], av["llego"]["href"]), (3, True, "/importaciones"))
+        self.assertEqual(av["llego"]["carpetas"], ["52032", "980", "9791"])
+        self.assertEqual((av["costo"]["n"], av["costo"]["href"]), (1, "/importaciones?ver=" + car["979"]["id"]))
+        self.assertEqual(av["costo"]["titulo"], "Carpeta para cerrar: falta el costo")
+
+    def test_envios_y_datos_de_dhl(self):
+        envios = [{"ok": True, "etapa": "en_viaje", "guia": "K677232"}]
+        dhl = {"configurado": True, "leyenda": "x", "cargadas": {"0000100000982": ["K677232"]},
+               "carpetas": {"0000100000982": envios}}
+        r, car = _tablero(dhl)
+        self.assertEqual(car["982"]["envios"], envios)
+        self.assertEqual(car["981"]["envios"], [])
+        self.assertEqual(r["info_dhl"], {"configurado": True, "leyenda": "x", "cargadas": {"0000100000982": ["K677232"]}})
+        self.assertIsNone(_tablero()[0]["info_dhl"])
+
+
 if __name__ == "__main__":
     unittest.main()

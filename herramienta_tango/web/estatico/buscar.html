@@ -1107,7 +1107,7 @@
     const s = el("section", "seccion");
     const cab = el("div", "seccion-cab");
     cab.append(el("h3", "", "Importaciones"));
-    const ver = el("a", "", "Ver lo que viene"); ver.href = "/importaciones?vista=camino"; cab.append(ver);
+    const ver = el("a", "", "Ver lo que viene"); ver.href = "/importaciones"; cab.append(ver);
     s.append(cab);
     if (importaciones === null) { s.append(HT.esqueleto(2, "plano")); return s; }
     if (importaciones instanceof Error) { s.append(el("p", "nota", "No se pudieron leer las carpetas de importación: " + textoError(importaciones))); return s; }
