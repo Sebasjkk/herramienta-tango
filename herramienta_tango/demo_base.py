@@ -213,34 +213,73 @@ def ultimos_movimientos(codigos: list[str]) -> dict:
 
 
 def importaciones() -> dict:
-    """Carpetas de importacion inventadas, una en cada punto del circuito (pedido, en viaje, parcial, sin costo...)."""
+    """Carpetas de importacion inventadas, armadas como las reales (14/12/2026): una en cada etapa,
+    un embarque con dos carpetas, una carpeta de saldo ("PO.1036/1") y una "cumplida" sin despacho."""
     from . import importaciones as imp
     c = _cliente()
     r = _semilla("importaciones")
     hoy = date.today()
-    # (estado en Tango, dias desde la apertura, que llego: 0 nada, .5 una parte, 1 todo, partida vacia)
-    casos = [("C", 120, 1, True), ("A", 6, 0, True), ("V", 25, 0, True), ("V", 40, .5, True), ("V", 55, 1, True),
-             ("V", 70, 1, False), ("A", 800, 0, True), ("C", 300, 1, True), ("V", 150, 1, True), ("C", 420, 1, True)]
+    d = lambda n: (hoy + timedelta(days=n)).isoformat()
     proveedores = [("P0101", "ZINC INTERNACIONAL LTD"), ("P0102", "METAL POWDERS INC"), ("P0103", "SPRAY TECH GMBH")]
-    carpetas, renglones, despachos = [], [], []
-    for i, (estado, dias, llego, con_partida) in enumerate(casos, 1):
-        idc = f"00001{1040 - i:08d}"
-        cod, nom = proveedores[i % len(proveedores)]
-        apertura = hoy - timedelta(days=dias)
-        carpetas.append({"ID_CARPETA": idc, "ESTADO_CAR": estado, "FEC_APERT": apertura.isoformat(), "FEC_VIGENC": "1800-01-01",
-                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1000 + 2 * (400 - min(dias, 400)), "OBSERVACIO": f"PO {500 + i}" + {3: " · DHL K675562"}.get(i, ""),
+    # corto, estado, apertura, proveedor, referencia, llego (fraccion), embarque, factura (dias), despacho (dias), partida
+    casos = [
+        ("1039", "C", -200, 1, "PO 1039", 1, 1, -190, -170, "P1039"),
+        ("1038", "A", -6, 0, "PO 1038", 0, None, None, None, None),
+        ("1037", "V", -25, 2, "PO 1037", 0, 2, -12, None, None),
+        ("1036", "C", -70, 1, "PO 1036", .8, 3, -60, -40, "P1036"),
+        ("10361", "V", -30, 1, "PO.1036/1", 0, 4, -20, None, None),
+        ("1034", "C", -35, 1, "PO 1034", 0, 4, -20, None, None),
+        ("1033", "C", -50, 0, "PO 1033", 1, 5, -45, -20, "P1033"),
+        ("1032", "V", -80, 2, "PO 1032", .5, 6, -70, -30, ""),
+        ("1030", "A", -800, 0, "PO 1030", 0, None, None, None, None),
+    ]
+    # embarque: (guia, embarco, llega a puerto)
+    emb = {1: ("K601001", -185, -180), 2: ("K677231", -2, 3), 3: ("K640220", -48, -44),
+           4: ("K675562", -12, -4), 5: ("K650330", -28, -24), 6: ("K620440", -38, -33)}
+    carpetas, renglones, despachos, embarques, emb_reng, comprob, gastos, saldos = [], [], [], [], [], [], [], []
+    for corto, estado, abre, ip, ref, llego, ide, fact, desp, partida in casos:
+        idc = f"00001{int(corto):08d}"
+        cod, nom = proveedores[ip]
+        carpetas.append({"ID_CARPETA": idc, "ESTADO_CAR": estado, "FEC_APERT": d(abre), "FEC_VIGENC": "1800-01-01",
+                         "MON_CTE": False, "MON_ORIGEN": "D.M.", "COTIZ": 1600, "OBSERVACIO": ref,
                          "COD_PROVEE": cod, "NOMBRE_PROVEEDOR": nom})
-        for a in r.sample(c.articulos, r.randint(2, 6)):
-            pedido = float(r.choice([20, 50, 100, 200]))
-            renglones.append({"ID_CARPETA": idc, "COD_ARTICU": a["COD_STA11"], "CANT_PEDID": pedido, "CANT_NACIO": pedido * llego,
-                              "CANT_FACTU": 0 if estado == "A" else pedido, "PREC_ORIG": c.base_precio[a["ID_STA11"]], "CAN_EQUIVA": 1})
-        if llego:
-            despachos.append({"ID_CARPETA": idc, "N_DESPACHO": f"{(hoy.year - 2000):02d}001IC04{100000 + i:06d}K",
-                              "N_PARTIDA": f"{apertura:%y}-{i:04d}" if con_partida else "",
-                              "FECHA": (apertura + timedelta(days=min(30, dias // 2))).isoformat()})
-    # un embarque cargado en Tango, con la guia de DHL en el conocimiento (la carpeta 2, en viaje)
-    embarques = [{"ID_CARPETA": f"00001{1038:08d}", "ID_EMBARQU": 41, "CONOC_EMBA": "K677231", "FECHA_EMBA": (hoy - timedelta(days=2)).isoformat(),
-                  "FECHA_PUER": (hoy + timedelta(days=3)).isoformat(), "PUERTO_CAR": "DETROIT", "PUERTO_DES": "EZEIZA",
-                  "DESC_BIENE": "POLVO METALICO"}]
+        total = cant_total = nac_total = 0.0
+        for k, a in enumerate(r.sample(c.articulos, r.randint(2, 5)), 1):
+            pedido = float(r.choice([2, 5, 10, 20, 50]))
+            nac = pedido if llego == 1 else (pedido if k > 1 else 0) if llego else 0
+            if llego and llego < 1 and k == 1:
+                nac = 0
+            precio = c.base_precio[a["ID_STA11"]]
+            total += pedido * precio
+            cant_total += pedido
+            nac_total += nac
+            renglones.append({"ID_CARPETA": idc, "RENGL_CARP": k, "COD_ARTICU": a["COD_STA11"], "CANT_PEDID": pedido, "CANT_NACIO": nac,
+                              "CANT_FACTU": pedido if fact else 0, "PREC_ORIG": precio, "CAN_EQUIVA": 1,
+                              "CANT_EMBAR": pedido - nac if ide else 0,
+                              "FEC_P_PUER": d(emb[ide][2] + 40) if ide else "1800-01-01",
+                              "FEC_NACION": d(desp) if nac else "1800-01-01", "CERRADO": False})
+        if ide:
+            g, sale, llega = emb[ide]
+            embarques.append({"ID_CARPETA": idc, "ID_EMBARQU": 40 + ide, "CONOC_EMBA": g, "FECHA_EMBA": d(sale), "FECHA_PUER": d(llega),
+                              "PUERTO_CAR": "USA", "PUERTO_DES": "EZEIZA", "OBSERVACIO": ref})
+            emb_reng.append({"ID_CARPETA": idc, "ID_EMBARQU": 40 + ide, "CANTIDAD": cant_total, "CANT_NACIO": nac_total})
+        if fact is not None:
+            comprob.append({"ID_CARPETA": idc, "IMP_CARPET": round(total, 2), "TCOMP_IN_C": "FP", "NCOMP_IN_C": 34000 + int(corto),
+                            "T_COMP": "FAC", "N_COMP": f"E00009308{int(corto):05d}", "FECHA_EMIS": d(fact), "COD_PROVEE": cod,
+                            "COD_GASTO": "PRE", "ESTADO": "PAG" if fact < -60 else "PEN", "IMPORTE_TO": round(total * 1600, 2),
+                            "COTIZACION": 1600, "LEYENDA": ref, "NOM_PROVEE": nom})
+            gastos.append({"ID_CARPETA": idc, "COD_GASTO": "PRE", "DESC_GASTO": "Precio de Compra", "IMPORTE": round(total, 2),
+                           "PENDIENTE": round(total, 2)})
+        if desp is not None:
+            despacho = f"{(hoy.year - 2000):02d}073IC04{100000 + int(corto):06d}E"
+            despachos.append({"ID_CARPETA": idc, "N_DESPACHO": despacho, "N_PARTIDA": partida, "FECHA": d(desp)})
+            if partida:
+                saldos.append({"ID_CARPETA": idc, "N_PARTIDA": partida, "SALDO": round(nac_total * .6), "DESPACHADO": nac_total, "ARTICULOS": 3})
+            comprob.append({"ID_CARPETA": idc, "IMP_CARPET": 7.92, "TCOMP_IN_C": "FP", "NCOMP_IN_C": 35000 + int(corto), "T_COMP": "FAC",
+                            "N_COMP": f"E26073{int(corto):08d}", "FECHA_EMIS": d(desp), "COD_PROVEE": "ANA", "COD_GASTO": "DES",
+                            "ESTADO": "CAN", "IMPORTE_TO": 13666.88, "COTIZACION": 1513, "DESPACHO": despacho,
+                            "NOM_PROVEE": "DESPACHANTE DEMO"})
+            gastos.append({"ID_CARPETA": idc, "COD_GASTO": "DES", "DESC_GASTO": "Gastos de Despacho", "IMPORTE": 7.92, "PENDIENTE": 0})
     return imp.armar({"carpetas": carpetas, "renglones": renglones, "despachos": despachos, "embarques": embarques,
+                      "embarque_renglones": emb_reng, "comprobantes": comprob, "gastos": gastos, "saldos": saldos,
                       "proveedores": [{"COD_PROVEE": x, "NOM_PROVEE": n} for x, n in proveedores]}, hoy)

@@ -79,6 +79,7 @@ window.HT = (() => {
     { id: "costos", seccion: "importaciones", titulo: "Costos", href: "/costos", icono: "plata" },
     { id: "ordenes-compra", seccion: "importaciones", titulo: "Órdenes de compra", href: "/ordenes-compra", icono: "pedidos" },
     { id: "generar-sap", seccion: "importaciones", titulo: "Generar SAP", href: "/generar-sap", icono: "codigos" },
+    { id: "importacion", seccion: "importaciones", titulo: "Tablero (nuevo)", href: "/importacion", icono: "barco" },
     { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
     { id: "cambios-tango", seccion: "historial", titulo: "Cambios en Tango", href: "/cambios-tango", icono: "precios" },
   ];

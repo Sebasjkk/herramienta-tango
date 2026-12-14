@@ -52,6 +52,8 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/importaciones/invoice/borrar  {"carpeta", "id"?} olvida un invoice de la carpeta (sin id, todos)
     GET  /api/importaciones/invoices los invoices leidos de cada carpeta
     GET  /api/importaciones/invoice/pdf?id=  el PDF de un invoice cargado
+    GET  /api/importaciones/tablero  las carpetas por etapa (pedida, en viaje, esperando despacho...) con lo
+                                     que falta en cada una (tablero_importaciones.py)
     GET  /api/importaciones/control  carpetas con su paso a paso, el control del invoice, lo cargado en Costos y
                                      los avisos para Inicio (control_importaciones.py; DHL: lo ultimo que se supo)
     GET  /api/importaciones/para-costo?carpeta=ID  los renglones de cada invoice de la carpeta, listos para Costos
@@ -289,7 +291,8 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 # Los invoices de las carpetas se leen y se guardan en la PC del servidor (los ven todas)
 RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices",
-                 "/api/importaciones/invoice/pdf", "/api/importaciones/control", "/api/importaciones/para-costo"}
+                 "/api/importaciones/invoice/pdf", "/api/importaciones/control", "/api/importaciones/para-costo",
+                 "/api/importaciones/tablero"}
 
 
 def _a_json(valor) -> object:
@@ -348,7 +351,8 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
             log.warning("Importaciones: sin unidades de los artículos (%s)", e)
             return {}
 
-    def importaciones_control(qs: dict, forzar: bool):
+    def _control(forzar: bool):
+        """Las carpetas con el control del invoice y lo cargado en Costos, y lo guardado de DHL."""
         from .. import base_tango, control_importaciones, costos, dhl, invoice_ocr
         try:
             datos = base_tango.importaciones_datos(forzar)
@@ -364,8 +368,18 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except Exception as e:
             log.warning("Importaciones: no se pudo leer lo guardado de DHL (%s)", e)
             seg = None
-        return control_importaciones.controlar(datos, invoice_ocr.guardados(), calculos, seg, unidades_stock(),
-                                               costos_error=error), time.time()
+        control = control_importaciones.controlar(datos, invoice_ocr.guardados(), calculos, seg, unidades_stock(),
+                                                  costos_error=error)
+        control["errores"] = datos.get("errores") or {}
+        return control, seg
+
+    def importaciones_control(qs: dict, forzar: bool):
+        return _control(forzar)[0], time.time()
+
+    def importaciones_tablero(qs: dict, forzar: bool):
+        from .. import tablero_importaciones
+        control, seg = _control(forzar)
+        return tablero_importaciones.armar(control, seg), time.time()
 
     def importaciones_para_costo(qs: dict, forzar: bool):
         from .. import base_tango, control_importaciones, costos, invoice_ocr
@@ -590,6 +604,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/importaciones/invoices": invoices_guardados,
         "/api/importaciones/control": importaciones_control,
+        "/api/importaciones/tablero": importaciones_tablero,
         "/api/importaciones/para-costo": importaciones_para_costo,
         "/api/dhl": estado_dhl,
         "/api/servidor-tango": servidor_tango,

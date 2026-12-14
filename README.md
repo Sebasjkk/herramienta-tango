@@ -82,6 +82,7 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `/api/articulos` | Artículos (código, descripción, código de barras, NCM, usa partidas, punto de pedido...) |
 | `/api/importaciones` | Carpetas de importación (base, solo lectura) y, por artículo, lo que está en camino (pedido − nacionalizado en carpetas abiertas) y el historial de precios de compra |
 | `/api/importaciones/control` | Las carpetas con su paso a paso, el control del invoice del proveedor, lo cargado en Costos y los avisos para Inicio (`control_importaciones.py`; DHL: lo último que se supo) |
+| `/api/importaciones/tablero` | Las carpetas por etapa (pedida, en viaje, esperando despacho, despachada, para cerrar) con lo que falta en cada una, para la pantalla nueva de Importaciones (`tablero_importaciones.py`) |
 | `/api/importaciones/para-costo?carpeta=` | Los renglones de cada invoice de la carpeta (cantidad y precio en la unidad de compra de Tango, posición y derechos), para empezar el cálculo en Costos |
 | `/api/importaciones/invoice/pdf?id=` | El PDF de un invoice cargado |
 | `POST /api/inventario/comparar` | Compara el Excel de inventario (Inventario_Metco, .xls o .xlsx) con el stock de Tango: diferencias contra Central, lo que no está en Tango, lo que solo está en Tango, y un Excel con todo. No modifica Tango |

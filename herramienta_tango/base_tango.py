@@ -720,7 +720,10 @@ def _sql_importaciones(q) -> dict:
         out["carpetas"] = q("SELECT c.*, p.NOM_PROVEE AS NOMBRE_PROVEEDOR FROM CPA65 c LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE")
     except ErrorSQL:
         out["carpetas"] = q("SELECT * FROM CPA65")
-    out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
+    try:     # todo el renglon: tambien embarcado, fechas prevista de puerto y de nacionalizacion, cerrado
+        out["renglones"] = q("SELECT * FROM CPA66")
+    except ErrorSQL:
+        out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
     out["despachos"] = q("SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''")
     try:     # embarques (CPA67) y a que carpeta van (CPA68: renglones del embarque)
         out["embarques"] = q("SELECT DISTINCT r.ID_CARPETA, e.ID_EMBARQU, e.CONOC_EMBA, e.BARCO, e.CONTENEDOR, e.FECHA_EMBA, "
@@ -732,6 +735,32 @@ def _sql_importaciones(q) -> dict:
         out["proveedores"] = q("SELECT COD_PROVEE, NOM_PROVEE FROM CPA01")
     except ErrorSQL:
         out["proveedores"] = []
+    # Lo demas de la carpeta (revisado con carpetas reales el 14/12/2026). Si algo falla, la carpeta
+    # se arma igual sin ese dato y queda el motivo en "errores".
+    out["errores"] = {}
+    extras = {
+        # cuanto de cada carpeta viaja en cada embarque (un embarque puede traer varias carpetas)
+        "embarque_renglones": "SELECT ID_CARPETA, ID_EMBARQU, SUM(CANTIDAD) AS CANTIDAD, SUM(CANT_NACIO) AS CANT_NACIO "
+                              "FROM CPA68 GROUP BY ID_CARPETA, ID_EMBARQU",
+        # comprobantes de compra atados a la carpeta (CPA77): la factura del proveedor y los gastos
+        "comprobantes": "SELECT f.ID_CARPETA, f.IMP_CARPET, f.TCOMP_IN_C, f.NCOMP_IN_C, c.T_COMP, c.N_COMP, c.FECHA_EMIS, "
+                        "c.COD_PROVEE, c.COD_GASTO, c.ESTADO, c.IMPORTE_TO, c.COTIZACION, c.DESPACHO, c.LEYENDA, p.NOM_PROVEE "
+                        "FROM CPA77 f LEFT JOIN CPA04 c ON c.TCOMP_IN_C = f.TCOMP_IN_C AND c.NCOMP_IN_C = f.NCOMP_IN_C "
+                        "LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE",
+        # gastos de importacion por tipo (CPA71 + CPA70) y lo que falta repartir entre las partidas
+        "gastos": "SELECT g.ID_CARPETA, g.COD_GASTO, t.DESC_GASTO, SUM(g.IMPORTE) AS IMPORTE, SUM(g.PEN_DISTRI) AS PENDIENTE "
+                  "FROM CPA71 g LEFT JOIN CPA70 t ON t.COD_GASTO = g.COD_GASTO GROUP BY g.ID_CARPETA, g.COD_GASTO, t.DESC_GASTO",
+        # cuanto entro y cuanto queda hoy de cada partida que creo un despacho
+        "saldos": "SELECT p.ID_CARPETA, s.N_PARTIDA, SUM(s.CANTIDAD) AS SALDO, SUM(s.CANT_DESPA) AS DESPACHADO, "
+                  "COUNT(DISTINCT s.COD_ARTICU) AS ARTICULOS FROM STA10 s JOIN STA08 p ON p.ID_STA08 = s.ID_STA08 "
+                  "WHERE ISNULL(p.ID_CARPETA, '') <> '' GROUP BY p.ID_CARPETA, s.N_PARTIDA",
+    }
+    for clave, sql in extras.items():
+        try:
+            out[clave] = q(sql)
+        except ErrorSQL as e:
+            out[clave] = []
+            out["errores"][clave] = str(e)
     return out
 VIGENCIA_IMPORTACIONES = 600
 
