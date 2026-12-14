@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Generar SAP | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .gen { padding: 16px; margin-bottom: 14px; }
+  .gen h2, .reglas h2 { font-size: 1rem; margin: 0 0 10px; }
+  .gen .filtros { margin: 0 0 12px; flex-wrap: wrap; }
+  .fila-sap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .fila-sap .campo { flex: 0 1 260px; min-width: 0; }
+  .regla { font-size: .88rem; color: var(--plomo); margin: 10px 2px 0; }
+  .resultado { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--linea); }
+  .resultado[hidden] { display: none; }
+  .codigo-sap { font-family: var(--mono); font-size: 2rem; font-weight: 700; letter-spacing: .04em; }
+  .codigo-fila { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .codigo-fila .acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+  .como { margin: 6px 0 0; color: var(--plomo); }
+  .aviso-sap { margin: 10px 0 0; color: var(--ambar); overflow-wrap: anywhere; }
+  .existentes { margin-top: 12px; }
+  .existentes ul { margin: 6px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; font-size: .9rem; }
+  .existentes li { overflow-wrap: anywhere; }
+  .existentes a { color: inherit; font-family: var(--mono); }
+  .reglas { padding: 16px; }
+  .reglas .tabla td { vertical-align: top; }
+  .reglas .tabla .cod { font-family: var(--mono); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Generar SAP</h1>
+          <div class="datos"><span id="estado">Consultando…</span></div>
+        </div>
+      </header>
+      <section class="tarjeta gen" aria-labelledby="t-gen">
+        <h2 id="t-gen">Código para un producto propio</h2>
+        <div class="filtros" id="familias" role="group" aria-label="Familia"></div>
+        <form class="fila-sap" id="form">
+          <input class="campo" id="medida" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" hidden>
+          <button type="submit" class="boton primario" id="proponer" disabled>Proponer código</button>
+        </form>
+        <p class="regla" id="regla">Elegí la familia del producto.</p>
+        <div class="resultado" id="resultado" hidden></div>
+      </section>
+      <section class="tarjeta reglas" aria-labelledby="t-reglas">
+        <h2 id="t-reglas">Reglas por familia</h2>
+        <div id="reglas"></div>
+      </section>
+      <p class="pie">Los productos de Metco traen su SAP del proveedor; los propios llevan un número de 7 cifras dentro del rango de su familia, como en el Inventario Metco. El código propuesto es el primero libre mirando los artículos de Tango (solo lectura): no da de alta nada hasta que lo uses en «Nuevo artículo».</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("generar-sap");
+  const { $, el, pedir, cajaError, textoError } = HT;
+  const vista = HT.vista({ familia: "" });
+  let familias = [];
+
+  const actual = () => familias.find(f => f.id === vista.valores.familia);
+
+  async function cargar() {
+    try {
+      familias = (await pedir("/api/articulos/sap", true)).datos.familias;
+      $("estado").textContent = familias.length + " familias";
+      dibujarFamilias(); dibujarReglas();
+    } catch (e) {
+      $("estado").textContent = "Sin datos";
+      document.querySelector(".gen").replaceChildren(cajaError(e, cargar));
+    }
+  }
+
+  function dibujarFamilias() {
+    const cont = $("familias"); cont.replaceChildren();
+    for (const f of familias) {
+      const b = el("button", "filtro", f.nombre); b.type = "button";
+      b.setAttribute("aria-pressed", String(f.id === vista.valores.familia));
+      b.addEventListener("click", () => { vista.guardar({ familia: f.id }); elegir(); });
+      cont.append(b);
+    }
+    elegir(true);
+  }
+
+  function elegir(inicio) {
+    const f = actual();
+    for (const b of $("familias").children) b.setAttribute("aria-pressed", String(b.textContent === (f && f.nombre)));
+    const med = $("medida");
+    med.hidden = !(f && f.modo === "medida");
+    med.placeholder = f && f.medida ? `${f.medida} (ej. ${f.ejemplo})` : "";
+    med.setAttribute("aria-label", f && f.medida ? f.medida : "Medida");
+    if (!inicio) med.value = "";
+    $("proponer").disabled = !f;
+    $("regla").textContent = f ? f.regla : "Elegí la familia del producto.";
+    $("resultado").hidden = true;
+    if (f && !med.hidden && !inicio) med.focus();
+    else if (f && med.hidden && !inicio) proponer();
+  }
+
+  async function proponer() {
+    const f = actual(); if (!f) return;
+    const med = $("medida");
+    if (!med.hidden && !med.value.trim()) { med.focus(); return; }
+    const res = $("resultado"); const boton = $("proponer");
+    boton.disabled = true; boton.textContent = "Buscando…";
+    try {
+      const q = "familia=" + encodeURIComponent(f.id) + (med.hidden ? "" : "&medida=" + encodeURIComponent(med.value.trim()));
+      const r = (await pedir("/api/articulos/sap?" + q, true)).datos;
+      const fila = el("div", "codigo-fila");
+      const acc = el("div", "acciones");
+      const copiar = el("button", "boton", "Copiar"); copiar.type = "button";
+      copiar.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(r.codigo); HT.avisar("Código copiado"); }
+        catch { prompt("Copiá el código:", r.codigo); }
+      });
+      const alta = el("a", "boton primario", "Dar de alta con este código");
+      alta.href = "/buscar?nuevo=" + encodeURIComponent(r.codigo);
+      acc.append(copiar, alta);
+      fila.append(el("span", "codigo-sap", r.codigo), acc);
+      const partes = [fila, el("p", "como", r.como)];
+      if (r.aviso) partes.push(el("p", "aviso-sap", r.aviso));
+      if (r.existentes.length) {
+        const ex = el("details", "existentes");
+        ex.append(el("summary", "", `Ya hay ${r.existentes.length} en la familia`));
+        const ul = el("ul");
+        for (const a of r.existentes) {
+          const li = el("li"); const l = el("a", "", a.codigo); l.href = "/buscar?art=" + encodeURIComponent(a.codigo);
+          li.append(l, " · " + (a.descripcion || "")); ul.append(li);
+        }
+        ex.append(ul); partes.push(ex);
+      }
+      res.replaceChildren(...partes);
+    } catch (e) {
+      res.replaceChildren(el("p", "mensaje-error", textoError(e)));
+    } finally {
+      res.hidden = false; boton.disabled = false; boton.textContent = "Proponer código";
+    }
+  }
+
+  function dibujarReglas() {
+    const t = el("table", "tabla");
+    const th = el("thead"); const tr = el("tr");
+    for (const c of ["Familia", "Regla"]) tr.append(el("th", "", c));
+    th.append(tr);
+    const tb = el("tbody");
+    for (const f of familias) { const r = el("tr"); r.append(el("td", "", f.nombre), el("td", "", f.regla)); tb.append(r); }
+    t.append(th, tb);
+    const env = el("div", "tabla-envoltura"); env.append(t);
+    $("reglas").replaceChildren(env);
+  }
+
+  $("form").addEventListener("submit", e => { e.preventDefault(); proponer(); });
+  cargar();
+})();
+</script>
+</body>
+</html>
