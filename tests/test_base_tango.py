@@ -211,6 +211,56 @@ class TestAduana(unittest.TestCase):
         r.assert_called_once_with("aduana", {"carpeta": 979}, tiempo=140)
 
 
+class TestRadiografia(unittest.TestCase):
+    def setUp(self):
+        base_tango._cache.clear()
+        p = mock.patch.object(base_tango.sys, "platform", "win32"); p.start(); self.addCleanup(p.stop)
+        q = mock.patch.object(base_tango, "es_servidor", return_value=True); q.start(); self.addCleanup(q.stop)
+
+    def test_lee_cada_tabla_y_sigue_si_una_falla(self):
+        b = BaseFalsa([
+            ("INFORMATION_SCHEMA.COLUMNS", [{"t": "CPA65", "c": "ID_CARPETA", "tipo": "varchar"}]),
+            ("FROM CPA65", [{"ID_CARPETA": "0000100000979", "OBS": ""}]),
+            ("FROM CPA66", [{"ID_CARPETA": "0000100000979", "COD_ARTICU": "1001063"}]),
+            ("FROM CPA68", [{"ID_CARPETA": "0000100000979", "ID_EMBARQU": 55}]),
+            ("FROM CPA69", ErrorSQL("Invalid object name 'CPA69'")),
+            ("FROM CPA67", [{"ID_EMBARQU": 55, "FECHA_PUER": "2026-12-10"}]),
+            ("FROM CPA71", [{"ID_DISTRIB": 7, "COD_GASTO": "FLE"}]),
+            ("FROM CPA75", [{"TCOMP_IN_C": "FAC", "NCOMP_IN_C": "00123"}]),
+            ("FROM STA08", [{"ID_STA08": 9, "N_PARTIDA": "P1"}]),
+        ])
+        with b.parche():
+            d = base_tango.radiografia_carpetas([979])
+        self.assertIn("RIGHT(RTRIM(ID_CARPETA), 8) = '00000979'", b.todo)
+        self.assertIn("CPA67 WHERE ID_EMBARQU IN ('55')", b.todo)
+        self.assertIn("CPA74 WHERE ID_DISTRIB IN ('7')", b.todo)
+        self.assertIn("STA10 WHERE ID_STA08 IN (9)", b.todo)
+        self.assertIn("a.COD_ARTICU IN ('1001063')", b.todo)
+        self.assertIn("IN ('00123')", b.todo)
+        self.assertIn("CPA69", d["errores"])
+        self.assertEqual(d["tablas"]["CPA65"], [{"ID_CARPETA": "0000100000979"}])
+        self.assertEqual(d["filas"]["CPA67"], 1)
+        self.assertEqual(d["columnas"]["CPA65"], ["ID_CARPETA (varchar)"])
+
+    def test_sin_numeros_trae_las_ultimas(self):
+        b = BaseFalsa()
+        with b.parche():
+            d = base_tango.radiografia_carpetas([])
+        self.assertIn("SELECT TOP 6 ID_CPA65 FROM CPA65 ORDER BY ID_CPA65 DESC", b.todo)
+        self.assertEqual(d["error"], "No encontré esas carpetas.")
+
+    def test_numeros_invalidos(self):
+        for lista in ([0], [10 ** 9], list(range(1, 9))):
+            with self.assertRaises(ValueError):
+                base_tango.radiografia_carpetas(lista)
+
+    def test_desde_otra_pc(self):
+        with mock.patch.object(base_tango, "es_servidor", return_value=False), \
+             mock.patch.object(base_tango, "_remoto", return_value={}) as r:
+            base_tango.radiografia_carpetas([979, 980])
+        r.assert_called_once_with("radiografia", {"carpetas": "979,980"}, tiempo=200)
+
+
 class TestServidorViejo(unittest.TestCase):
     def test_avisa_que_el_servidor_esta_desactualizado(self):
         import io, json

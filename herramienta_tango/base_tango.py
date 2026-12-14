@@ -1141,6 +1141,98 @@ def aduana_carpeta(carpeta: int) -> dict:
     return _remoto("aduana", {"carpeta": int(carpeta)}, tiempo=140)
 
 
+# ------------------------------------------------------------------ radiografia de carpetas
+# Diagnostico (solo lectura) para rehacer Importaciones: todo lo que Tango tiene de unas
+# carpetas, tabla por tabla, mas las columnas de cada tabla. Cada tabla se lee aparte: si
+# una no existe o falla, queda el motivo y se sigue con las demas.
+TABLAS_IMPORTACION = ("CPA65", "CPA66", "CPA67", "CPA68", "CPA69", "CPA_EMBARQUE_CARPETA", "CPA70", "CPA71",
+                      "CPA72", "CPA74", "CPA75", "CPA77", "STA08", "STA10", "STA_ARTICULO_UNIDAD_COMPRA", "MEDIDA")
+MAX_RADIOGRAFIA = 6
+
+
+def _sql_radiografia(q, carpetas8: list[str]) -> dict:
+    out: dict = {"tablas": {}, "errores": {}}
+
+    def leer(nombre: str, sql: str) -> list[dict]:
+        try:
+            filas = q(sql)
+        except ErrorSQL as e:
+            out["errores"][nombre] = str(e)
+            filas = []
+        filas = filas if isinstance(filas, list) else ([filas] if filas else [])
+        out["tablas"][nombre] = filas
+        return filas
+
+    def en(valores) -> str:
+        vistos = sorted({_texto(v).strip() for v in valores if _texto(v).strip()})
+        return ",".join("'" + _E(v) + "'" for v in vistos)
+
+    nombres = ",".join("'" + t + "'" for t in TABLAS_IMPORTACION)
+    try:
+        cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c, DATA_TYPE AS tipo FROM INFORMATION_SCHEMA.COLUMNS "
+                 f"WHERE TABLE_NAME IN ({nombres}) ORDER BY TABLE_NAME, ORDINAL_POSITION")
+    except ErrorSQL as e:
+        out["errores"]["columnas"] = str(e)
+        cols = []
+    out["columnas"] = {}
+    for x in cols:
+        out["columnas"].setdefault(_texto(x.get("t")), []).append(f"{_texto(x.get('c'))} ({_texto(x.get('tipo'))})")
+
+    if carpetas8:
+        condicion = " OR ".join(f"RIGHT(RTRIM(ID_CARPETA), 8) = '{_E(c)}'" for c in carpetas8)
+    else:   # sin numeros: las ultimas carpetas cargadas
+        condicion = f"ID_CPA65 IN (SELECT TOP {MAX_RADIOGRAFIA} ID_CPA65 FROM CPA65 ORDER BY ID_CPA65 DESC)"
+    cab = leer("CPA65", f"SELECT * FROM CPA65 WHERE {condicion}")
+    ids = en(x.get("ID_CARPETA") for x in cab)
+    if not ids:
+        out["error"] = "No encontré esas carpetas."
+        return out
+    renglones = leer("CPA66", f"SELECT * FROM CPA66 WHERE ID_CARPETA IN ({ids})")
+    emb = leer("CPA68", f"SELECT * FROM CPA68 WHERE ID_CARPETA IN ({ids})")
+    emb += leer("CPA69", f"SELECT * FROM CPA69 WHERE ID_CARPETA IN ({ids})")
+    leer("CPA_EMBARQUE_CARPETA", f"SELECT * FROM CPA_EMBARQUE_CARPETA WHERE ID_CARPETA IN ({ids})")
+    embarques = en(x.get("ID_EMBARQU") for x in emb)
+    leer("CPA67", f"SELECT * FROM CPA67 WHERE ID_EMBARQU IN ({embarques})" if embarques else "SELECT * FROM CPA67 WHERE 1 = 0")
+    leer("CPA70", "SELECT * FROM CPA70")
+    gastos = leer("CPA71", f"SELECT * FROM CPA71 WHERE ID_CARPETA IN ({ids})")
+    distrib = en(x.get("ID_DISTRIB") for x in gastos)
+    leer("CPA74", f"SELECT * FROM CPA74 WHERE ID_DISTRIB IN ({distrib})" if distrib else "SELECT * FROM CPA74 WHERE 1 = 0")
+    leer("CPA72", f"SELECT * FROM CPA72 WHERE ID_CARPETA IN ({ids})")
+    facturas = leer("CPA75", f"SELECT * FROM CPA75 WHERE ID_CARPETA IN ({ids})")
+    comprob = leer("CPA77", f"SELECT * FROM CPA77 WHERE ID_CARPETA IN ({ids})")
+    # Comprobantes de compra (CPA04) de las facturas y gastos atados a las carpetas
+    nros = en(x.get(k) for x in facturas + comprob for k in ("NCOMP_IN_C", "N_COMP") if x.get(k) not in (None, ""))
+    if nros:
+        leer("CPA04", f"SELECT TOP 60 * FROM CPA04 WHERE CAST(NCOMP_IN_C AS varchar(30)) IN ({nros}) OR N_COMP IN ({nros})")
+    partidas = leer("STA08", f"SELECT * FROM STA08 WHERE ID_CARPETA IN ({ids})")
+    id08 = ",".join(sorted({str(int(x["ID_STA08"])) for x in partidas if str(x.get("ID_STA08") or "").isdigit()}))
+    if id08:
+        leer("STA10", f"SELECT TOP 300 * FROM STA10 WHERE ID_STA08 IN ({id08})")
+    arts = en(x.get("COD_ARTICU") for x in renglones)
+    if arts:
+        leer("STA_ARTICULO_UNIDAD_COMPRA", "SELECT u.*, a.COD_ARTICU FROM STA_ARTICULO_UNIDAD_COMPRA u "
+             f"JOIN STA11 a ON a.ID_STA11 = u.ID_STA11 WHERE a.COD_ARTICU IN ({arts})")
+    leer("MEDIDA", "SELECT * FROM MEDIDA")
+    return out
+
+
+def _radiografia_local(carpetas: list[int]) -> dict:
+    datos = _correr(_sql_radiografia, [f"{int(c):08d}" for c in carpetas])
+    datos["tablas"] = {t: [_sin_vacios(f) for f in filas] for t, filas in (datos.get("tablas") or {}).items()}
+    datos["filas"] = {t: len(filas) for t, filas in datos["tablas"].items()}
+    return datos
+
+
+def radiografia_carpetas(carpetas: list[int]) -> dict:
+    """Todo lo que Tango tiene de unas carpetas de importacion (o de las ultimas). Diagnostico."""
+    carpetas = [int(c) for c in carpetas]
+    if len(carpetas) > MAX_RADIOGRAFIA or any(not 0 < c < 10 ** 8 for c in carpetas):
+        raise ValueError(f"Poné hasta {MAX_RADIOGRAFIA} números de carpeta válidos, separados por coma.")
+    if es_servidor():
+        return _radiografia_local(carpetas)
+    return _remoto("radiografia", {"carpetas": ",".join(map(str, carpetas))}, tiempo=200)
+
+
 # ------------------------------------------------------------------ cotizaciones nuevas (para precios automaticos)
 # Cabecera (GVA08) y renglones (GVA09) de las cotizaciones con ID mayor a uno dado. Los renglones se
 # unen por ID_GVA08 si existe esa columna en GVA09; si no, por talonario y numero.
@@ -1893,6 +1985,8 @@ def responder_remoto(ruta: str, qs: dict):
         return _cuenta_cliente_local(p("cli"))
     if ruta == "aduana":
         return _aduana_local(int(p("carpeta")))
+    if ruta == "radiografia":
+        return _radiografia_local([int(x) for x in p("carpetas").split(",") if x.strip()])
     if ruta == "id_factura":
         return _id_factura_local(p("t"), p("n"))
     if ruta == "diag_factura_remito":

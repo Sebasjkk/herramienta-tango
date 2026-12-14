@@ -73,6 +73,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/<codigo>/cotizaciones   cotizaciones donde aparece (con cantidad y precio)
     GET /api/valorizacion            stock de Central valorizado en USD, renglon por renglon (base, solo lectura)
     GET /api/valorizacion/aduana?carpeta=N  diagnostico: comprobantes de Aduana de una carpeta y sus cuentas
+    GET /api/importaciones/radiografia?carpetas=N,M  diagnostico: todo lo que Tango tiene de esas carpetas
+                                     (sin numeros: las ultimas cargadas), tabla por tabla
     GET /api/precio-sugerido?art=&cliente=  ventas del articulo, precio en la lista del cliente (solo lectura)
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
@@ -176,6 +178,7 @@ import logging
 import mimetypes
 import os
 import threading
+import re
 import urllib.parse
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, timedelta
@@ -407,6 +410,19 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
+    def radiografia(qs: dict, forzar: bool):
+        from .. import base_tango
+        texto = (qs.get("carpetas") or qs.get("carpeta") or [""])[0]
+        partes = [x.strip() for x in re.split(r"[,; ]+", texto) if x.strip()]
+        if any(not x.isdigit() for x in partes):
+            raise PedidoInvalido("Poné los números de carpeta separados por coma, por ejemplo 979,980.")
+        try:
+            return base_tango.radiografia_carpetas([int(x) for x in partes]), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
     def aduana(qs: dict, forzar: bool):
         from .. import base_tango
         carpeta = (qs.get("carpeta") or [""])[0].strip()
@@ -578,6 +594,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/servidor-tango": servidor_tango,
         "/api/valorizacion": valorizacion,
         "/api/valorizacion/aduana": aduana,
+        "/api/importaciones/radiografia": radiografia,
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
