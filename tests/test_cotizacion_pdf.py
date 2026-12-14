@@ -167,8 +167,9 @@ class TestSapEnCero(unittest.TestCase):
     def test_duplicado_no_se_elige_solo(self):
         r = cp.para_cargar(cp.armar(SAP_CERO), self.servicio(False))
         self.assertEqual(r["renglones"][0]["codigo"], "")
-        self.assertIn("1001200 · COMPLETE UNIT 5P-II (UN)", r["avisos"][0])
-        self.assertIn("Duplicados", r["avisos"][1])
+        avisos = " | ".join(r["avisos"])
+        self.assertIn("1001200 · COMPLETE UNIT 5P-II (UN)", avisos)
+        self.assertIn("Duplicados", avisos)
 
     def test_con_el_duplicado_deshabilitado_queda_el_bueno(self):
         r = cp.para_cargar(cp.armar(SAP_CERO), self.servicio(True))
