@@ -1,24 +1,28 @@
 """
-Robot de teclado: escribe los renglones de una cotizacion en la ventana de Tango.
+Robot que carga una cotizacion en la ventana de Tango, campo por campo y verificando.
 
 Tango no deja crear cotizaciones por la API con la licencia de Sianco, asi que la Herramienta hace lo
-que haria una persona: pone en primer plano la ventana «Generación de cotizaciones» y tipea con
-SendKeys de Windows el cliente y cada renglon. Quien carga toca Agregar en Tango (el cursor queda en
-Talonario), despues el boton de la Herramienta, y al final revisa y graba.
+que haria una persona: escribe con el teclado (SendKeys de Windows) en la ventana «Generación de
+cotizaciones». Quien carga toca Agregar en Tango (el cursor queda en Talonario), despues el boton de
+la Herramienta, y al final revisa y graba (el robot nunca graba).
 
-Recorrido de la pantalla (Tango 25.1 de Sianco, diciembre 2026):
-  encabezado: 5 Enter desde Talonario hasta el codigo de cliente; el cliente completa solo condicion,
-              vendedor, lista de precios (la del cliente) y transporte; 6 Enter hasta el primer Artículo.
-  renglon:    codigo, Enter (si el articulo no tiene precio en la lista del cliente sale el cartel
-              «Atención !», que se acepta con Enter) -> Cantidad, Enter -> Precio, Enter -> Bonif.,
-              Enter -> Importe, Enter -> Artículo del renglon siguiente.
+No cuenta Enter a ciegas. La pantalla de Tango (Delphi) tiene cada campo como un control de Windows
+que se puede leer (diagnostico del 14/12/2026): el robot sabe en que campo esta el cursor y que quedo
+escrito en cada uno. Asi:
+  - aprieta Enter hasta que el cursor llega al campo que busca (Código de Cliente, Observaciones,
+    Artículo, Cantidad...), con un maximo: si no llega, se detiene y dice donde quedo;
+  - escribe y lee de vuelta lo que quedo (cantidad, precio y bonificacion se comparan como numero);
+  - despues del cliente confirma que Tango completo la razon social (si abre «Buscar», no lo encontro);
+  - si el articulo no tiene precio en la lista del cliente sale «Atención !» y lo acepta con Enter.
 
-Corre en la PC donde esta abierto Tango (la Herramienta de esa PC, no la del servidor): por eso la ruta
-solo se acepta desde la misma PC. Antes de cada renglon se fija que la ventana de adelante siga siendo
-la de Tango; si alguien cambio de ventana, se detiene.
+Los campos se reconocen por su lugar en la pantalla, no por coordenadas fijas (cambian con la escala de
+Windows): Observaciones es el campo de texto mas ancho; arriba de el, el encabezado en filas (la segunda
+fila: tipo, Código de Cliente, Razón social...); abajo, los editores del renglon activo de izquierda a
+derecha: Artículo, Cantidad, UM, Precio, Bonif., Importe.
 
-Las teclas salen de dos plantillas (opciones «robot_encabezado_teclas» y «robot_cotizacion_teclas»),
-por si el recorrido cambia. {AVISO} = esperar un momento y, si salio un cartel de Tango, aceptarlo.
+Corre en la PC donde esta abierto Tango (la Herramienta de esa PC, no la del servidor). Mientras
+escribe muestra el avance en una ventanita arriba de todo; para frenarlo alcanza con hacer clic en
+otra ventana.
 """
 
 from __future__ import annotations
@@ -30,13 +34,6 @@ import subprocess
 import tempfile
 
 TITULO_VENTANA = "GENERACION DE COTIZACIONES"
-PLANTILLA = "{codigo}{ENTER}{AVISO}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}{ENTER}"
-# Despues del cliente: condicion, vendedor, lista, transporte (los pone Tango), Observaciones y el primer Artículo.
-# El {AVISO}: por si Tango avisa algo del cliente.
-# Con el codigo de cliente vacio, un Enter abre el buscador de clientes («Buscar»): si aparece antes de escribir
-# el cliente, se cierra con Esc y se sigue; si aparece despues, Tango no encontro el cliente y el robot se detiene.
-ENCABEZADO = "{ENTER 4}{AVISO}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}"
-AVISO = "{AVISO}"
 MAX_RENGLONES = 60
 
 
@@ -54,57 +51,39 @@ def _numero(n, decimal: str) -> str:
     return t.replace(".", decimal)
 
 
-def validar_plantilla(plantilla: str, obligatorio: str = "{codigo}", defecto: str = PLANTILLA) -> str:
-    plantilla = (plantilla or "").strip() or defecto
-    if obligatorio not in plantilla:
-        raise RobotError(f"La plantilla de teclas tiene que tener {obligatorio}.")
-    if len(plantilla) > 300:
-        raise RobotError("La plantilla de teclas es demasiado larga.")
-    return plantilla
+def _etiqueta(r: dict) -> str:
+    desc = " ".join(str(r.get("descripcion") or "").split())[:40]
+    cant, precio = _numero(r.get("cantidad"), ","), _numero(r.get("precio"), ",")
+    return f"{r.get('codigo')} · {desc}\n{cant} × {precio}" + (f" (bonif. {_numero(r.get('bonificacion'), ',')} %)" if r.get("bonificacion") else "")
 
 
-def _partes(texto: str) -> list[str]:
-    """Las teclas, cortadas donde va {AVISO} (entre parte y parte se acepta el cartel de Tango, si salio)."""
-    return [p for p in texto.split(AVISO)]
-
-
-def teclas(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = ".") -> list[list[str]]:
-    """Las teclas de cada renglon, listas para SendKeys (cada renglon, en partes separadas por {AVISO})."""
-    plantilla = validar_plantilla(plantilla)
+def plan(renglones: list[dict], cliente: str | None = None, observaciones: str = "", decimal: str = ".") -> dict:
+    """Lo que el robot tiene que escribir, listo para el script: cada valor escapado para SendKeys y su numero
+    para verificar lo que quedo en Tango."""
     if not renglones:
         raise RobotError("No hay renglones para escribir.")
     if len(renglones) > MAX_RENGLONES:
         raise RobotError(f"Son más de {MAX_RENGLONES} renglones.")
-    salida = []
+    if cliente is not None and not str(cliente).strip():
+        raise RobotError("El cliente no está en Tango: cargá el encabezado a mano y destildá «Completar el cliente».")
+    filas = []
     for i, r in enumerate(renglones, 1):
         codigo = str(r.get("codigo") or "").strip()
         if not codigo:
             raise RobotError(f"El renglón {i} no tiene código de artículo de Tango: elegilo antes (o cargalo a mano).")
-        valores = {"codigo": _escapar(codigo), "cantidad": _numero(r.get("cantidad"), decimal),
-                   "precio": _numero(r.get("precio"), decimal), "bonificacion": _numero(r.get("bonificacion"), decimal)}
-        salida.append(_partes(re.sub(r"\{(codigo|cantidad|precio|bonificacion)\}", lambda m: valores[m.group(1)], plantilla)))
-    return salida
+        fila = {"codigo": _escapar(codigo), "codigo_txt": codigo, "etiqueta": _etiqueta(r)}
+        for k in ("cantidad", "precio", "bonificacion"):
+            fila[k] = _escapar(_numero(r.get(k), decimal))
+            fila[k + "_n"] = round(float(r.get(k) or 0), 4)
+        filas.append(fila)
+    obs = " ".join(str(observaciones or "").split())
+    return {"titulo": TITULO_VENTANA, "cliente": _escapar(str(cliente).strip()) if cliente else "",
+            "cliente_txt": str(cliente or "").strip(), "observaciones": _escapar(obs), "observaciones_txt": obs,
+            "renglones": filas}
 
 
-def parte_del_cliente(plantilla: str = ENCABEZADO) -> int:
-    """En que parte del encabezado (cortado por {AVISO}) se escribe el cliente."""
-    return next(i for i, p in enumerate(_partes(validar_plantilla(plantilla, "{cliente}", ENCABEZADO))) if "{cliente}" in p)
-
-
-def teclas_encabezado(cliente: str, plantilla: str = ENCABEZADO, observaciones: str = "") -> list[str]:
-    """Desde Talonario hasta el primer Artículo, cargando el cliente (la lista de precios la pone Tango: la del
-    cliente) y las observaciones."""
-    plantilla = validar_plantilla(plantilla, "{cliente}", ENCABEZADO)
-    cliente = str(cliente or "").strip()
-    if not cliente:
-        raise RobotError("El cliente no está en Tango: cargá el encabezado a mano y destildá «Completar el cliente».")
-    observaciones = " ".join(str(observaciones or "").split())
-    return _partes(plantilla.replace("{cliente}", _escapar(cliente)).replace("{observaciones}", _escapar(observaciones)))
-
-
-# Muestra una ventanita arriba de todo (no le saca el foco a Tango) con el avance, trae Tango adelante y
-# tipea parte por parte. Antes de cada parte confirma que la ventana de adelante sigue siendo la de
-# cotizaciones (o el cartel «Atención», que acepta); si no, se detiene y lo dice en la ventanita.
+# Ventanita de avance, reconocimiento de campos (C#) y la carga paso a paso. Sale con un JSON:
+# {"escritos": n} o {"escritos": n, "error": "...", "mensaje": "lo que paso, para la persona"}.
 _SCRIPT = r"""
 param([string]$Archivo)
 $ErrorActionPreference = "Stop"
@@ -112,17 +91,84 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
-using System; using System.Text; using System.Runtime.InteropServices;
-public static class VentanaHT {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public class CampoHT { public IntPtr H; public string Clase; public int X, Y, W, A; }
+public static class TangoHT {
+  public delegate bool Cada(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr padre, Cada f, IntPtr p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, StringBuilder s);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint hilo, ref GUITHREADINFO g);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int cbSize; public int flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+  static readonly string[] EDITABLES = { "TEdit", "TNumEditTg", "TMaskEdit", "TDateTg" };
+
   public static string Titulo() { var s = new StringBuilder(512); GetWindowText(GetForegroundWindow(), s, 512); return s.ToString().ToUpper(); }
+  public static IntPtr Adelante() { return GetForegroundWindow(); }
+  public static string Texto(IntPtr h) { var s = new StringBuilder(1024); SendMessage(h, 0x000D, (IntPtr)1024, s); return s.ToString(); }
+  public static IntPtr Foco(IntPtr ventana) {
+    uint pid; uint hilo = GetWindowThreadProcessId(ventana, out pid);
+    var g = new GUITHREADINFO(); g.cbSize = Marshal.SizeOf(g);
+    return GetGUIThreadInfo(hilo, ref g) ? g.hwndFocus : IntPtr.Zero;
+  }
+  static List<CampoHT> Editables(IntPtr ventana) {
+    var r = new List<CampoHT>(); RECT w; GetWindowRect(ventana, out w);
+    EnumChildWindows(ventana, (h, p) => {
+      var c = new StringBuilder(128); GetClassName(h, c, 128);
+      if (Array.IndexOf(EDITABLES, c.ToString()) >= 0 && IsWindowVisible(h)) {
+        RECT x; GetWindowRect(h, out x);
+        r.Add(new CampoHT { H = h, Clase = c.ToString(), X = x.L - w.L, Y = x.T - w.T, W = x.R - x.L, A = x.B - x.T });
+      }
+      return true; }, IntPtr.Zero);
+    return r;
+  }
+  // Los campos por su lugar: Observaciones es el TEdit mas ancho; arriba, el encabezado en filas; abajo,
+  // los editores del renglon activo de izquierda a derecha.
+  public static Dictionary<string, IntPtr> Campos(IntPtr ventana) {
+    var d = new Dictionary<string, IntPtr>();
+    var todos = Editables(ventana);
+    CampoHT obs = null;
+    foreach (var c in todos) if (c.Clase == "TEdit" && (obs == null || c.W > obs.W)) obs = c;
+    if (obs == null) return d;
+    d["observaciones"] = obs.H;
+    var cab = new List<CampoHT>(); var grilla = new List<CampoHT>();
+    foreach (var c in todos) {
+      if (c.Y < obs.Y - obs.A / 2) cab.Add(c);
+      else if (c.Y > obs.Y + obs.A * 2) grilla.Add(c);
+    }
+    cab.Sort((a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
+    var filas = new List<List<CampoHT>>();
+    foreach (var c in cab) {
+      if (filas.Count == 0 || Math.Abs(filas[filas.Count - 1][0].Y - c.Y) > c.A / 2) filas.Add(new List<CampoHT>());
+      filas[filas.Count - 1].Add(c);
+    }
+    foreach (var f in filas) f.Sort((a, b) => a.X.CompareTo(b.X));
+    if (filas.Count >= 2 && filas[0].Count >= 1) d["talonario"] = filas[0][0].H;
+    if (filas.Count >= 2 && filas[1].Count >= 3) { d["tipo"] = filas[1][0].H; d["cliente"] = filas[1][1].H; d["razon"] = filas[1][2].H; }
+    grilla.Sort((a, b) => a.X.CompareTo(b.X));
+    string[] nombres = { "articulo", "cantidad", "um", "precio", "bonificacion", "importe" };
+    if (grilla.Count >= nombres.Length) for (int i = 0; i < nombres.Length; i++) d[nombres[i]] = grilla[i].H;
+    return d;
+  }
+  public static string CampoEnFoco(IntPtr ventana) {
+    var f = Foco(ventana);
+    foreach (var kv in Campos(ventana)) if (kv.Value == f) return kv.Key;
+    return f == IntPtr.Zero ? "" : "otro";
+  }
 }
 "@
 $datos = Get-Content -Raw -Encoding UTF8 $Archivo | ConvertFrom-Json
 $total = @($datos.renglones).Count
+$NOMBRES = @{ talonario = "Talonario"; tipo = "tipo de cliente"; cliente = "Código de Cliente"; razon = "Razón social"; observaciones = "Observaciones";
+  articulo = "Artículo"; cantidad = "Cantidad"; um = "UM"; precio = "Precio"; bonificacion = "Bonif."; importe = "Importe"; otro = "otro campo"; "" = "ningún campo" }
 
-# --- ventanita de avance (abajo a la derecha, siempre arriba)
+# --- ventanita de avance (abajo a la derecha, siempre arriba, sin sacarle el foco a Tango)
 $f = New-Object Windows.Forms.Form
 $f.FormBorderStyle = "None"; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.StartPosition = "Manual"
 $f.BackColor = [Drawing.Color]::FromArgb(28, 28, 34); $f.Size = New-Object Drawing.Size(460, 150); $f.Opacity = 0.95
@@ -141,91 +187,152 @@ $pie.ForeColor = [Drawing.Color]::FromArgb(160, 160, 175); $pie.Font = New-Objec
 $pie.Location = New-Object Drawing.Point(16, 112); $pie.Size = New-Object Drawing.Size(430, 32)
 $pie.Text = "No toques el teclado. Para frenar, hacé clic en cualquier otra ventana."
 $f.Controls.AddRange([Windows.Forms.Control[]]@($titulo, $detalle, $barra, $pie))
+$rojo = [Drawing.Color]::FromArgb(255, 120, 110); $verde = [Drawing.Color]::FromArgb(120, 220, 150)
 function Mostrar($t, $d) { $titulo.Text = $t; $detalle.Text = $d; $f.Refresh(); [Windows.Forms.Application]::DoEvents() }
-function Terminar($t, $d, $color, $salida, $codigo) {
+function Esperar($ms) { $fin = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 40 } }
+$script:n = 0
+function Terminar($t, $d, $color, $falla, $codigo) {
   $pie.Text = ""; $titulo.ForeColor = $color; Mostrar $t $d
-  Write-Output $salida
-  $fin = (Get-Date).AddSeconds(6); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+  $salida = @{ escritos = $script:n }
+  if ($falla) { $salida.error = $falla; $salida.mensaje = $d }
+  # directo a la consola: Terminar puede correr dentro de una funcion cuya salida se descarta
+  [Console]::Out.WriteLine(($salida | ConvertTo-Json -Compress)); [Console]::Out.Flush()
+  Esperar 7000
   $f.Close(); exit $codigo
 }
-$rojo = [Drawing.Color]::FromArgb(255, 120, 110); $verde = [Drawing.Color]::FromArgb(120, 220, 150)
-function Salir($n, $motivo) {
-  $texto = "Se cambió de ventana. Escribí $n de $total renglones: revisá en Tango lo que quedó."
-  if ($motivo -eq "cliente") { $texto = "Tango no encontró el cliente " + $datos.cliente + " (abrió el buscador). Revisá el código." }
-  Terminar "Me detuve" $texto $rojo "{""escritos"":$n,""error"":""$motivo""}" 4
+function Parar($falla, $mensaje) { Terminar "Me detuve" $mensaje $rojo $falla 4 }
+
+# --- que hay adelante: Tango, su cartel «Atención !», su buscador, u otra ventana
+function Adelante {
+  $t = [TangoHT]::Titulo()
+  if ([TangoHT]::Adelante() -eq $script:hTango) { return "tango" }
+  if ($t.StartsWith("ATENCI")) { return "aviso" }
+  if ($t.StartsWith("BUSCAR")) { return "buscar" }
+  return "otra"
 }
-function EnTango { return [VentanaHT]::Titulo().Contains($datos.titulo) }
-# Escribe las partes; entre una y otra, si Tango mostro un cartel («Atencion !»), lo acepta con Enter. Si abrio
-# el buscador de clientes: antes de escribir el cliente se cierra con Esc y se sigue; despues, no lo encontro.
-function Escribir($partes, $n, $parteCliente) {
-  for ($i = 0; $i -lt $partes.Count; $i++) {
-    if ($i -gt 0) {
-      $fin = (Get-Date).AddMilliseconds($datos.espera_aviso); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-      if (-not (EnTango)) {
-        $t = [VentanaHT]::Titulo()
-        if ($t.StartsWith($datos.aviso)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep -Milliseconds 300 }
-        elseif ($t.StartsWith("BUSCAR") -and $parteCliente -ge 0) {
-          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 400
-          if ($i -gt $parteCliente) { Salir $n "cliente" }
-        }
-        else { Salir $n "foco" }
-      }
+function Campo { return [TangoHT]::CampoEnFoco($script:hTango) }
+function Nombre($c) { if ($NOMBRES.ContainsKey($c)) { return $NOMBRES[$c] } return $c }
+# Enter hasta que el cursor llegue al campo (acepta «Atención !»; el buscador se cierra con Esc si se permite)
+function IrA($campo, $maxEnter, $cerrarBuscar) {
+  $avisos = 0
+  for ($i = 0; $i -le $maxEnter; $i++) {
+    Esperar 300
+    $a = Adelante
+    if ($a -eq "aviso" -and $avisos -lt 5) { $avisos++; [Windows.Forms.SendKeys]::SendWait("{ENTER}"); Esperar 400; $i--; continue }
+    if ($a -eq "buscar") {
+      if (-not $cerrarBuscar) { return "buscar" }
+      [Windows.Forms.SendKeys]::SendWait("{ESC}"); Esperar 400; continue
     }
-    if (-not (EnTango)) { Salir $n "foco" }
-    if ($partes[$i]) { [System.Windows.Forms.SendKeys]::SendWait($partes[$i]) }
-    [Windows.Forms.Application]::DoEvents()
+    if ($a -ne "tango") { Parar "foco" "Se cambió de ventana. Escribí $($script:n) de $total renglones: revisá en Tango lo que quedó." }
+    $c = Campo
+    if ($c -eq $campo) { return "ok" }
+    if ($i -lt $maxEnter) { [Windows.Forms.SendKeys]::SendWait("{ENTER}") }
+  }
+  Parar "campo" ("Esperaba el cursor en " + (Nombre $campo) + " y quedó en " + (Nombre (Campo)) + ". Revisá en Tango lo que quedó (escribí $($script:n) de $total renglones).")
+}
+# Borra lo que haya en el campo, escribe y devuelve lo que quedo
+function Escribir($campo, $teclas) {
+  [Windows.Forms.SendKeys]::SendWait("{HOME}+{END}{DEL}")
+  if ($teclas) { [Windows.Forms.SendKeys]::SendWait($teclas) }
+  Esperar 150
+  $h = [TangoHT]::Campos($script:hTango)[$campo]
+  if ($h) { return [TangoHT]::Texto($h) } return $null
+}
+# Lo que muestra Tango como numero; puede usar coma o punto decimal, asi que prueba las dos lecturas
+function Coincide($t, $esperado) {
+  $t = ("" + $t).Trim() -replace "[^\d,.\-]", ""
+  if ($t -eq "") { return ([double]$esperado -eq 0) }
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  foreach ($c in @($t.Replace(",", ""), $t.Replace(".", "").Replace(",", "."))) {
+    $v = 0.0
+    if ([double]::TryParse($c, [Globalization.NumberStyles]::Float, $inv, [ref]$v) -and [Math]::Abs($v - [double]$esperado) -lt 0.0001) { return $true }
+  }
+  return $false
+}
+function Numero($campo, $teclas, $esperado, $quien) {
+  $leido = Escribir $campo $teclas
+  if ($leido -ne $null -and -not (Coincide $leido $esperado)) {
+    Parar "valor" "$quien`: escribí $esperado y en Tango quedó «$leido». Revisá ese renglón."
   }
 }
 
+# --- arranque
 $f.Show()
 Mostrar "Robot de cotizaciones" "Buscando la ventana de Tango…"
 $shell = New-Object -ComObject WScript.Shell
-if (-not $shell.AppActivate($datos.titulo_activar)) {
-  Terminar "No encontré Tango" "Abrí Generación de cotizaciones y tocá Agregar." $rojo "{""escritos"":0,""error"":""ventana""}" 3
+if (-not $shell.AppActivate("GENERACION DE COTIZACIONES - Tango")) {
+  Terminar "No encontré Tango" "Abrí Generación de cotizaciones y tocá Agregar." $rojo "ventana" 3
 }
-Start-Sleep -Milliseconds 700
-if (-not (EnTango)) { Salir 0 "foco" }
-if ($datos.encabezado) {
-  Mostrar "Cargando el encabezado" $datos.texto_encabezado
-  Escribir @($datos.encabezado) 0 $datos.parte_cliente
-  Start-Sleep -Milliseconds $datos.pausa
+Esperar 700
+$script:hTango = [TangoHT]::Adelante()
+if (-not ([TangoHT]::Titulo().Contains($datos.titulo))) { Parar "foco" "No pude traer adelante la ventana de cotizaciones." }
+$campos = [TangoHT]::Campos($script:hTango)
+foreach ($k in @("observaciones", "articulo", "cantidad", "precio")) {
+  if (-not $campos.ContainsKey($k)) { Parar "pantalla" "No reconozco la pantalla de cotizaciones (no encuentro $(Nombre $k)). ¿Está en Agregar?" }
 }
-$n = 0
+
+# --- encabezado: cliente (verificando que Tango lo encuentre) y observaciones
+if ($datos.cliente) {
+  if (-not $campos.ContainsKey("cliente")) { Parar "pantalla" "No encuentro el campo Código de Cliente." }
+  Mostrar "Cargando el cliente" ("Código " + $datos.cliente_txt)
+  [void](IrA "cliente" 8 $true)
+  [void](Escribir "cliente" $datos.cliente)
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Esperar 900
+  if ((Adelante) -eq "buscar") {
+    [Windows.Forms.SendKeys]::SendWait("{ESC}")
+    Parar "cliente" ("Tango no encontró el cliente " + $datos.cliente_txt + " (abrió el buscador). Revisá el código.")
+  }
+  if ((Adelante) -eq "aviso") { [Windows.Forms.SendKeys]::SendWait("{ENTER}"); Esperar 400 }
+  $razon = if ($campos.ContainsKey("razon")) { [TangoHT]::Texto([TangoHT]::Campos($script:hTango)["razon"]).Trim() } else { "?" }
+  if (-not $razon) { Parar "cliente" ("Después de escribir el cliente " + $datos.cliente_txt + " la razón social quedó vacía.") }
+  Mostrar "Cliente cargado" ($datos.cliente_txt + " · " + $razon)
+  Esperar 400
+  if ((IrA "observaciones" 10 $false) -eq "buscar") { Parar "buscar" "Tango abrió un buscador antes de llegar a Observaciones." }
+  if ($datos.observaciones_txt) { Mostrar "Observaciones" $datos.observaciones_txt; [void](Escribir "observaciones" $datos.observaciones) }
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+}
+# --- renglones
 foreach ($r in $datos.renglones) {
-  Mostrar ("Renglón " + ($n + 1) + " de " + $total) $datos.etiquetas[$n]
-  Escribir @($r) $n -1
-  $n++
-  $barra.Value = $n
-  Start-Sleep -Milliseconds $datos.pausa
+  Mostrar ("Renglón " + ($script:n + 1) + " de " + $total) $r.etiqueta
+  if ((IrA "articulo" 6 $false) -eq "buscar") { Parar "buscar" "Tango abrió un buscador antes del renglón $($script:n + 1)." }
+  [void](Escribir "articulo" $r.codigo)
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  Esperar 700
+  if ((Adelante) -eq "buscar") {
+    [Windows.Forms.SendKeys]::SendWait("{ESC}")
+    Parar "articulo" ("Tango no encontró el artículo " + $r.codigo_txt + " (renglón " + ($script:n + 1) + ").")
+  }
+  if ((IrA "cantidad" 2 $false) -ne "ok") { Parar "buscar" "Tango abrió un buscador en el renglón $($script:n + 1)." }
+  Numero "cantidad" $r.cantidad $r.cantidad_n "Cantidad del renglón $($script:n + 1)"
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  [void](IrA "precio" 2 $false)
+  Numero "precio" $r.precio $r.precio_n "Precio del renglón $($script:n + 1)"
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  [void](IrA "bonificacion" 2 $false)
+  Numero "bonificacion" $r.bonificacion $r.bonificacion_n "Bonificación del renglón $($script:n + 1)"
+  [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+  $script:n++
+  $barra.Value = $script:n
+  Esperar $datos.pausa
 }
-Terminar "Listo: $n de $total renglones" ("Revisá en Tango que el subtotal sea " + $datos.subtotal + " y grabá.") $verde "{""escritos"":$n}" 0
+Terminar "Listo: $($script:n) de $total renglones" ("Revisá en Tango que el subtotal sea " + $datos.subtotal + " y grabá.") $verde $null 0
 """
 
 
-def _etiqueta(r: dict) -> str:
-    desc = " ".join(str(r.get("descripcion") or "").split())[:40]
-    cant, precio = _numero(r.get("cantidad"), ","), _numero(r.get("precio"), ",")
-    return f"{r.get('codigo')} · {desc}\n{cant} × {precio}" + (f" (bonif. {_numero(r.get('bonificacion'), ',')} %)" if r.get("bonificacion") else "")
-
-
-def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = ".", pausa_ms: int = 500,
-             cliente: str | None = None, encabezado: str = ENCABEZADO, observaciones: str = "",
-             subtotal: str = "", tiempo: int = 300) -> dict:
-    """Escribe en la ventana de cotizaciones de Tango el cliente y las observaciones (si viene el cliente; el
-    cursor tiene que estar en Talonario) y los renglones, mostrando el avance. Devuelve {"escritos", "total"}."""
-    lista = teclas(renglones, plantilla, decimal)
-    cabeza = teclas_encabezado(cliente, encabezado, observaciones) if cliente is not None else None
+def escribir(renglones: list[dict], decimal: str = ".", pausa_ms: int = 300, cliente: str | None = None,
+             observaciones: str = "", subtotal: str = "", tiempo: int = 400) -> dict:
+    """Carga en la ventana de cotizaciones de Tango el cliente y las observaciones (si viene el cliente; el
+    cursor tiene que estar en Talonario, recien tocado Agregar) y los renglones, verificando cada campo.
+    Devuelve {"escritos", "total"}."""
+    datos = plan(renglones, cliente, observaciones, decimal)
     if os.name != "nt":
         raise RobotError("El robot solo funciona en Windows, en la PC donde está abierto Tango.")
+    datos.update({"decimal": decimal, "pausa": max(100, min(int(pausa_ms), 3000)), "subtotal": subtotal})
     with tempfile.TemporaryDirectory(prefix="ht_robot_") as d:
-        archivo, ps = os.path.join(d, "renglones.json"), os.path.join(d, "robot.ps1")
+        archivo, ps = os.path.join(d, "cotizacion.json"), os.path.join(d, "robot.ps1")
         with open(archivo, "w", encoding="utf-8") as f:
-            json.dump({"titulo": TITULO_VENTANA, "titulo_activar": "GENERACION DE COTIZACIONES - Tango", "aviso": "ATENCI",
-                       "encabezado": cabeza, "cliente": cliente or "",
-                       "parte_cliente": parte_del_cliente(encabezado) if cabeza else -1, "renglones": lista, "pausa": max(100, min(int(pausa_ms), 3000)),
-                       "espera_aviso": 600, "etiquetas": [_etiqueta(r) for r in renglones], "subtotal": subtotal,
-                       "texto_encabezado": f"Cliente {cliente}" + (f"\nObservaciones: {observaciones[:60]}" if observaciones else "")},
-                      f, ensure_ascii=False)
+            json.dump(datos, f, ensure_ascii=False)
         with open(ps, "w", encoding="utf-8-sig") as f:
             f.write(_SCRIPT)
         try:
@@ -241,15 +348,10 @@ def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "
         error = p.stderr.decode("utf-8", "replace").strip().splitlines()
         raise RobotError("No se pudo escribir en Tango" + (f": {error[0]}" if error else ".")) from None
     if r.get("error") == "ventana":
-        raise RobotError("No encontré abierta la ventana «Generación de cotizaciones» de Tango en esta PC. "
-                         "Abrila y tocá Agregar.")
-    if r.get("error") == "cliente":
-        raise RobotError(f"Tango no encontró el cliente {cliente} (abrió el buscador de clientes). Revisá el código del "
-                         "cliente en la cotización, cerrá la cotización en Tango sin grabar y volvé a probar.")
-    if r.get("error") == "foco":
-        raise RobotError(f"Se cambió de ventana mientras escribía: me detuve después de {r.get('escritos', 0)} "
-                         f"de {len(lista)} renglones. Revisá en Tango lo que quedó.")
-    return {"escritos": int(r.get("escritos") or 0), "total": len(lista)}
+        raise RobotError("No encontré abierta la ventana «Generación de cotizaciones» de Tango en esta PC. Abrila y tocá Agregar.")
+    if r.get("error"):
+        raise RobotError(r.get("mensaje") or "El robot se detuvo.")
+    return {"escritos": int(r.get("escritos") or 0), "total": len(datos["renglones"])}
 
 
 # ------------------------------------------------------------------ diagnostico de la pantalla de Tango

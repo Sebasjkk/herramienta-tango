@@ -9,28 +9,20 @@ import json
 import threading
 
 from . import config
-from .robot_tango import ENCABEZADO, PLANTILLA
 
 # Solo estas claves, con su valor por defecto
 OPCIONES = {
     # Cerrar y eliminar pedidos por la API: requieren la "API de Transacciones Tango Ventas",
     # que la licencia de Sianco no incluye (eliminar 19/11/2026, cerrar 26/11/2026). Se activa si se compra.
     "pedidos_eliminar": False,
-    # Robot que escribe la cotizacion en Tango (robot_tango.py): las teclas del encabezado (desde Talonario,
-    # cargando el cliente) y de cada renglon, el separador decimal que espera Tango y la pausa entre renglones
-    "robot_encabezado_teclas": ENCABEZADO,
-    "robot_cotizacion_teclas": PLANTILLA,
+    # Robot que escribe la cotizacion en Tango (robot_tango.py): el separador decimal que espera Tango y la
+    # pausa entre renglones. (Ya no cuenta Enter: reconoce cada campo de la pantalla, 14/12/2026.)
     "robot_decimal": ".",
     "robot_pausa_ms": 500,
 }
 
 # Valores por defecto que se corrigieron (si alguien los guardo tal cual, se reemplazan por el nuevo)
-VIEJOS_DEFECTOS = {
-    # eran 5 Enter hasta el cliente: el quinto abria el buscador de clientes (14/12/2026)
-    "robot_encabezado_teclas": {"{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}",
-                                "{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 5}"},
-    "robot_cotizacion_teclas": {"{codigo}{ENTER}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}"},
-}
+VIEJOS_DEFECTOS: dict[str, set] = {}
 
 _lock = threading.Lock()
 

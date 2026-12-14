@@ -221,37 +221,34 @@ class TestParaCargar(unittest.TestCase):
 
 
 class TestRobot(unittest.TestCase):
-    def test_teclas_por_defecto(self):
-        # codigo, Enter, (cartel «Atención» si no tiene precio en la lista del cliente), cantidad, precio, bonif., Enter en el importe
-        t = rt.teclas([{"codigo": "0001056405", "cantidad": 7.26, "precio": 47, "bonificacion": 0},
-                       {"codigo": "A+B(1)", "cantidad": 2.5, "precio": "3.02", "bonificacion": 10}])
-        self.assertEqual(t, [["0001056405{ENTER}", "7.26{ENTER}47{ENTER}0{ENTER}{ENTER}"],
-                             ["A{+}B{(}1{)}{ENTER}", "2.5{ENTER}3.02{ENTER}10{ENTER}{ENTER}"]])
-
-    def test_plantilla_propia(self):
-        self.assertEqual(rt.teclas([{"codigo": "X", "cantidad": 1.5, "precio": 2}], "{codigo}{TAB}{cantidad}{TAB}{precio}", ","),
-                         [["X{TAB}1,5{TAB}2"]])
-
-    def test_encabezado(self):
-        # 4 Enter desde Talonario hasta el codigo de cliente (si Tango abre el buscador se cierra con Esc); despues de
-        # elegirlo, 4 hasta Observaciones y 1 mas hasta el primer Artículo
-        self.assertEqual(rt.teclas_encabezado("SCIPIO", observaciones="FC $ con leyenda (NC)"),
-                         ["{ENTER 4}", "SCIPIO{ENTER}", "{ENTER 4}FC $ con leyenda {(}NC{)}{ENTER}"])
-        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 4}", "SCIPIO{ENTER}", "{ENTER 4}{ENTER}"])
-        self.assertEqual(rt.parte_del_cliente(), 1)
-        self.assertEqual(rt.parte_del_cliente("{ENTER 5}{cliente}{ENTER}"), 0)
-        with self.assertRaises(rt.RobotError):
-            rt.teclas_encabezado("")
-        with self.assertRaises(rt.RobotError):
-            rt.teclas_encabezado("SCIPIO", "{ENTER 5}")
+    def test_plan(self):
+        # cada valor escapado para SendKeys y su numero para comparar con lo que quedo en Tango
+        p = rt.plan([{"codigo": "0001056405", "descripcion": "Guante", "cantidad": 7.26, "precio": 47, "bonificacion": 0},
+                     {"codigo": "A+B(1)", "cantidad": 2.5, "precio": "3.02", "bonificacion": 10}],
+                    cliente="SCIPIO", observaciones="FC $ con  leyenda (NC)")
+        self.assertEqual(p["titulo"], "GENERACION DE COTIZACIONES")
+        self.assertEqual((p["cliente"], p["cliente_txt"]), ("SCIPIO", "SCIPIO"))
+        self.assertEqual((p["observaciones"], p["observaciones_txt"]), ("FC $ con leyenda {(}NC{)}", "FC $ con leyenda (NC)"))
+        r1, r2 = p["renglones"]
+        self.assertEqual((r1["codigo"], r1["cantidad"], r1["cantidad_n"], r1["precio"], r1["bonificacion"]), ("0001056405", "7.26", 7.26, "47", "0"))
+        self.assertEqual((r2["codigo"], r2["codigo_txt"], r2["precio_n"], r2["bonificacion"]), ("A{+}B{(}1{)}", "A+B(1)", 3.02, "10"))
+        self.assertIn("0001056405 · Guante", r1["etiqueta"])
+        self.assertEqual(rt.plan([{"codigo": "X", "cantidad": 1.5, "precio": 2}], decimal=",")["renglones"][0]["cantidad"], "1,5")
+        self.assertEqual(rt.plan([{"codigo": "X", "cantidad": 1, "precio": 2}])["cliente"], "")
 
     def test_rechazos(self):
         with self.assertRaises(rt.RobotError):
-            rt.teclas([])
+            rt.plan([])
         with self.assertRaises(rt.RobotError):
-            rt.teclas([{"codigo": "", "cantidad": 1, "precio": 1}])
+            rt.plan([{"codigo": "", "cantidad": 1, "precio": 1}])
         with self.assertRaises(rt.RobotError):
-            rt.teclas([{"codigo": "X", "cantidad": 1}], "{cantidad}{ENTER}")
+            rt.plan([{"codigo": "X", "cantidad": 1, "precio": 1}], cliente=" ")
+
+    def test_script(self):
+        # reconoce los campos por su lugar y nunca graba
+        for x in ("GetGUIThreadInfo", "0x000D", "articulo", "razon", "observaciones"):
+            self.assertIn(x, rt._SCRIPT)
+        self.assertNotIn("F10", rt._SCRIPT)
 
 
 class TestDiagnostico(unittest.TestCase):

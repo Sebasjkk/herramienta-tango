@@ -279,24 +279,23 @@
       d.append(lCli, pasos);
       if (sin) d.append(el("p", "mensaje-error", `${sin === 1 ? "Un renglón no tiene" : sin + " renglones no tienen"} código de Tango: editá la cotización y elegí el artículo antes.`));
 
-      // Ajustes: las teclas de cada renglon dependen de como recorre la grilla este Tango
-      const det = el("details"); det.append(el("summary", "", "Ajustes del robot (si escribe en la columna equivocada)"));
-      const opc = { robot_encabezado_teclas: "", robot_cotizacion_teclas: "", robot_decimal: ".", robot_pausa_ms: 500 };
-      const iE = el("input"); const iT = el("input"); const iD = el("input"); iD.maxLength = 1; const iP = el("input"); iP.inputMode = "numeric";
+      // Ajustes: el robot reconoce cada campo de Tango; solo queda el separador decimal y la pausa
+      const det = el("details"); det.append(el("summary", "", "Ajustes del robot"));
+      const opc = { robot_decimal: ".", robot_pausa_ms: 500 };
+      const iD = el("input"); iD.maxLength = 1; const iP = el("input"); iP.inputMode = "numeric";
       const lab = (t, i) => { const l = el("label", "c"); l.append(el("span", "", t), i); return l; };
-      det.append(el("p", "nota", "{cliente}, {observaciones}, {codigo}, {cantidad}, {precio} y {bonificacion} se reemplazan; {ENTER} y {TAB} son esas teclas "
-        + "({ENTER 5}: cinco veces); {AVISO} acepta el cartel «Atención» de Tango si aparece. Probá primero con una cotización de un renglón."),
-        lab("Teclas del encabezado (desde Talonario)", iE), lab("Teclas por renglón", iT), lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP));
+      det.append(el("p", "nota", "El robot ve en qué campo de Tango está el cursor, escribe y lee lo que quedó: si algo no coincide se detiene y te dice dónde."),
+        lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP));
       const gAj = el("button", "boton chico", "Guardar ajustes"); gAj.type = "button"; det.append(gAj);
-      pedir("/api/opciones", true).then(r => { Object.assign(opc, r.datos); iE.value = opc.robot_encabezado_teclas; iT.value = opc.robot_cotizacion_teclas; iD.value = opc.robot_decimal; iP.value = opc.robot_pausa_ms; }).catch(() => {});
+      pedir("/api/opciones", true).then(r => { Object.assign(opc, r.datos); iD.value = opc.robot_decimal; iP.value = opc.robot_pausa_ms; }).catch(() => {});
       gAj.addEventListener("click", async () => {
         try {
-          for (const [k, v] of [["robot_encabezado_teclas", iE.value.trim()], ["robot_cotizacion_teclas", iT.value.trim()], ["robot_decimal", iD.value || "."], ["robot_pausa_ms", Math.round(Number(iP.value) || 500)]])
+          for (const [k, v] of [["robot_decimal", iD.value || "."], ["robot_pausa_ms", Math.round(Number(iP.value) || 500)]])
             if (v !== opc[k]) { await HT.escribir("/api/opciones", { clave: k, valor: v }); opc[k] = v; }
           HT.avisar("Ajustes del robot guardados");
         } catch (e) { HT.avisar(textoError(e)); }
       });
-      // Diagnostico: que ve Windows de la pantalla de Tango (para que el robot deje de contar Enter)
+      // Diagnostico: que ve Windows de la pantalla de Tango (si el robot dice que no reconoce la pantalla)
       const diag = el("details"); diag.append(el("summary", "", "Diagnóstico de la pantalla de Tango"));
       diag.append(el("p", "nota", "Con la cotización abierta en Tango (Agregar, con el cliente y un renglón cargados a mano), tocá «Diagnosticar». "
         + "Solo mira la pantalla: no escribe nada. Después tocá «Descargar el detalle» y mandá ese archivo."));

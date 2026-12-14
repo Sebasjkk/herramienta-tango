@@ -1554,10 +1554,9 @@ def crear_manejador(contexto):
                                            "donde tenés Tango abierto (no desde el navegador de otra PC).")
                     opc = opciones.leer()
                     try:
-                        r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_cotizacion_teclas"],
-                                                 opc["robot_decimal"], opc["robot_pausa_ms"],
+                        r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_decimal"], opc["robot_pausa_ms"],
                                                  texto("cliente") if datos.get("con_cliente") else None,
-                                                 opc["robot_encabezado_teclas"], texto("observaciones"), texto("subtotal"))
+                                                 texto("observaciones"), texto("subtotal"))
                     except robot_tango.RobotError as e:
                         raise DatoInvalido(str(e)) from None
                     log.info(f"Cotizaciones: {quien} escribió {r['escritos']} renglones en Tango con el robot")

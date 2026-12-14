@@ -2,6 +2,13 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.3",
+      "fecha": "2026-12-14",
+      "cambios": [
+        "«Escribir en Tango» ya no cuenta Enter: el robot ve en qué campo de Tango está el cursor, escribe, lee lo que quedó y confirma que Tango encontró el cliente (que aparezca la razón social). Si algo no coincide se detiene y dice dónde quedó."
+      ]
+    },
+    {
       "version": "4.0",
       "fecha": "2026-12-14",
       "cambios": [
