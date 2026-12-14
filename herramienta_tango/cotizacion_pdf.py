@@ -15,6 +15,7 @@ invoice_ocr.ocr_pdf) y saca:
   Item Cant. SAP Descripcion Precio Total        <- encabezado de los renglones
   1  2  1000313  14E208 O-RING ...  17,48  34,96 <- renglon (la cantidad puede traer la unidad: 7,26 KG)
   606,28                                         <- total
+  Nota: FC $ con leyenda de ajuste NC o ND       <- observaciones (van al campo Observaciones de Tango)
 
 Despues busca el cliente por nombre y cada articulo por su SAP (= codigo en Tango). Lo que no
 encuentra queda igual, con un aviso, para que lo corrija quien la revisa antes de guardarla.
@@ -146,7 +147,7 @@ def armar(ocr: dict) -> dict:
     filas = [[t for _, t in f] for pag in ocr.get("paginas") or [] for f in _filas(pag)]
     textos = [" ".join(f) for f in filas]
     r: dict = {"numero": None, "fecha": None, "cliente": "", "contacto": "", "vigencia": None, "moneda": None,
-               "condiciones": [], "renglones": [], "total": None, "avisos": []}
+               "condiciones": [], "observaciones": "", "renglones": [], "total": None, "avisos": []}
     i_fecha = next((i for i, t in enumerate(textos) if re.search(r",\s*\d{1,2}\s+de\s+\w+\s+de\s+\d{4}", _bajo(t))), None)
     if i_fecha is not None:
         r["fecha"] = fecha_es(textos[i_fecha])
@@ -166,6 +167,8 @@ def armar(ocr: dict) -> dict:
         elif b.startswith("moneda"):
             valor = _bajo(_despues_de_dos_puntos(t))
             r["moneda"] = "US$" if re.search(r"dolar|usd|u\$s|u\$d|us\$|u\$", valor) else "$"
+        elif b.startswith("nota") and ":" in t:
+            r["observaciones"] = _despues_de_dos_puntos(t)
         elif "precios" in b and "iva" in b:
             r["condiciones"].append(t.strip())
         else:
@@ -288,7 +291,7 @@ def para_cargar(leida: dict, servicio) -> dict:
     if leida["vigencia"] and leida["vigencia"] < date.today().isoformat():
         avisos.append(f"La validez de la oferta ya venció ({date.fromisoformat(leida['vigencia']).strftime('%d/%m/%Y')}).")
     return {"cliente": cli, "moneda": leida["moneda"] or "$", "vigencia": leida["vigencia"],
-            "orden_compra": leida["numero"] or "", "notas": "\n".join(notas), "renglones": renglones,
+            "orden_compra": leida["numero"] or "", "observaciones": leida.get("observaciones") or "", "notas": "\n".join(notas), "renglones": renglones,
             "total_pdf": leida["total"] if leida["total"] is not None else leida["suma"], "avisos": avisos}
 
 

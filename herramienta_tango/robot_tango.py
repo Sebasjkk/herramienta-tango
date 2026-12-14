@@ -31,7 +31,9 @@ import tempfile
 
 TITULO_VENTANA = "GENERACION DE COTIZACIONES"
 PLANTILLA = "{codigo}{ENTER}{AVISO}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}{ENTER}"
-ENCABEZADO = "{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 5}"   # el {AVISO}: por si Tango avisa algo del cliente
+# Despues del cliente: condicion, vendedor, lista, transporte (los pone Tango), Observaciones y el primer Artículo.
+# El {AVISO}: por si Tango avisa algo del cliente.
+ENCABEZADO = "{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}"
 AVISO = "{AVISO}"
 MAX_RENGLONES = 60
 
@@ -82,22 +84,26 @@ def teclas(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "."
     return salida
 
 
-def teclas_encabezado(cliente: str, plantilla: str = ENCABEZADO) -> list[str]:
-    """Desde Talonario hasta el primer Artículo, cargando el cliente (la lista de precios la pone Tango: la del cliente)."""
+def teclas_encabezado(cliente: str, plantilla: str = ENCABEZADO, observaciones: str = "") -> list[str]:
+    """Desde Talonario hasta el primer Artículo, cargando el cliente (la lista de precios la pone Tango: la del
+    cliente) y las observaciones."""
     plantilla = validar_plantilla(plantilla, "{cliente}", ENCABEZADO)
     cliente = str(cliente or "").strip()
     if not cliente:
         raise RobotError("El cliente no está en Tango: cargá el encabezado a mano y destildá «Completar el cliente».")
-    return _partes(plantilla.replace("{cliente}", _escapar(cliente)))
+    observaciones = " ".join(str(observaciones or "").split())
+    return _partes(plantilla.replace("{cliente}", _escapar(cliente)).replace("{observaciones}", _escapar(observaciones)))
 
 
-# Trae Tango adelante, espera y tipea renglon por renglon. Antes de cada uno confirma que la ventana de
-# adelante sigue siendo la de cotizaciones (si no, sale con 4 y cuantos llego a escribir).
+# Muestra una ventanita arriba de todo (no le saca el foco a Tango) con el avance, trae Tango adelante y
+# tipea parte por parte. Antes de cada parte confirma que la ventana de adelante sigue siendo la de
+# cotizaciones (o el cartel «Atención», que acepta); si no, se detiene y lo dice en la ventanita.
 _SCRIPT = r"""
 param([string]$Archivo)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class VentanaHT {
@@ -107,13 +113,44 @@ public static class VentanaHT {
 }
 "@
 $datos = Get-Content -Raw -Encoding UTF8 $Archivo | ConvertFrom-Json
-function Salir($n, $motivo) { Write-Output "{""escritos"":$n,""error"":""$motivo""}"; exit 4 }
+$total = @($datos.renglones).Count
+
+# --- ventanita de avance (abajo a la derecha, siempre arriba)
+$f = New-Object Windows.Forms.Form
+$f.FormBorderStyle = "None"; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.StartPosition = "Manual"
+$f.BackColor = [Drawing.Color]::FromArgb(28, 28, 34); $f.Size = New-Object Drawing.Size(460, 150); $f.Opacity = 0.95
+$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$f.Location = New-Object Drawing.Point(($area.Right - 476), ($area.Bottom - 166))
+$titulo = New-Object Windows.Forms.Label
+$titulo.ForeColor = [Drawing.Color]::White; $titulo.Font = New-Object Drawing.Font("Segoe UI", 11, [Drawing.FontStyle]::Bold)
+$titulo.Location = New-Object Drawing.Point(16, 12); $titulo.Size = New-Object Drawing.Size(430, 24)
+$detalle = New-Object Windows.Forms.Label
+$detalle.ForeColor = [Drawing.Color]::FromArgb(210, 210, 220); $detalle.Font = New-Object Drawing.Font("Segoe UI", 10)
+$detalle.Location = New-Object Drawing.Point(16, 40); $detalle.Size = New-Object Drawing.Size(430, 44)
+$barra = New-Object Windows.Forms.ProgressBar
+$barra.Location = New-Object Drawing.Point(16, 90); $barra.Size = New-Object Drawing.Size(428, 14); $barra.Maximum = [Math]::Max(1, $total)
+$pie = New-Object Windows.Forms.Label
+$pie.ForeColor = [Drawing.Color]::FromArgb(160, 160, 175); $pie.Font = New-Object Drawing.Font("Segoe UI", 8.5)
+$pie.Location = New-Object Drawing.Point(16, 112); $pie.Size = New-Object Drawing.Size(430, 32)
+$pie.Text = "No toques el teclado. Para frenar, hacé clic en cualquier otra ventana."
+$f.Controls.AddRange([Windows.Forms.Control[]]@($titulo, $detalle, $barra, $pie))
+function Mostrar($t, $d) { $titulo.Text = $t; $detalle.Text = $d; $f.Refresh(); [Windows.Forms.Application]::DoEvents() }
+function Terminar($t, $d, $color, $salida, $codigo) {
+  $pie.Text = ""; $titulo.ForeColor = $color; Mostrar $t $d
+  Write-Output $salida
+  $fin = (Get-Date).AddSeconds(6); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+  $f.Close(); exit $codigo
+}
+$rojo = [Drawing.Color]::FromArgb(255, 120, 110); $verde = [Drawing.Color]::FromArgb(120, 220, 150)
+function Salir($n, $motivo) {
+  Terminar "Me detuve" "Se cambió de ventana. Escribí $n de $total renglones: revisá en Tango lo que quedó." $rojo "{""escritos"":$n,""error"":""$motivo""}" 4
+}
 function EnTango { return [VentanaHT]::Titulo().Contains($datos.titulo) }
 # Escribe las partes; entre una y otra, si Tango mostro un cartel («Atencion !»), lo acepta con Enter
 function Escribir($partes, $n) {
   for ($i = 0; $i -lt $partes.Count; $i++) {
     if ($i -gt 0) {
-      Start-Sleep -Milliseconds $datos.espera_aviso
+      $fin = (Get-Date).AddMilliseconds($datos.espera_aviso); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
       if (-not (EnTango)) {
         if ([VentanaHT]::Titulo().StartsWith($datos.aviso)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep -Milliseconds 300 }
         else { Salir $n "foco" }
@@ -121,29 +158,48 @@ function Escribir($partes, $n) {
     }
     if (-not (EnTango)) { Salir $n "foco" }
     if ($partes[$i]) { [System.Windows.Forms.SendKeys]::SendWait($partes[$i]) }
+    [Windows.Forms.Application]::DoEvents()
   }
 }
+
+$f.Show()
+Mostrar "Robot de cotizaciones" "Buscando la ventana de Tango…"
 $shell = New-Object -ComObject WScript.Shell
-if (-not $shell.AppActivate($datos.titulo_activar)) { Write-Output "{""escritos"":0,""error"":""ventana""}"; exit 3 }
+if (-not $shell.AppActivate($datos.titulo_activar)) {
+  Terminar "No encontré Tango" "Abrí Generación de cotizaciones y tocá Agregar." $rojo "{""escritos"":0,""error"":""ventana""}" 3
+}
 Start-Sleep -Milliseconds 700
 if (-not (EnTango)) { Salir 0 "foco" }
-if ($datos.encabezado) { Escribir @($datos.encabezado) 0; Start-Sleep -Milliseconds $datos.pausa }
-$n = 0
-foreach ($r in $datos.renglones) {
-  Escribir @($r) $n
-  $n++
+if ($datos.encabezado) {
+  Mostrar "Cargando el encabezado" $datos.texto_encabezado
+  Escribir @($datos.encabezado) 0
   Start-Sleep -Milliseconds $datos.pausa
 }
-Write-Output "{""escritos"":$n}"
+$n = 0
+foreach ($r in $datos.renglones) {
+  Mostrar ("Renglón " + ($n + 1) + " de " + $total) $datos.etiquetas[$n]
+  Escribir @($r) $n
+  $n++
+  $barra.Value = $n
+  Start-Sleep -Milliseconds $datos.pausa
+}
+Terminar "Listo: $n de $total renglones" ("Revisá en Tango que el subtotal sea " + $datos.subtotal + " y grabá.") $verde "{""escritos"":$n}" 0
 """
 
 
+def _etiqueta(r: dict) -> str:
+    desc = " ".join(str(r.get("descripcion") or "").split())[:40]
+    cant, precio = _numero(r.get("cantidad"), ","), _numero(r.get("precio"), ",")
+    return f"{r.get('codigo')} · {desc}\n{cant} × {precio}" + (f" (bonif. {_numero(r.get('bonificacion'), ',')} %)" if r.get("bonificacion") else "")
+
+
 def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = ".", pausa_ms: int = 500,
-             cliente: str | None = None, encabezado: str = ENCABEZADO, tiempo: int = 240) -> dict:
-    """Escribe en la ventana de cotizaciones de Tango el cliente (si viene; el cursor tiene que estar en
-    Talonario) y los renglones. Devuelve {"escritos": n, "total": n}."""
+             cliente: str | None = None, encabezado: str = ENCABEZADO, observaciones: str = "",
+             subtotal: str = "", tiempo: int = 300) -> dict:
+    """Escribe en la ventana de cotizaciones de Tango el cliente y las observaciones (si viene el cliente; el
+    cursor tiene que estar en Talonario) y los renglones, mostrando el avance. Devuelve {"escritos", "total"}."""
     lista = teclas(renglones, plantilla, decimal)
-    cabeza = teclas_encabezado(cliente, encabezado) if cliente is not None else None
+    cabeza = teclas_encabezado(cliente, encabezado, observaciones) if cliente is not None else None
     if os.name != "nt":
         raise RobotError("El robot solo funciona en Windows, en la PC donde está abierto Tango.")
     with tempfile.TemporaryDirectory(prefix="ht_robot_") as d:
@@ -151,7 +207,9 @@ def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "
         with open(archivo, "w", encoding="utf-8") as f:
             json.dump({"titulo": TITULO_VENTANA, "titulo_activar": "GENERACION DE COTIZACIONES - Tango", "aviso": "ATENCI",
                        "encabezado": cabeza, "renglones": lista, "pausa": max(100, min(int(pausa_ms), 3000)),
-                       "espera_aviso": 600}, f)
+                       "espera_aviso": 600, "etiquetas": [_etiqueta(r) for r in renglones], "subtotal": subtotal,
+                       "texto_encabezado": f"Cliente {cliente}" + (f"\nObservaciones: {observaciones[:60]}" if observaciones else "")},
+                      f, ensure_ascii=False)
         with open(ps, "w", encoding="utf-8-sig") as f:
             f.write(_SCRIPT)
         try:

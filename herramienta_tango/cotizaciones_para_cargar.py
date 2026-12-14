@@ -158,6 +158,7 @@ class CotizacionesParaCargar:
                            "bonificacion": round(bonif, 2), "importe": importe, "nota": _txt(r.get("nota"), 200)})
         return {"cliente": {"codigo": codigo, "nombre": nombre}, "moneda": moneda, "vigencia": vigencia,
                 "orden_compra": _txt(datos.get("orden_compra"), 40),
+                "observaciones": _txt(datos.get("observaciones"), MAX_TEXTO),     # van al campo Observaciones de Tango
                 "notas": str(datos.get("notas") or "").strip()[:MAX_NOTAS],
                 "renglones": salida, "total": round(sum(r["importe"] for r in salida), 2)}
 

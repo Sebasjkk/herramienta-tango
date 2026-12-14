@@ -36,7 +36,7 @@ PDF = ocr([
     [(300, "3"), (420, "2"), (560, "9999999"), (750, "Repuesto que no está"), (1500, "1.296,00"), (1750, "2.592,00")],
     [(300, "4"), (420, "1"), (560, "1001727"), (750, "SEAL 9MP"), (1500, "187.76"), (1750, "187,76")],   # el OCR leyo un punto
     [(1750, "3.196,48")],
-    [(285, "Nota: FC $ con leyenda")],
+    [(285, "Nota: FC $ con leyenda de ajuste NC o ND")],
 ])
 
 
@@ -57,6 +57,7 @@ class TestLeerPdf(unittest.TestCase):
         self.assertEqual((r["numero"], r["fecha"], r["cliente"], r["contacto"]), ("BA3208", "2026-10-26", "TALLER EJEMPLO S.R.L.", "Claudio"))
         self.assertEqual((r["vigencia"], r["moneda"]), ("2099-11-15", "US$"))
         self.assertIn("Forma de pago: echeq 30 Días FF.", r["condiciones"])
+        self.assertEqual(r["observaciones"], "FC $ con leyenda de ajuste NC o ND")
         self.assertEqual([(x["sap"], x["cantidad"], x["precio"], x["total"]) for x in r["renglones"]],
                          [("1018636", 7.26, 47.0, 341.22), ("1000359", 25.0, 3.02, 75.5),
                           ("9999999", 2.0, 1296.0, 2592.0), ("1001727", 1.0, 187.76, 187.76)])
@@ -90,6 +91,7 @@ class TestParaCargar(unittest.TestCase):
         r = cp.para_cargar(cp.armar(PDF), Servicio())
         self.assertEqual(r["cliente"], {"codigo": "TALLER", "nombre": "TALLER EJEMPLO SRL"})
         self.assertEqual((r["moneda"], r["vigencia"], r["orden_compra"]), ("US$", "2099-11-15", "BA3208"))
+        self.assertEqual(r["observaciones"], "FC $ con leyenda de ajuste NC o ND")
         self.assertEqual([x["codigo"] for x in r["renglones"]], ["1018636", "1000359", "", "0001001727"])
         self.assertEqual(r["renglones"][0]["descripcion"], "METCO 8234 POLVO")              # la de Tango
         self.assertEqual(r["renglones"][3]["descripcion"], "SEAL PACKAGE 9MP")
@@ -133,8 +135,10 @@ class TestRobot(unittest.TestCase):
                          [["X{TAB}1,5{TAB}2"]])
 
     def test_encabezado(self):
-        # 5 Enter desde Talonario hasta el cliente; despues de elegirlo, 6 Enter hasta el primer Artículo
-        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 5}"])
+        # 5 Enter desde Talonario hasta el cliente; despues de elegirlo, 4 hasta Observaciones y 1 mas hasta el primer Artículo
+        self.assertEqual(rt.teclas_encabezado("SCIPIO", observaciones="FC $ con leyenda (NC)"),
+                         ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 4}FC $ con leyenda {(}NC{)}{ENTER}"])
+        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 4}{ENTER}"])
         with self.assertRaises(rt.RobotError):
             rt.teclas_encabezado("")
         with self.assertRaises(rt.RobotError):

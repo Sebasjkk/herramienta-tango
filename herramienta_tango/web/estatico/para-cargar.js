@@ -133,7 +133,10 @@
       const lOc = el("label", "c"); lOc.append(el("span", "", "Referencia del cliente"));
       const iOc = el("input"); iOc.maxLength = 40; iOc.placeholder = "Pedido de cotización, mail…"; iOc.value = previa ? previa.orden_compra || "" : "";
       lOc.append(iOc);
-      fila.append(lCli, lMon, lVig, lOc);
+      const lObs = el("label", "c ancho"); lObs.append(el("span", "", "Observaciones (van al campo Observaciones de Tango)"));
+      const iObs = el("input"); iObs.maxLength = 120; iObs.placeholder = "FC $ con leyenda de ajuste NC o ND"; iObs.value = previa ? previa.observaciones || "" : "";
+      lObs.append(iObs);
+      fila.append(lCli, lMon, lVig, lOc, lObs);
 
       // Renglones
       const tabla = el("table", "pc-ren");
@@ -207,7 +210,7 @@
         const renglones = filas.filter(x => x.art.value.trim() || x.cant.value).map(x => ({
           codigo: x.codigo, descripcion: x.codigo ? x.descripcion : x.art.value.trim(),
           cantidad: x.cant.value, precio: x.precio.value, bonificacion: x.bonif.value }));
-        const datos = { cliente: cli, moneda: sMon.value, vigencia: iVig.value, orden_compra: iOc.value, notas: tNot.value, renglones };
+        const datos = { cliente: cli, moneda: sMon.value, vigencia: iVig.value, orden_compra: iOc.value, observaciones: iObs.value, notas: tNot.value, renglones };
         err.hidden = true; si.disabled = true;
         try {
           const r = (await HT.escribir(RUTA + "/guardar", { id: editando ? previa.id : null, datos })).datos;
@@ -258,15 +261,17 @@
         pasos.replaceChildren();
         if (chk.checked) {
           pasos.append(el("li", "", "En Tango abrí Generación de cotizaciones y tocá Agregar (el cursor queda en Talonario). No toques nada más."));
-          pasos.append(el("li", "", `Tocá «Escribir». Tango pasa adelante y se carga el cliente ${c.cliente.codigo} (Tango pone su lista de precios) y los ${c.renglones.length} renglones. No toques el teclado ni el mouse hasta que termine.`));
+          pasos.append(el("li", "", `Tocá «Escribir». Tango pasa adelante y se carga el cliente ${c.cliente.codigo} (Tango pone su lista de precios)`
+            + (c.observaciones ? ", las observaciones" : "") + ` y los ${c.renglones.length} renglones. Abajo a la derecha aparece una ventanita con el avance. `
+            + "No toques el teclado ni el mouse hasta que termine (para frenarlo, hacé clic en otra ventana)."));
         } else {
           pasos.append(el("li", "", "En Tango abrí Generación de cotizaciones, tocá Agregar y completá el encabezado (cliente, moneda)."));
           pasos.append(el("li", "", "Dejá el cursor en la columna Artículo del primer renglón."));
-          pasos.append(el("li", "", `Tocá «Escribir»: se escriben los ${c.renglones.length} renglones. No toques el teclado ni el mouse hasta que termine.`));
+          pasos.append(el("li", "", `Tocá «Escribir»: se escriben los ${c.renglones.length} renglones, con el avance en una ventanita abajo a la derecha. No toques el teclado ni el mouse hasta que termine.`));
         }
         const rev = el("li"); rev.append("Revisá la moneda (", el("b", "", c.moneda === "US$" ? "extranjera, dólares" : "corriente, pesos"), ")",
           c.vigencia ? ", la vigencia (" : "", c.vigencia ? el("b", "", fecha(c.vigencia)) : "", c.vigencia ? ")" : "",
-          c.orden_compra ? `, poné en Observaciones la referencia ${c.orden_compra}` : "",
+          !chk.checked && c.observaciones ? `, poné en Observaciones «${c.observaciones}»` : "",
           ` y que el subtotal sea ${moneda(c.moneda)}${fmtPrecio.format(c.total)}. Grabá en Tango.`);
         pasos.append(rev);
       }
@@ -279,7 +284,7 @@
       const opc = { robot_encabezado_teclas: "", robot_cotizacion_teclas: "", robot_decimal: ".", robot_pausa_ms: 500 };
       const iE = el("input"); const iT = el("input"); const iD = el("input"); iD.maxLength = 1; const iP = el("input"); iP.inputMode = "numeric";
       const lab = (t, i) => { const l = el("label", "c"); l.append(el("span", "", t), i); return l; };
-      det.append(el("p", "nota", "{cliente}, {codigo}, {cantidad}, {precio} y {bonificacion} se reemplazan; {ENTER} y {TAB} son esas teclas "
+      det.append(el("p", "nota", "{cliente}, {observaciones}, {codigo}, {cantidad}, {precio} y {bonificacion} se reemplazan; {ENTER} y {TAB} son esas teclas "
         + "({ENTER 5}: cinco veces); {AVISO} acepta el cartel «Atención» de Tango si aparece. Probá primero con una cotización de un renglón."),
         lab("Teclas del encabezado (desde Talonario)", iE), lab("Teclas por renglón", iT), lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP));
       const gAj = el("button", "boton chico", "Guardar ajustes"); gAj.type = "button"; det.append(gAj);
@@ -300,7 +305,8 @@
         e.preventDefault(); ok.disabled = true; error("");
         ok.textContent = "Escribiendo…";
         try {
-          const r = (await HT.escribir("/api/robot/cotizacion", { renglones: c.renglones, con_cliente: chk.checked, cliente: c.cliente.codigo })).datos;
+          const r = (await HT.escribir("/api/robot/cotizacion", { renglones: c.renglones, con_cliente: chk.checked, cliente: c.cliente.codigo,
+            observaciones: c.observaciones || "", subtotal: moneda(c.moneda) + fmtPrecio.format(c.total) })).datos;
           cerrar();
           HT.avisar(`Listo: ${r.escritos} renglones escritos en Tango. Revisá y grabá allá.`);
           marcarCargada(c, cotsTango);
@@ -360,6 +366,7 @@
     dato("Moneda", c.moneda === "US$" ? "Dólares" : "Pesos");
     dato("Vigencia", c.vigencia ? fecha(c.vigencia) : "");
     dato("Referencia", c.orden_compra);
+    dato("Observaciones", c.observaciones);
     cu.append(datos);
     const t = el("table", "tabla"); const th = el("tr");
     for (const [x, cl] of [["Código", ""], ["Descripción", ""], ["Cantidad", "der"], ["Precio unit.", "der"], ["Bonif.", "der"], ["Importe", "der"]]) th.append(el("th", cl, x));
