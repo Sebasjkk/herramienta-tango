@@ -164,6 +164,14 @@ class TestSapEnCero(unittest.TestCase):
         self.assertIn("Precios No Incluyen I.V.A.", r["condiciones"])
         self.assertEqual([(x["sap"], x["descripcion"]) for x in r["renglones"]], [("", "UNIT 5P-II THERMOSPRAY GUN")])
 
+    def test_lo_que_lee_mal_el_ocr(self):
+        # el OCR de Windows lee el «0» como «O», o no lo ve
+        for sap in ("O", "", "—"):
+            filas = [[(300, "Item"), (420, "Cant."), (560, "SAP"), (900, "Description"), (1500, "Unit Price")],
+                     [(300, "1"), (420, "1")] + ([(560, sap)] if sap else []) + [(700, "UNIT 5P-II THERMOSPRAY GUN"), (1500, "9620,00"), (1750, "9620,00")]]
+            r = cp.armar(ocr(filas))
+            self.assertEqual([(x["sap"], x["descripcion"], x["total"]) for x in r["renglones"]], [("", "UNIT 5P-II THERMOSPRAY GUN", 9620.0)], sap)
+
     def test_duplicado_no_se_elige_solo(self):
         r = cp.para_cargar(cp.armar(SAP_CERO), self.servicio(False))
         self.assertEqual(r["renglones"][0]["codigo"], "")

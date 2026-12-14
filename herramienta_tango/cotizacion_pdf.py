@@ -116,14 +116,12 @@ def _renglon(toks: list[str], con_sap: bool = True) -> dict | None:
     unidad = ""
     if k < len(toks) and toks[k].upper().strip(".") in UNIDADES:
         unidad, k = toks[k].upper().strip("."), k + 1
-    if con_sap and k < len(toks) and re.fullmatch(r"0+|-+|S/?N|N/?A", toks[k].upper()):
-        sap, k = "", k + 1           # la columna SAP vino vacia («0», «-»): se busca por descripcion
-    elif con_sap:
-        if k >= len(toks) or not _es_sap(toks[k]):
-            return None
+    if con_sap and k < len(toks) and re.fullmatch(r"[0O]+|[-—_.]+|S/?N|N/?A", toks[k].upper()):
+        sap, k = "", k + 1           # la columna SAP vino vacia («0», «-»; el OCR lee el 0 como O): por descripcion
+    elif con_sap and k < len(toks) and _es_sap(toks[k]):
         sap, k = toks[k], k + 1
     else:
-        sap = ""
+        sap = ""                     # sin SAP (o el OCR no lo leyo): se busca por descripcion
     precios, totales = numero_es(toks[-2]), numero_es(toks[-1])
     if not precios or not totales or len(toks) - 2 <= k:
         return None
