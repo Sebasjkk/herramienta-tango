@@ -47,7 +47,8 @@ class Servicio:
 
     def articulos(self):
         return [NS(codigo="1018636", descripcion="METCO 8234 POLVO"), NS(codigo="1000359", descripcion="O-RING VITON"),
-                NS(codigo="1001727", descripcion="SEAL PACKAGE 9MP")], 0
+                NS(codigo="0001001727", descripcion="SEAL PACKAGE 9MP", perfil="A"),          # con ceros adelante
+                NS(codigo="1001727", descripcion="NO USAR SEAL", perfil="N")], 0                 # el duplicado inhabilitado
 
 
 class TestLeerPdf(unittest.TestCase):
@@ -89,8 +90,9 @@ class TestParaCargar(unittest.TestCase):
         r = cp.para_cargar(cp.armar(PDF), Servicio())
         self.assertEqual(r["cliente"], {"codigo": "TALLER", "nombre": "TALLER EJEMPLO SRL"})
         self.assertEqual((r["moneda"], r["vigencia"], r["orden_compra"]), ("US$", "2099-11-15", "BA3208"))
-        self.assertEqual([x["codigo"] for x in r["renglones"]], ["1018636", "1000359", "", "1001727"])
+        self.assertEqual([x["codigo"] for x in r["renglones"]], ["1018636", "1000359", "", "0001001727"])
         self.assertEqual(r["renglones"][0]["descripcion"], "METCO 8234 POLVO")              # la de Tango
+        self.assertEqual(r["renglones"][3]["descripcion"], "SEAL PACKAGE 9MP")
         self.assertEqual(r["renglones"][2]["descripcion"], "9999999 Repuesto que no está")  # sin codigo, con el SAP
         self.assertEqual(r["total_pdf"], 3196.48)
         self.assertTrue(r["notas"].startswith("Cotización BA3208 hecha fuera de Tango el 26/10/2026."))

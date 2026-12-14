@@ -26,6 +26,7 @@ import re
 import unicodedata
 from datetime import date
 
+from .duplicados import inhabilitado
 from .invoice_ocr import _filas
 
 MESES = {m: i for i, m in enumerate(("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -239,9 +240,15 @@ def para_cargar(leida: dict, servicio) -> dict:
     avisos = list(leida["avisos"])
     try:
         clientes = servicio.clientes()[0]
-        articulos = {a.codigo.upper(): a for a in servicio.articulos()[0]}
+        # sin los inhabilitados (los duplicados con «NO USAR»)
+        todos = [a for a in servicio.articulos()[0] if not inhabilitado(getattr(a, "perfil", ""), a.descripcion or "")]
+        articulos = {a.codigo.upper(): a for a in todos}
+        # En Tango hay codigos con ceros adelante (0001056405) y el PDF trae el SAP sin ellos (1056405)
+        sin_ceros: dict[str, list] = {}
+        for a in todos:
+            sin_ceros.setdefault(a.codigo.upper().lstrip("0"), []).append(a)
     except Exception as e:      # sin Tango: se arma igual, sin codigos
-        clientes, articulos = [], None
+        clientes, articulos, sin_ceros = [], None, {}
         avisos.append(f"No pude consultar Tango ({e}): elegí el cliente y los artículos a mano.")
     cli = {"codigo": "", "nombre": leida["cliente"]}
     if clientes:
@@ -256,9 +263,16 @@ def para_cargar(leida: dict, servicio) -> dict:
     for x in leida["renglones"]:
         a = None
         if articulos is not None:
-            a = articulos.get(x["sap"].upper()) or articulos.get(x["sap"].upper().lstrip("0"))
+            a = articulos.get(x["sap"].upper())
             if not a:
-                avisos.append(f"Renglón {x['item']}: el SAP {x['sap']} no está en Tango (queda sin código).")
+                parecidos = sin_ceros.get(x["sap"].upper().lstrip("0"), [])
+                if len(parecidos) == 1:
+                    a = parecidos[0]
+                elif parecidos:
+                    avisos.append(f"Renglón {x['item']}: el SAP {x['sap']} está en Tango como "
+                                  + " y ".join(p.codigo for p in parecidos) + ": elegí cuál.")
+                else:
+                    avisos.append(f"Renglón {x['item']}: el SAP {x['sap']} no está en Tango (queda sin código).")
         renglones.append({"codigo": a.codigo if a else "",
                           "descripcion": a.descripcion if a else f"{x['sap']} {x['descripcion']}".strip(),
                           "cantidad": x["cantidad"], "precio": x["precio"], "bonificacion": 0})
