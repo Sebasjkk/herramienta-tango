@@ -16,6 +16,7 @@
   .gen .filtros { margin: 0 0 12px; flex-wrap: wrap; }
   .fila-sap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .fila-sap .campo { flex: 0 1 260px; min-width: 0; }
+  @media (max-width: 599px) { .fila-sap .campo, .fila-sap .campo.ancho { flex: 1 1 100%; } }
   .regla { font-size: .88rem; color: var(--plomo); margin: 10px 2px 0; }
   .resultado { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--linea); }
   .resultado[hidden] { display: none; }
@@ -28,6 +29,9 @@
   .existentes ul { margin: 6px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; font-size: .9rem; }
   .existentes li { overflow-wrap: anywhere; }
   .existentes a { color: inherit; font-family: var(--mono); }
+  .gen .bajada { font-size: .88rem; color: var(--plomo); margin: -4px 0 12px; }
+  .fila-sap .campo.ancho { flex: 1 1 320px; }
+  .estado-sap { margin: 0 0 8px; }
   .reglas { padding: 16px; }
   .reglas .tabla td { vertical-align: top; }
   .reglas .tabla .cod { font-family: var(--mono); white-space: nowrap; }
@@ -44,8 +48,18 @@
           <div class="datos"><span id="estado">Consultando…</span></div>
         </div>
       </header>
+      <section class="tarjeta gen" aria-labelledby="t-sap">
+        <h2 id="t-sap">Con el SAP del proveedor</h2>
+        <p class="bajada">Si el SAP ya lo usa otro artículo no se puede repetir: se propone el SAP con una letra al final.</p>
+        <form class="fila-sap" id="form-sap">
+          <input class="campo" id="sap" type="text" autocomplete="off" spellcheck="false" maxlength="15" placeholder="SAP (ej. 1041234)" aria-label="SAP del proveedor" style="text-transform: uppercase">
+          <input class="campo ancho" id="desc" type="text" autocomplete="off" maxlength="30" placeholder="Descripción (opcional, para ver si ya existe)" aria-label="Descripción">
+          <button type="submit" class="boton primario" id="verificar">Verificar</button>
+        </form>
+        <div class="resultado" id="resultado-sap" hidden></div>
+      </section>
       <section class="tarjeta gen" aria-labelledby="t-gen">
-        <h2 id="t-gen">Código para un producto propio</h2>
+        <h2 id="t-gen">Producto propio, sin SAP del proveedor</h2>
         <div class="filtros" id="familias" role="group" aria-label="Familia"></div>
         <form class="fila-sap" id="form">
           <input class="campo" id="medida" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" hidden>
@@ -55,10 +69,10 @@
         <div class="resultado" id="resultado" hidden></div>
       </section>
       <section class="tarjeta reglas" aria-labelledby="t-reglas">
-        <h2 id="t-reglas">Reglas por familia</h2>
+        <h2 id="t-reglas">Cómo se arma el código</h2>
         <div id="reglas"></div>
       </section>
-      <p class="pie">Los productos de Metco traen su SAP del proveedor; los propios llevan un número de 7 cifras dentro del rango de su familia, como en el Inventario Metco. El código propuesto es el primero libre mirando los artículos de Tango (solo lectura): no da de alta nada hasta que lo uses en «Nuevo artículo».</p>
+      <p class="pie">Se compara con los artículos de Tango (solo lectura), contando 03000200 igual que 3000200. Las letras siguen después de la última usada (no se rellenan huecos) y no se usan la I ni la O. No se da de alta nada hasta que lo confirmes en «Nuevo artículo», que tampoco deja repetir un código.</p>
     </div>
   </div>
 </div>
@@ -76,11 +90,11 @@
   async function cargar() {
     try {
       familias = (await pedir("/api/articulos/sap", true)).datos.familias;
-      $("estado").textContent = familias.length + " familias";
+      $("estado").textContent = "";
       dibujarFamilias(); dibujarReglas();
     } catch (e) {
       $("estado").textContent = "Sin datos";
-      document.querySelector(".gen").replaceChildren(cajaError(e, cargar));
+      $("familias").closest(".gen").replaceChildren(cajaError(e, cargar));
     }
   }
 
@@ -110,6 +124,48 @@
     else if (f && med.hidden && !inicio) proponer();
   }
 
+  function acciones(codigo, desc) {
+    const acc = el("div", "acciones");
+    const copiar = el("button", "boton", "Copiar"); copiar.type = "button";
+    copiar.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(codigo); HT.avisar("Código copiado"); }
+      catch { prompt("Copiá el código:", codigo); }
+    });
+    const alta = el("a", "boton primario", "Dar de alta con este código");
+    alta.href = "/buscar?nuevo=" + encodeURIComponent(codigo) + (desc ? "&desc=" + encodeURIComponent(desc) : "");
+    acc.append(copiar, alta);
+    return acc;
+  }
+  const linkArt = a => { const l = el("a", "", a.codigo); l.href = "/buscar?art=" + encodeURIComponent(a.codigo); return l; };
+  function listaArts(titulo, arts) {
+    const ex = el("details", "existentes"); ex.append(el("summary", "", titulo));
+    const ul = el("ul");
+    for (const a of arts) { const li = el("li"); li.append(linkArt(a), " · " + (a.descripcion || "")); ul.append(li); }
+    ex.append(ul); return ex;
+  }
+
+  async function verificar() {
+    const sap = $("sap").value.trim(); const desc = $("desc").value.trim();
+    if (!sap) { $("sap").focus(); return; }
+    const res = $("resultado-sap"); const b = $("verificar");
+    b.disabled = true; b.textContent = "Buscando…";
+    try {
+      const r = (await pedir("/api/articulos/sap?codigo=" + encodeURIComponent(sap) + (desc ? "&descripcion=" + encodeURIComponent(desc) : ""), true)).datos;
+      const partes = [];
+      const est = el("p", "estado-sap");
+      if (r.libre) est.append(el("span", "etiqueta-estado e-cumplido", "Libre"));
+      else est.append(el("span", "etiqueta-estado e-atrasado", "Ocupado"), " " + r.pedido + " ya lo usa ", linkArt(r.ocupado_por), " · " + r.ocupado_por.descripcion);
+      partes.push(est);
+      const fila = el("div", "codigo-fila"); fila.append(el("span", "codigo-sap", r.codigo), acciones(r.codigo, desc));
+      partes.push(fila, el("p", "como", r.como));
+      if (r.parecidos.length) partes.push(el("p", "aviso-sap", "Ya hay un artículo con la misma descripción: "
+        + r.parecidos.map(a => `${a.codigo} (${a.descripcion})`).join(", ") + ". Fijate si no es el mismo producto."));
+      if (r.variantes.length) partes.push(listaArts(`Códigos de este SAP que ya están en Tango (${r.variantes.length})`, r.variantes));
+      res.replaceChildren(...partes);
+    } catch (e) { res.replaceChildren(el("p", "mensaje-error", textoError(e))); }
+    finally { res.hidden = false; b.disabled = false; b.textContent = "Verificar"; }
+  }
+
   async function proponer() {
     const f = actual(); if (!f) return;
     const med = $("medida");
@@ -119,29 +175,10 @@
     try {
       const q = "familia=" + encodeURIComponent(f.id) + (med.hidden ? "" : "&medida=" + encodeURIComponent(med.value.trim()));
       const r = (await pedir("/api/articulos/sap?" + q, true)).datos;
-      const fila = el("div", "codigo-fila");
-      const acc = el("div", "acciones");
-      const copiar = el("button", "boton", "Copiar"); copiar.type = "button";
-      copiar.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(r.codigo); HT.avisar("Código copiado"); }
-        catch { prompt("Copiá el código:", r.codigo); }
-      });
-      const alta = el("a", "boton primario", "Dar de alta con este código");
-      alta.href = "/buscar?nuevo=" + encodeURIComponent(r.codigo);
-      acc.append(copiar, alta);
-      fila.append(el("span", "codigo-sap", r.codigo), acc);
+      const fila = el("div", "codigo-fila"); fila.append(el("span", "codigo-sap", r.codigo), acciones(r.codigo));
       const partes = [fila, el("p", "como", r.como)];
       if (r.aviso) partes.push(el("p", "aviso-sap", r.aviso));
-      if (r.existentes.length) {
-        const ex = el("details", "existentes");
-        ex.append(el("summary", "", `Ya hay ${r.existentes.length} en la familia`));
-        const ul = el("ul");
-        for (const a of r.existentes) {
-          const li = el("li"); const l = el("a", "", a.codigo); l.href = "/buscar?art=" + encodeURIComponent(a.codigo);
-          li.append(l, " · " + (a.descripcion || "")); ul.append(li);
-        }
-        ex.append(ul); partes.push(ex);
-      }
+      if (r.existentes.length) partes.push(listaArts(`Ya hay ${r.existentes.length} en la familia`, r.existentes));
       res.replaceChildren(...partes);
     } catch (e) {
       res.replaceChildren(el("p", "mensaje-error", textoError(e)));
@@ -153,9 +190,12 @@
   function dibujarReglas() {
     const t = el("table", "tabla");
     const th = el("thead"); const tr = el("tr");
-    for (const c of ["Familia", "Regla"]) tr.append(el("th", "", c));
+    for (const c of ["Caso", "Regla"]) tr.append(el("th", "", c));
     th.append(tr);
     const tb = el("tbody");
+    const sapRegla = el("tr"); sapRegla.append(el("td", "", "Con SAP del proveedor"),
+      el("td", "", "El SAP tal cual. Si ya está usado: el SAP + la letra siguiente a la última usada (1041234 → 1041234A → 1041234B…)."));
+    tb.append(sapRegla);
     for (const f of familias) { const r = el("tr"); r.append(el("td", "", f.nombre), el("td", "", f.regla)); tb.append(r); }
     t.append(th, tb);
     const env = el("div", "tabla-envoltura"); env.append(t);
@@ -163,6 +203,7 @@
   }
 
   $("form").addEventListener("submit", e => { e.preventDefault(); proponer(); });
+  $("form-sap").addEventListener("submit", e => { e.preventDefault(); verificar(); });
   cargar();
 })();
 </script>

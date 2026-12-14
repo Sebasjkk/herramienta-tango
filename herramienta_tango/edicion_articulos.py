@@ -26,6 +26,7 @@ import threading
 from datetime import date
 
 from . import config
+from .duplicados import clave_codigo
 from .edicion_clientes import _txt, _valor
 from .precios import PedidoInvalido, RegistroCambios
 from .tango import TangoError, procesos
@@ -181,6 +182,11 @@ class EditorArticulos:
         with self._lock:
             if self._por_codigo(codigo):
                 raise PedidoInvalido(f"Ya hay un artículo con el código {codigo}.")
+            igual = next((c for c in (_txt(a.get("COD_STA11")).upper() for a in self._c.listar(procesos.ARTICULOS))
+                          if c and clave_codigo(c) == clave_codigo(codigo)), None)
+            if igual:
+                raise PedidoInvalido(f"Ya hay un artículo con el código {igual}, que es el mismo que {codigo} "
+                                     "con ceros adelante. Generá otro en Importaciones › Generar SAP.")
             modelo = self._por_codigo(cod_modelo)
             if not modelo:
                 raise PedidoInvalido(f"No encuentro el artículo {cod_modelo} para copiar su configuración.")

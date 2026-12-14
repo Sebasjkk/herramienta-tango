@@ -114,6 +114,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/<id>/campos   datos de la ficha del articulo que se pueden modificar
     POST /api/articulos/modificar    {"id": n, "cambios": {"COD_BARRA": "..."}}  copia en cambios_articulos.jsonl
     GET /api/articulos/nuevo?modelo=<id>  campos del alta (copia la configuracion del modelo)
+    GET /api/articulos/sap?codigo=&descripcion=  ¿el SAP esta libre? si no, SAP + letra (saps.verificar)
     GET /api/articulos/sap?familia=&medida=  SAP propuesto para un producto propio (saps.py); sin familia, las familias
     POST /api/articulos/crear        {"datos": {"COD_STA11": "...", "MODELO": "codigo", "DESCRIPCIO": "...", ...}}
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
@@ -878,6 +879,11 @@ def ruta_variable(contexto, ruta: str):
         def sap_propuesto(qs, f):
             from .. import saps
             fam = (qs.get("familia") or [""])[0]
+            cod = (qs.get("codigo") or [""])[0]
+            if cod:
+                arts, momento = contexto.servicio().articulos()
+                return saps.verificar(cod, [(a.codigo, a.descripcion) for a in arts],
+                                      (qs.get("descripcion") or [""])[0]), momento
             if not fam:
                 return {"familias": saps.familias()}, time.time()
             arts, momento = contexto.servicio().articulos()
