@@ -33,7 +33,9 @@ TITULO_VENTANA = "GENERACION DE COTIZACIONES"
 PLANTILLA = "{codigo}{ENTER}{AVISO}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}{ENTER}"
 # Despues del cliente: condicion, vendedor, lista, transporte (los pone Tango), Observaciones y el primer Artículo.
 # El {AVISO}: por si Tango avisa algo del cliente.
-ENCABEZADO = "{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}"
+# Con el codigo de cliente vacio, un Enter abre el buscador de clientes («Buscar»): si aparece antes de escribir
+# el cliente, se cierra con Esc y se sigue; si aparece despues, Tango no encontro el cliente y el robot se detiene.
+ENCABEZADO = "{ENTER 4}{AVISO}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}"
 AVISO = "{AVISO}"
 MAX_RENGLONES = 60
 
@@ -82,6 +84,11 @@ def teclas(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "."
                    "precio": _numero(r.get("precio"), decimal), "bonificacion": _numero(r.get("bonificacion"), decimal)}
         salida.append(_partes(re.sub(r"\{(codigo|cantidad|precio|bonificacion)\}", lambda m: valores[m.group(1)], plantilla)))
     return salida
+
+
+def parte_del_cliente(plantilla: str = ENCABEZADO) -> int:
+    """En que parte del encabezado (cortado por {AVISO}) se escribe el cliente."""
+    return next(i for i, p in enumerate(_partes(validar_plantilla(plantilla, "{cliente}", ENCABEZADO))) if "{cliente}" in p)
 
 
 def teclas_encabezado(cliente: str, plantilla: str = ENCABEZADO, observaciones: str = "") -> list[str]:
@@ -143,16 +150,24 @@ function Terminar($t, $d, $color, $salida, $codigo) {
 }
 $rojo = [Drawing.Color]::FromArgb(255, 120, 110); $verde = [Drawing.Color]::FromArgb(120, 220, 150)
 function Salir($n, $motivo) {
-  Terminar "Me detuve" "Se cambió de ventana. Escribí $n de $total renglones: revisá en Tango lo que quedó." $rojo "{""escritos"":$n,""error"":""$motivo""}" 4
+  $texto = "Se cambió de ventana. Escribí $n de $total renglones: revisá en Tango lo que quedó."
+  if ($motivo -eq "cliente") { $texto = "Tango no encontró el cliente " + $datos.cliente + " (abrió el buscador). Revisá el código." }
+  Terminar "Me detuve" $texto $rojo "{""escritos"":$n,""error"":""$motivo""}" 4
 }
 function EnTango { return [VentanaHT]::Titulo().Contains($datos.titulo) }
-# Escribe las partes; entre una y otra, si Tango mostro un cartel («Atencion !»), lo acepta con Enter
-function Escribir($partes, $n) {
+# Escribe las partes; entre una y otra, si Tango mostro un cartel («Atencion !»), lo acepta con Enter. Si abrio
+# el buscador de clientes: antes de escribir el cliente se cierra con Esc y se sigue; despues, no lo encontro.
+function Escribir($partes, $n, $parteCliente) {
   for ($i = 0; $i -lt $partes.Count; $i++) {
     if ($i -gt 0) {
       $fin = (Get-Date).AddMilliseconds($datos.espera_aviso); while ((Get-Date) -lt $fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
       if (-not (EnTango)) {
-        if ([VentanaHT]::Titulo().StartsWith($datos.aviso)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep -Milliseconds 300 }
+        $t = [VentanaHT]::Titulo()
+        if ($t.StartsWith($datos.aviso)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep -Milliseconds 300 }
+        elseif ($t.StartsWith("BUSCAR") -and $parteCliente -ge 0) {
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 400
+          if ($i -gt $parteCliente) { Salir $n "cliente" }
+        }
         else { Salir $n "foco" }
       }
     }
@@ -172,13 +187,13 @@ Start-Sleep -Milliseconds 700
 if (-not (EnTango)) { Salir 0 "foco" }
 if ($datos.encabezado) {
   Mostrar "Cargando el encabezado" $datos.texto_encabezado
-  Escribir @($datos.encabezado) 0
+  Escribir @($datos.encabezado) 0 $datos.parte_cliente
   Start-Sleep -Milliseconds $datos.pausa
 }
 $n = 0
 foreach ($r in $datos.renglones) {
   Mostrar ("Renglón " + ($n + 1) + " de " + $total) $datos.etiquetas[$n]
-  Escribir @($r) $n
+  Escribir @($r) $n -1
   $n++
   $barra.Value = $n
   Start-Sleep -Milliseconds $datos.pausa
@@ -206,7 +221,8 @@ def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "
         archivo, ps = os.path.join(d, "renglones.json"), os.path.join(d, "robot.ps1")
         with open(archivo, "w", encoding="utf-8") as f:
             json.dump({"titulo": TITULO_VENTANA, "titulo_activar": "GENERACION DE COTIZACIONES - Tango", "aviso": "ATENCI",
-                       "encabezado": cabeza, "renglones": lista, "pausa": max(100, min(int(pausa_ms), 3000)),
+                       "encabezado": cabeza, "cliente": cliente or "",
+                       "parte_cliente": parte_del_cliente(encabezado) if cabeza else -1, "renglones": lista, "pausa": max(100, min(int(pausa_ms), 3000)),
                        "espera_aviso": 600, "etiquetas": [_etiqueta(r) for r in renglones], "subtotal": subtotal,
                        "texto_encabezado": f"Cliente {cliente}" + (f"\nObservaciones: {observaciones[:60]}" if observaciones else "")},
                       f, ensure_ascii=False)
@@ -227,6 +243,9 @@ def escribir(renglones: list[dict], plantilla: str = PLANTILLA, decimal: str = "
     if r.get("error") == "ventana":
         raise RobotError("No encontré abierta la ventana «Generación de cotizaciones» de Tango en esta PC. "
                          "Abrila y tocá Agregar.")
+    if r.get("error") == "cliente":
+        raise RobotError(f"Tango no encontró el cliente {cliente} (abrió el buscador de clientes). Revisá el código del "
+                         "cliente en la cotización, cerrá la cotización en Tango sin grabar y volvé a probar.")
     if r.get("error") == "foco":
         raise RobotError(f"Se cambió de ventana mientras escribía: me detuve después de {r.get('escritos', 0)} "
                          f"de {len(lista)} renglones. Revisá en Tango lo que quedó.")

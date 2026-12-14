@@ -233,10 +233,13 @@ class TestRobot(unittest.TestCase):
                          [["X{TAB}1,5{TAB}2"]])
 
     def test_encabezado(self):
-        # 5 Enter desde Talonario hasta el cliente; despues de elegirlo, 4 hasta Observaciones y 1 mas hasta el primer Artículo
+        # 4 Enter desde Talonario hasta el codigo de cliente (si Tango abre el buscador se cierra con Esc); despues de
+        # elegirlo, 4 hasta Observaciones y 1 mas hasta el primer Artículo
         self.assertEqual(rt.teclas_encabezado("SCIPIO", observaciones="FC $ con leyenda (NC)"),
-                         ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 4}FC $ con leyenda {(}NC{)}{ENTER}"])
-        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 4}{ENTER}"])
+                         ["{ENTER 4}", "SCIPIO{ENTER}", "{ENTER 4}FC $ con leyenda {(}NC{)}{ENTER}"])
+        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 4}", "SCIPIO{ENTER}", "{ENTER 4}{ENTER}"])
+        self.assertEqual(rt.parte_del_cliente(), 1)
+        self.assertEqual(rt.parte_del_cliente("{ENTER 5}{cliente}{ENTER}"), 0)
         with self.assertRaises(rt.RobotError):
             rt.teclas_encabezado("")
         with self.assertRaises(rt.RobotError):

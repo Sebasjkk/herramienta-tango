@@ -24,6 +24,14 @@ OPCIONES = {
     "robot_pausa_ms": 500,
 }
 
+# Valores por defecto que se corrigieron (si alguien los guardo tal cual, se reemplazan por el nuevo)
+VIEJOS_DEFECTOS = {
+    # eran 5 Enter hasta el cliente: el quinto abria el buscador de clientes (14/12/2026)
+    "robot_encabezado_teclas": {"{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 4}{observaciones}{ENTER}",
+                                "{ENTER 5}{cliente}{ENTER}{AVISO}{ENTER 5}"},
+    "robot_cotizacion_teclas": {"{codigo}{ENTER}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}"},
+}
+
 _lock = threading.Lock()
 
 
@@ -36,6 +44,9 @@ def leer() -> dict:
         guardadas = json.loads(_ruta().read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         guardadas = {}
+    for k, viejos in VIEJOS_DEFECTOS.items():       # si se guardo el valor por defecto de antes, vale el nuevo
+        if guardadas.get(k) in viejos:
+            guardadas.pop(k)
     return {k: guardadas.get(k, v) for k, v in OPCIONES.items()}
 
 
