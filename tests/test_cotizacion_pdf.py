@@ -133,6 +133,48 @@ class TestSinSap(unittest.TestCase):
         self.assertIn("1000999", r["avisos"][2])
 
 
+# SAP en «0», fecha sin coma, I.V.A. con puntos y el mismo articulo dos veces en Tango (con y sin ceros adelante)
+SAP_CERO = ocr([
+    [(285, "Buenos Aires 8 de octubre de 2026")],
+    [(285, "SIAM EJEMPLO S.A.")],
+    [(800, "COTIZACION BA3207")],
+    [(285, "Precios No Incluyen I.V.A.")],
+    [(300, "Item"), (420, "Cant."), (560, "SAP"), (900, "Description"), (1500, "Unit Price"), (1700, "Precio Total")],
+    [(300, "1"), (420, "1"), (560, "0"), (700, "UNIT 5P-II THERMOSPRAY GUN"), (1500, "9620,00"), (1750, "9620,00")],
+    [(1750, "9620,00")],
+])
+
+
+class TestSapEnCero(unittest.TestCase):
+    def articulos(self, deshabilitado=False):
+        return [NS(codigo="01001200", descripcion=("NO USAR " if deshabilitado else "") + "COMPLETE UNIT 5P-II",
+                   descripcion_adicional="", sinonimo="", perfil="N" if deshabilitado else "A", unidad="KG"),
+                NS(codigo="1001200", descripcion="COMPLETE UNIT 5P-II", descripcion_adicional="", sinonimo="", perfil="A", unidad="UN")]
+
+    def servicio(self, deshabilitado):
+        prueba = self
+        class S(Servicio):
+            def articulos(self):
+                return prueba.articulos(deshabilitado), 0
+        return S()
+
+    def test_lee(self):
+        r = cp.armar(SAP_CERO)
+        self.assertEqual((r["fecha"], r["numero"], r["total"]), ("2026-10-08", "BA3207", 9620.0))
+        self.assertIn("Precios No Incluyen I.V.A.", r["condiciones"])
+        self.assertEqual([(x["sap"], x["descripcion"]) for x in r["renglones"]], [("", "UNIT 5P-II THERMOSPRAY GUN")])
+
+    def test_duplicado_no_se_elige_solo(self):
+        r = cp.para_cargar(cp.armar(SAP_CERO), self.servicio(False))
+        self.assertEqual(r["renglones"][0]["codigo"], "")
+        self.assertIn("1001200 · COMPLETE UNIT 5P-II (UN)", r["avisos"][0])
+        self.assertIn("Duplicados", r["avisos"][1])
+
+    def test_con_el_duplicado_deshabilitado_queda_el_bueno(self):
+        r = cp.para_cargar(cp.armar(SAP_CERO), self.servicio(True))
+        self.assertEqual(r["renglones"][0]["codigo"], "1001200")
+
+
 class TestParaCargar(unittest.TestCase):
     def test_busca_cliente_y_articulos_en_tango(self):
         r = cp.para_cargar(cp.armar(PDF), Servicio())

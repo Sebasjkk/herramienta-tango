@@ -116,7 +116,9 @@ def _renglon(toks: list[str], con_sap: bool = True) -> dict | None:
     unidad = ""
     if k < len(toks) and toks[k].upper().strip(".") in UNIDADES:
         unidad, k = toks[k].upper().strip("."), k + 1
-    if con_sap:
+    if con_sap and k < len(toks) and re.fullmatch(r"0+|-+|S/?N|N/?A", toks[k].upper()):
+        sap, k = "", k + 1           # la columna SAP vino vacia («0», «-»): se busca por descripcion
+    elif con_sap:
         if k >= len(toks) or not _es_sap(toks[k]):
             return None
         sap, k = toks[k], k + 1
@@ -152,7 +154,8 @@ def armar(ocr: dict) -> dict:
     textos = [" ".join(f) for f in filas]
     r: dict = {"numero": None, "fecha": None, "cliente": "", "contacto": "", "vigencia": None, "moneda": None,
                "condiciones": [], "observaciones": "", "renglones": [], "total": None, "avisos": []}
-    i_fecha = next((i for i, t in enumerate(textos) if re.search(r",\s*\d{1,2}\s+de\s+\w+\s+de\s+\d{4}", _bajo(t))), None)
+    i_fecha = next((i for i, t in enumerate(textos) if re.search(r"\b\d{1,2}\s+de\s+[a-z]+\s+de\s+\d{4}", _bajo(t))
+                    and re.search(r"de\s+([a-z]+)\s+de", _bajo(t)).group(1) in MESES), None)
     if i_fecha is not None:
         r["fecha"] = fecha_es(textos[i_fecha])
         # el cliente es el primer renglon despues de la fecha (los siguientes son la direccion)
@@ -173,7 +176,7 @@ def armar(ocr: dict) -> dict:
             r["moneda"] = "US$" if re.search(r"dolar|usd|u\$s|u\$d|us\$|u\$", valor) else "$"
         elif b.startswith("nota") and ":" in t:
             r["observaciones"] = _despues_de_dos_puntos(t)
-        elif "precios" in b and "iva" in b:
+        elif "precios" in b and "iva" in b.replace(".", ""):
             r["condiciones"].append(t.strip())
         else:
             for clave, nombre in CONDICIONES:
@@ -248,13 +251,21 @@ PALABRAS_VACIAS = {"DE", "LA", "EL", "Y", "CON", "PARA", "POR", "THE", "OF", "FO
 
 
 def _palabras(t: str) -> list[str]:
-    t = re.sub(r"[^A-Z0-9]+", " ", _sin_acentos(t or "").upper())
-    return [p for p in t.split() if p not in PALABRAS_VACIAS and (len(p) > 1 or p.isdigit())]
+    t = _sin_acentos(t or "").upper()
+    # «5P-II» tambien como «5PII», asi el modelo pesa como una sola palabra
+    unidas = [re.sub(r"[^A-Z0-9]", "", x) for x in re.findall(r"[A-Z0-9]+(?:[-/.][A-Z0-9]+)+", t)]
+    t = re.sub(r"[^A-Z0-9]+", " ", t)
+    return [p for p in t.split() + unidas if p not in PALABRAS_VACIAS and (len(p) > 1 or p.isdigit())]
 
 
 def _es_modelo(p: str) -> bool:
     """Las palabras que identifican la pieza: tienen numeros (7GH, DJ102, DJ8WL, 1350114)."""
     return any(c.isdigit() for c in p) and len(p) >= 3
+
+
+def _articulo_txt(a) -> str:
+    unidad = getattr(a, "unidad", "") or ""
+    return f"{a.codigo} · {a.descripcion}" + (f" ({unidad})" if unidad else "")
 
 
 def buscar_por_descripcion(descripcion: str, articulos: list) -> tuple[object | None, list]:
@@ -317,11 +328,14 @@ def para_cargar(leida: dict, servicio) -> dict:
             if not x["sap"]:
                 a, parecidos = buscar_por_descripcion(x["descripcion"], todos)
                 if a:
-                    avisos.append(f"Renglón {x['item']}: no tiene SAP; por la descripción es {a.codigo} · {a.descripcion}. Confirmalo.")
+                    avisos.append(f"Renglón {x['item']}: no tiene SAP; por la descripción es {_articulo_txt(a)}. Confirmalo.")
                 else:
                     avisos.append(f"Renglón {x['item']}: no tiene SAP y no estoy seguro de cuál es «{x['descripcion'][:50]}»"
-                                  + (": ¿" + " o ".join(f"{p.codigo} · {p.descripcion}" for p in parecidos) + "?" if parecidos else
+                                  + (": ¿" + " o ".join(_articulo_txt(p) for p in parecidos) + "?" if parecidos else
                                      ". Elegilo en el formulario."))
+                    if len({p.codigo.upper().lstrip("0") for p in parecidos}) < len(parecidos):
+                        avisos.append(f"Renglón {x['item']}: ese artículo está dos veces en Tango (mismo código con y sin ceros "
+                                      "adelante). Conviene deshabilitar el que sobra en Duplicados.")
             else:
                 a = articulos.get(x["sap"].upper())
             if not a and x["sap"]:
