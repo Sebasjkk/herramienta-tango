@@ -336,16 +336,18 @@
       enviar: cambios => HT.escribir("/api/articulos/modificar", { id: a.id, cambios }).then(() => { cargar(true); }) });
   }
 
-  function nuevoArticulo(modelo, codigo) {
+  function nuevoArticulo(modelo, previo) {
     return HT.formularioFicha({ titulo: "Nuevo artículo", nuevo: true,
       origen: "/api/articulos/nuevo" + (modelo && modelo.id ? "?modelo=" + modelo.id : ""),
       nota: "Los campos con * son obligatorios. Se copia la configuración del artículo modelo (impuestos, unidades, partidas, perfil); "
         + "no se copian precios ni proveedores. Conviene usar de modelo un artículo cargado hace poco.",
       antes: f => {
-        // Con un código ya elegido (Importaciones › Generar SAP) se carga en «Código del artículo nuevo»
-        if (codigo) setTimeout(() => {
-          const inp = document.querySelector('dialog.editar-ficha [name="COD_STA11"]');
-          if (inp && !inp.value) { inp.value = codigo; inp.dispatchEvent(new Event("input")); }
+        // Con código (y descripción) ya elegidos en Importaciones › Generar SAP se cargan en el formulario
+        if (previo) setTimeout(() => {
+          for (const [campo, v] of Object.entries(previo)) {
+            const inp = document.querySelector(`dialog.editar-ficha [name="${campo}"]`);
+            if (inp && v && !inp.value) { inp.value = v; inp.dispatchEvent(new Event("input")); }
+          }
         });
         return f.modelo ? el("p", "nota", `Modelo: ${f.modelo.codigo} · ${f.modelo.descripcion}`) : null;
       },
@@ -1486,9 +1488,9 @@
   $("nuevo-art").addEventListener("click", () => nuevoArticulo(seleccion && arts.get(seleccion)));
   // /buscar?nuevo=<codigo>: abrir el alta con ese código (lo usa Importaciones › Generar SAP)
   if (params.get("nuevo")) {
-    const cod = params.get("nuevo");
+    const previo = { COD_STA11: params.get("nuevo"), DESCRIPCIO: params.get("desc") || "" };
     history.replaceState(null, "", location.pathname);
-    nuevoArticulo(null, cod);
+    nuevoArticulo(null, previo);
   }
   window.addEventListener("popstate", () => {
     if (!location.hash.startsWith("#art=")) $("busqueda").classList.remove("viendo-ficha");

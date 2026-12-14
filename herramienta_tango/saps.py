@@ -1,5 +1,14 @@
 """
-Generador de SAP (codigo de articulo) para los productos propios.
+Codigo (SAP) para un articulo nuevo.
+
+1) Con el SAP del proveedor (verificar): si ningun articulo de Tango lo usa se carga tal cual. Si ya esta
+   usado (contando 03000200 = 3000200, como en Duplicados) no se puede repetir: se propone el SAP con una
+   letra al final, la siguiente a la ultima que se uso (1041234 -> 1041234A -> 1041234B...). Asi se sigue
+   viendo de que SAP viene y cada presentacion queda con su codigo. No se usan la I ni la O (se confunden
+   con 1 y 0) y no se rellenan huecos: si existe 1041234C se propone la D aunque falte la B.
+   Con la descripcion avisa si ya hay un articulo que se llama igual (puede ser el mismo producto).
+
+2) Productos propios sin SAP del proveedor (sugerir, por familia):
 
 Los productos de Metco traen su SAP del proveedor (1000xxx, 1041xxx...). Los propios llevan un
 numero de 7 cifras dentro de un rango por familia, como se venia haciendo en el Inventario Metco
@@ -21,6 +30,7 @@ from __future__ import annotations
 
 import re
 
+from .duplicados import clave_codigo, clave_descripcion
 from .precios import PedidoInvalido
 
 # modo "correlativo": el siguiente al mas alto del rango
@@ -106,3 +116,56 @@ def sugerir(id_familia: str, articulos: list[tuple[str, str]], medida=None) -> d
                      f"va el {n}; si es el mismo producto, no hace falta uno nuevo.")
     return {"codigo": str(n), "familia": f["nombre"], "regla": f["regla"], "como": como, "aviso": aviso,
             "existentes": existentes}
+
+
+LARGO_CODIGO = 15                                   # COD_STA11 en Tango
+LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ"                 # sin I ni O
+
+
+def verificar(codigo: str, articulos: list[tuple[str, str]], descripcion: str = "") -> dict:
+    """articulos: (codigo, descripcion) de Tango. Dice si el codigo esta libre y, si no, propone SAP + letra."""
+    cod = " ".join(str(codigo or "").split()).upper()
+    if not cod:
+        raise PedidoInvalido("Escribí el SAP del proveedor.")
+    if " " in cod or len(cod) > LARGO_CODIGO:
+        raise PedidoInvalido(f"El código va de 1 a {LARGO_CODIGO} caracteres, sin espacios.")
+    por_clave: dict[str, tuple[str, str]] = {}
+    for c, d in articulos:
+        c = " ".join(str(c or "").split()).upper()
+        if c:
+            por_clave.setdefault(clave_codigo(c), (c, " ".join(str(d or "").split())))
+    ocupa = lambda c: por_clave.get(clave_codigo(c))
+
+    # Si escribieron una variante (1041234B) y el SAP sin letra existe, la raiz es el SAP sin letra
+    raiz = cod
+    m = re.fullmatch(r"(.*\d)([A-Z])", cod)
+    if m and ocupa(m.group(1)):
+        raiz = m.group(1)
+    variantes = []
+    for letra in [""] + list(LETRAS):
+        x = ocupa(raiz + letra)
+        if x:
+            variantes.append({"codigo": x[0], "descripcion": x[1], "letra": letra})
+
+    parecidos = []
+    clave_d = clave_descripcion(descripcion)
+    if clave_d:
+        parecidos = [{"codigo": c, "descripcion": d} for c, d in por_clave.values() if clave_descripcion(d) == clave_d]
+
+    actual = ocupa(cod)
+    if not actual:
+        return {"libre": True, "codigo": cod, "pedido": cod, "ocupado_por": None, "variantes": variantes,
+                "parecidos": parecidos,
+                "como": f"Ningún artículo usa {cod}: se puede cargar con ese código."}
+    usadas = [LETRAS.index(v["letra"]) for v in variantes if v["letra"]]
+    desde = (max(usadas) + 1) if usadas else 0
+    nuevo = next((raiz + l for l in LETRAS[desde:] if not ocupa(raiz + l)), None)
+    if not nuevo:
+        raise PedidoInvalido(f"Ya se usaron todas las letras para {raiz}.")
+    if len(nuevo) > LARGO_CODIGO:
+        raise PedidoInvalido(f"{raiz} con una letra pasa los {LARGO_CODIGO} caracteres que admite Tango.")
+    mismo = f" ({actual[0]} cuenta como {cod}: es el mismo código con ceros adelante)" if actual[0] != cod else ""
+    return {"libre": False, "codigo": nuevo, "pedido": cod,
+            "ocupado_por": {"codigo": actual[0], "descripcion": actual[1]}, "variantes": variantes,
+            "parecidos": parecidos,
+            "como": f"Va {nuevo}: el SAP con la letra siguiente a la última usada{mismo}."}
