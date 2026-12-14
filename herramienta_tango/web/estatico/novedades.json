@@ -2,6 +2,15 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.0",
+      "fecha": "2026-12-14",
+      "cambios": [
+        "Cotizaciones → Para cargar en Tango: «Subir PDF» lee una cotización hecha fuera de Tango (con el formato de Sianco) y la deja armada: cliente, artículos por SAP (o por descripción si no lo tiene), cantidades, precios, moneda, vigencia y observaciones. Lo que no encuentra queda avisado para revisar.",
+        "«Escribir en Tango»: en la PC donde está Tango, después de tocar Agregar en Generación de cotizaciones, la Herramienta carga sola el cliente, las observaciones y los renglones. Una ventanita abajo a la derecha muestra el avance. Quien carga revisa y graba en Tango.",
+        "Si un artículo está dos veces en Tango (con y sin ceros adelante), se avisa para deshabilitar el que sobra en Duplicados."
+      ]
+    },
+    {
       "version": "3.37",
       "fecha": "2026-12-07",
       "cambios": [

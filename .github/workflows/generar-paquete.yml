@@ -51,8 +51,9 @@ jobs:
       - name: Poner numero de version
         shell: pwsh
         run: |
-          # 3.x: interfaz nueva (desde la corrida 91). 2.x: empaquetado con Python oficial; 1.x eran .exe
-          $v = "3.$(${{ github.run_number }} - 91)"
+          # 4.x: cotizaciones desde PDF y robot que las carga en Tango (desde la corrida 181).
+          # 3.x: interfaz nueva (corridas 91 a 180). 2.x: empaquetado con Python oficial; 1.x eran .exe
+          $v = "4.$(${{ github.run_number }} - 181)"
           $ruta = "herramienta_tango/__init__.py"
           $codigo = Get-Content $ruta -Raw -Encoding utf8
           $codigo = $codigo -replace 'VERSION = "[^"]*"', "VERSION = `"$v`""
