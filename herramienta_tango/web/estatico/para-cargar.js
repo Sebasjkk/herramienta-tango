@@ -1,7 +1,10 @@
 // Cotizaciones para cargar en Tango: quien arma la cotizacion por fuera de Tango la carga aca (queda en
 // la PC de la oficina, a la vista de todos) y quien la pasa a Tango la ve armada, copia los codigos y,
 // al terminar, la marca como cargada con el numero que le dio Tango.
-// Tango no deja crear cotizaciones por la API con la licencia de Sianco: por eso se cargan a mano.
+// Tango no deja crear cotizaciones por la API con la licencia de Sianco: por eso se cargan a mano, o con el
+// robot de la Herramienta de la PC donde esta Tango, que tipea los renglones (robot_tango.py).
+// Si la cotizacion ya esta en PDF (hecha fuera de Tango con el formato de Sianco), «Subir PDF» la lee y
+// deja el formulario completo para revisar (cotizacion_pdf.py).
 (() => {
   const { el, fmt, fmtPrecio, fecha, fechaHora, pedir, textoError, norm } = HT;
   const RUTA = "/api/cotizaciones/para-cargar";
@@ -30,6 +33,11 @@
   .pc-estado { font-size: .75rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--fondo); }
   .pc-estado.pend { color: var(--ambar); }
   .pc-estado.ok { color: var(--patina); }
+  .pc-avisos { margin: 0 0 10px; padding: 8px 10px 8px 26px; border-radius: 8px; background: var(--fondo); border-left: 3px solid var(--ambar); font-size: .88rem; }
+  .pc-pasos { margin: 6px 0 10px; padding-left: 22px; font-size: .92rem; }
+  .pc-pasos li { margin: 4px 0; }
+  .pc-robot details { margin-top: 10px; font-size: .85rem; }
+  .pc-robot details input { font: inherit; padding: 4px 6px; border: 1px solid var(--linea); border-radius: 6px; width: 100%; box-sizing: border-box; }
   dialog.pc-form { width: min(900px, calc(100vw - 24px)); max-width: min(900px, calc(100vw - 24px)); }
   .pc-form .fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; }
   .pc-form label.c { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; position: relative; }
@@ -88,10 +96,17 @@
   }
 
   // ------------------------------------------------------------------ formulario (nueva / editar)
+  // previa con id: editar. Sin id: nueva, ya completa (la que se leyo de un PDF, con sus avisos)
   function formulario(previa) {
     traerAuxiliares();
-    HT.ventana(previa ? "Editar cotización para cargar" : "Nueva cotización para cargar", (d, cerrar) => {
+    const editando = !!(previa && previa.id);
+    HT.ventana(editando ? "Editar cotización para cargar" : previa ? "Revisá la cotización leída del PDF" : "Nueva cotización para cargar", (d, cerrar) => {
       d.classList.add("pc-form");
+      if (previa && previa.avisos && previa.avisos.length) {
+        const ul = el("ul", "pc-avisos");
+        for (const a of previa.avisos) ul.append(el("li", "", a));
+        d.append(ul);
+      }
       const f = el("form"); f.noValidate = true; d.append(f);
       let cli = previa ? { ...previa.cliente } : { codigo: "", nombre: "" };
 
@@ -133,7 +148,8 @@
           const imp = leerN(x.cant) * leerN(x.precio) * (1 - leerN(x.bonif) / 100);
           x.imp.textContent = imp ? fmtPrecio.format(imp) : "—"; t += imp;
         }
-        totalEl.textContent = "Total: " + moneda(sMon.value) + fmtPrecio.format(t);
+        totalEl.textContent = "Total: " + moneda(sMon.value) + fmtPrecio.format(t)
+          + (previa && previa.total_pdf != null && !editando ? ` (en el PDF: ${fmtPrecio.format(previa.total_pdf)})` : "");
       }
       function refrescarRefs() { for (const x of filas) x.mostrarRef(); }
       function agregar(r) {
@@ -182,7 +198,7 @@
       const err = el("p", "mensaje-error"); err.hidden = true;
       const acc = el("div", "acciones");
       const no = el("button", "boton", "Cancelar"); no.type = "button"; no.addEventListener("click", cerrar);
-      const si = el("button", "boton primario", previa ? "Guardar cambios" : "Guardar para cargar"); si.type = "submit";
+      const si = el("button", "boton primario", editando ? "Guardar cambios" : "Guardar para cargar"); si.type = "submit";
       acc.append(no, si);
       f.append(fila, tabla, masR, totalEl, lNot, err, acc);
 
@@ -194,13 +210,90 @@
         const datos = { cliente: cli, moneda: sMon.value, vigencia: iVig.value, orden_compra: iOc.value, notas: tNot.value, renglones };
         err.hidden = true; si.disabled = true;
         try {
-          const r = (await HT.escribir(RUTA + "/guardar", { id: previa ? previa.id : null, datos })).datos;
+          const r = (await HT.escribir(RUTA + "/guardar", { id: editando ? previa.id : null, datos })).datos;
           cerrar(); abierta = r.id; filtro = "para_cargar";
-          HT.avisar(previa ? "Cambios guardados" : "Guardada: queda para cargar en Tango");
+          HT.avisar(editando ? "Cambios guardados" : "Guardada: queda para cargar en Tango");
           cargar(true);
         } catch (e2) { err.textContent = textoError(e2); err.hidden = false; si.disabled = false; }
       });
       setTimeout(() => iCli.focus(), 50);
+    });
+  }
+
+  // ------------------------------------------------------------------ subir el PDF de una cotizacion hecha fuera de Tango
+  function subirPdf() {
+    const i = el("input"); i.type = "file"; i.accept = ".pdf,application/pdf";
+    i.addEventListener("change", async () => {
+      const f = i.files && i.files[0];
+      if (!f) return;
+      HT.avisar("Leyendo el PDF… puede tardar unos segundos");
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const datos = (await HT.escribir(RUTA + "/leer-pdf", { nombre: f.name, archivo })).datos;
+        formulario(datos);
+      } catch (e) { HT.avisar(textoError(e)); }
+    });
+    i.click();
+  }
+
+  // ------------------------------------------------------------------ robot: escribe los renglones en Tango
+  // Solo anda en la Herramienta de la PC donde esta Tango (la direccion empieza con localhost o 127.0.0.1)
+  const enEstaPc = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  function robot(c, cotsTango) {
+    HT.ventana("Escribir los renglones en Tango", (d, cerrar) => {
+      d.classList.add("pc-robot");
+      if (!enEstaPc()) {
+        d.append(el("p", "", "El robot escribe en el Tango de la PC donde está abierta la Herramienta. Abrila desde el acceso directo "
+          + "«Herramienta Sianco» de la PC donde vas a cargar la cotización (la dirección empieza con localhost) y tocá este botón ahí."));
+        const acc = el("div", "acciones"); const b = el("button", "boton", "Cerrar"); b.type = "button"; b.addEventListener("click", cerrar); acc.append(b); d.append(acc);
+        return;
+      }
+      const sin = c.renglones.filter(r => !r.codigo).length;
+      const pasos = el("ol", "pc-pasos");
+      pasos.append(el("li", "", "En Tango abrí Generación de cotizaciones y tocá Agregar."));
+      const enc = el("li"); enc.append("Completá el encabezado: cliente ", el("b", "", c.cliente.codigo || c.cliente.nombre),
+        ", moneda ", el("b", "", c.moneda === "US$" ? "extranjera (dólares)" : "corriente (pesos)"),
+        c.vigencia ? ", vigencia " : "", c.vigencia ? el("b", "", fecha(c.vigencia)) : "",
+        c.orden_compra ? ` y en Observaciones la referencia ${c.orden_compra}` : "", ".");
+      pasos.append(enc);
+      pasos.append(el("li", "", "Dejá el cursor en la columna Artículo del primer renglón."));
+      pasos.append(el("li", "", `Tocá «Escribir». Tango pasa adelante y se escriben los ${c.renglones.length} renglones: no toques el teclado ni el mouse hasta que termine.`));
+      pasos.append(el("li", "", `Revisá que el subtotal sea ${moneda(c.moneda)}${fmtPrecio.format(c.total)} y grabá en Tango.`));
+      d.append(pasos);
+      if (sin) d.append(el("p", "mensaje-error", `${sin === 1 ? "Un renglón no tiene" : sin + " renglones no tienen"} código de Tango: editá la cotización y elegí el artículo antes.`));
+
+      // Ajustes: las teclas de cada renglon dependen de como recorre la grilla este Tango
+      const det = el("details"); det.append(el("summary", "", "Ajustes del robot (si escribe en la columna equivocada)"));
+      const opc = { robot_cotizacion_teclas: "", robot_decimal: ".", robot_pausa_ms: 500 };
+      const iT = el("input"); const iD = el("input"); iD.maxLength = 1; const iP = el("input"); iP.inputMode = "numeric";
+      const lab = (t, i) => { const l = el("label", "c"); l.append(el("span", "", t), i); return l; };
+      det.append(el("p", "nota", "Teclas de cada renglón. {codigo}, {cantidad}, {precio} y {bonificacion} se reemplazan; {ENTER} y {TAB} son esas teclas. "
+        + "Probá primero con una cotización de un renglón."),
+        lab("Teclas por renglón", iT), lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP));
+      const gAj = el("button", "boton chico", "Guardar ajustes"); gAj.type = "button"; det.append(gAj);
+      pedir("/api/opciones", true).then(r => { Object.assign(opc, r.datos); iT.value = opc.robot_cotizacion_teclas; iD.value = opc.robot_decimal; iP.value = opc.robot_pausa_ms; }).catch(() => {});
+      gAj.addEventListener("click", async () => {
+        try {
+          for (const [k, v] of [["robot_cotizacion_teclas", iT.value.trim()], ["robot_decimal", iD.value || "."], ["robot_pausa_ms", Math.round(Number(iP.value) || 500)]])
+            if (v !== opc[k]) { await HT.escribir("/api/opciones", { clave: k, valor: v }); opc[k] = v; }
+          HT.avisar("Ajustes del robot guardados");
+        } catch (e) { HT.avisar(textoError(e)); }
+      });
+      d.append(det);
+
+      const f = el("form"); d.append(f);
+      const { ok, error } = HT.botones(f, "Escribir", cerrar);
+      if (sin) ok.disabled = true;
+      f.addEventListener("submit", async e => {
+        e.preventDefault(); ok.disabled = true; error("");
+        ok.textContent = "Escribiendo…";
+        try {
+          const r = (await HT.escribir("/api/robot/cotizacion", { renglones: c.renglones })).datos;
+          cerrar();
+          HT.avisar(`Listo: ${r.escritos} renglones escritos en Tango. Revisá y grabá allá.`);
+          marcarCargada(c, cotsTango);
+        } catch (e2) { error(textoError(e2)); ok.disabled = false; ok.textContent = "Escribir"; }
+      });
     });
   }
 
@@ -282,7 +375,8 @@
       String(r.precio).replace(".", ","), String(r.bonificacion || 0).replace(".", ",")].join("\t")).join("\n"),
       "Renglones copiados (código, descripción, cantidad, precio, bonificación)"));
     if (c.estado === "para_cargar") {
-      boton("Ya la cargué en Tango", "primario", () => marcarCargada(c, cotsTango));
+      boton("Escribir en Tango", "primario", () => robot(c, cotsTango));
+      boton("Ya la cargué en Tango", "", () => marcarCargada(c, cotsTango));
       boton("Editar", "", () => formulario(c));
       boton("Borrar", "peligro", async () => {
         if (await HT.confirmar({ titulo: "Borrar cotización para cargar", texto: `${c.cliente.nombre} · ${moneda(c.moneda)}${fmtPrecio.format(c.total)}. No se puede deshacer.`, ok: "Borrar", peligro: true }))
@@ -300,6 +394,8 @@
     const barra = el("div", "pc-barra");
     const nueva = el("button", "boton primario", "+ Nueva para cargar"); nueva.type = "button";
     nueva.addEventListener("click", () => formulario(null));
+    const pdf = el("button", "boton", "Subir PDF"); pdf.type = "button"; pdf.title = "Cotización hecha fuera de Tango, con el formato de Sianco";
+    pdf.addEventListener("click", subirPdf);
     const fs = el("div", "filtros");
     const cargadas = lista.filter(c => c.estado === "cargada");
     for (const [id, tit, n] of [["para_cargar", "Para cargar", pendientes().length], ["cargada", "Ya cargadas", cargadas.length]]) {
@@ -308,12 +404,12 @@
       b.addEventListener("click", () => { filtro = id; abierta = null; dibujar(cont, cotsTango); });
       fs.append(b);
     }
-    barra.append(fs, nueva);
+    barra.append(fs, pdf, nueva);
     const vis = lista.filter(c => c.estado === filtro);
     if (filtro === "para_cargar") vis.sort((a, b) => a.id - b.id);    // la mas vieja primero
     const frag = [barra];
     if (!vis.length) frag.push(el("p", "aviso", filtro === "para_cargar"
-      ? "No hay cotizaciones esperando. Cuando alguien arme una por fuera de Tango, la carga con «Nueva para cargar» y aparece acá."
+      ? "No hay cotizaciones esperando. Si alguien armó una por fuera de Tango, subí el PDF con «Subir PDF» (o cargala con «Nueva para cargar») y aparece acá."
       : "Todavía no se marcó ninguna como cargada."));
     else {
       const ul = el("ul", "pc-lista");

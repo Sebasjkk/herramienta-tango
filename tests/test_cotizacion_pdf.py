@@ -1,0 +1,140 @@
+"""Cotizacion hecha fuera de Tango (PDF con el formato de Sianco) -> formulario de «Para cargar», y robot de teclado."""
+
+import unittest
+from types import SimpleNamespace as NS
+
+from herramienta_tango import cotizacion_pdf as cp
+from herramienta_tango import robot_tango as rt
+
+
+def ocr(filas):
+    """Arma lo que devuelve el OCR de Windows: cada fila es una lista de (x, texto) a una altura."""
+    palabras = []
+    for k, fila in enumerate(filas):
+        y = 300 + k * 45
+        for x, texto in fila:
+            for j, palabra in enumerate(texto.split()):
+                palabras.append([x + j * 60, y, palabra])
+    return {"paginas": [{"ancho": 2000, "alto": 2800, "palabras": palabras}]}
+
+
+# Datos inventados, con la forma de una cotizacion real
+PDF = ocr([
+    [(285, "Buenos Aires, 26 de octubre de 2026")],
+    [(285, "TALLER EJEMPLO S.R.L.")],
+    [(285, "Calle Falsa 123")],
+    [(285, "Para: Claudio")],
+    [(800, "COTIZACION BA3208")],
+    [(285, "Plazo de entrega: Inmediata, salvo Item 2")],
+    [(285, "Forma de pago: echeq 30 Días FF.")],
+    [(285, "Validez de la oferta: 15 noviembre 2099")],
+    [(285, "Moneda: Dólares estadounidenses (USD) TC BNA")],
+    [(285, "Precios NO incluyen IVA.")],
+    [(300, "Item"), (420, "Cant."), (560, "SAP"), (900, "Descripción"), (1500, "Unit Price"), (1700, "Total Price")],
+    [(300, "1"), (420, "7,26 KG"), (560, "1018636"), (750, "METCO 8234"), (1500, "47,00"), (1750, "341,22")],
+    [(300, "2"), (420, "25"), (560, "1000359"), (750, "2-014V O-Ring (QTY-2)PKG"), (1500, "3,02"), (1750, "75,5")],
+    [(300, "3"), (420, "2"), (560, "9999999"), (750, "Repuesto que no está"), (1500, "1.296,00"), (1750, "2.592,00")],
+    [(300, "4"), (420, "1"), (560, "1001727"), (750, "SEAL 9MP"), (1500, "187.76"), (1750, "187,76")],   # el OCR leyo un punto
+    [(1750, "3.196,48")],
+    [(285, "Nota: FC $ con leyenda")],
+])
+
+
+class Servicio:
+    def clientes(self):
+        return [NS(codigo="TALLER", razon_social="TALLER EJEMPLO SRL", habilitado=True),
+                NS(codigo="OTRO", razon_social="EJEMPLO HERMANOS", habilitado=True)], 0
+
+    def articulos(self):
+        return [NS(codigo="1018636", descripcion="METCO 8234 POLVO"), NS(codigo="1000359", descripcion="O-RING VITON"),
+                NS(codigo="1001727", descripcion="SEAL PACKAGE 9MP")], 0
+
+
+class TestLeerPdf(unittest.TestCase):
+    def test_lee_encabezado_y_renglones(self):
+        r = cp.armar(PDF)
+        self.assertEqual((r["numero"], r["fecha"], r["cliente"], r["contacto"]), ("BA3208", "2026-10-26", "TALLER EJEMPLO S.R.L.", "Claudio"))
+        self.assertEqual((r["vigencia"], r["moneda"]), ("2099-11-15", "US$"))
+        self.assertIn("Forma de pago: echeq 30 Días FF.", r["condiciones"])
+        self.assertEqual([(x["sap"], x["cantidad"], x["precio"], x["total"]) for x in r["renglones"]],
+                         [("1018636", 7.26, 47.0, 341.22), ("1000359", 25.0, 3.02, 75.5),
+                          ("9999999", 2.0, 1296.0, 2592.0), ("1001727", 1.0, 187.76, 187.76)])
+        self.assertEqual(r["renglones"][0]["unidad"], "KG")
+        self.assertEqual((r["total"], r["suma"], r["avisos"]), (3196.48, 3196.48, []))
+
+    def test_avisa_si_la_cuenta_no_cierra(self):
+        filas = [[(300, "Item"), (560, "SAP"), (900, "Descripción")],
+                 [(300, "1"), (420, "2"), (560, "1018636"), (750, "METCO"), (1500, "47,00"), (1750, "100,00")],
+                 [(1750, "500,00")]]
+        r = cp.armar(ocr(filas))
+        self.assertEqual(len(r["avisos"]), 3)      # la cuenta del renglon, el total y el cliente
+        self.assertIn("no da", r["avisos"][0])
+
+    def test_sin_renglones(self):
+        with self.assertRaises(cp.CotizacionIlegible):
+            cp.armar(ocr([[(100, "Una carta cualquiera")]]))
+
+    def test_numeros_y_fechas(self):
+        self.assertEqual(cp.numero_es("1.227,50"), [1227.5])
+        self.assertEqual(cp.numero_es("75,5"), [75.5])
+        self.assertEqual(cp.numero_es("1.612"), [1.612, 1612.0])      # ambiguo: lo decide la cuenta del renglon
+        self.assertEqual(cp.numero_es("abc"), [])
+        self.assertEqual(cp.fecha_es("Validez de la oferta: 8 enero 2027"), "2027-01-08")
+        self.assertEqual(cp.fecha_es("Validez: 15/11/2026"), "2026-11-15")
+        self.assertIsNone(cp.fecha_es("31 febrero 2026"))
+
+
+class TestParaCargar(unittest.TestCase):
+    def test_busca_cliente_y_articulos_en_tango(self):
+        r = cp.para_cargar(cp.armar(PDF), Servicio())
+        self.assertEqual(r["cliente"], {"codigo": "TALLER", "nombre": "TALLER EJEMPLO SRL"})
+        self.assertEqual((r["moneda"], r["vigencia"], r["orden_compra"]), ("US$", "2099-11-15", "BA3208"))
+        self.assertEqual([x["codigo"] for x in r["renglones"]], ["1018636", "1000359", "", "1001727"])
+        self.assertEqual(r["renglones"][0]["descripcion"], "METCO 8234 POLVO")              # la de Tango
+        self.assertEqual(r["renglones"][2]["descripcion"], "9999999 Repuesto que no está")  # sin codigo, con el SAP
+        self.assertEqual(r["total_pdf"], 3196.48)
+        self.assertTrue(r["notas"].startswith("Cotización BA3208 hecha fuera de Tango el 26/10/2026."))
+        self.assertIn("Para: Claudio", r["notas"])
+        self.assertEqual(len(r["avisos"]), 1)
+        self.assertIn("9999999", r["avisos"][0])
+
+    def test_cliente_que_no_esta(self):
+        clientes = Servicio().clientes()[0]
+        self.assertEqual(cp.buscar_cliente("Ejemplo Hermanos S.A.", clientes)[0].codigo, "OTRO")
+        c, parecidos = cp.buscar_cliente("ACME S.A.", clientes)
+        self.assertIsNone(c)
+        self.assertEqual(parecidos, [])
+        c, parecidos = cp.buscar_cliente("EJEMPLO", clientes)       # dos parecidos: que elija
+        self.assertIsNone(c)
+        self.assertEqual(len(parecidos), 2)
+
+    def test_sin_tango_igual_se_arma(self):
+        class Caido:
+            def clientes(self):
+                raise OSError("sin conexión")
+        r = cp.para_cargar(cp.armar(PDF), Caido())
+        self.assertEqual(r["cliente"], {"codigo": "", "nombre": "TALLER EJEMPLO S.R.L."})
+        self.assertTrue(all(x["codigo"] == "" for x in r["renglones"]))
+        self.assertIn("No pude consultar Tango", r["avisos"][0])
+
+
+class TestRobot(unittest.TestCase):
+    def test_teclas(self):
+        t = rt.teclas([{"codigo": "1018636", "cantidad": 7.26, "precio": 47, "bonificacion": 0},
+                       {"codigo": "A+B(1)", "cantidad": 2.5, "precio": "3.02", "bonificacion": 10}])
+        self.assertEqual(t, ["1018636{ENTER}7.26{ENTER}47{ENTER}0{ENTER}",
+                             "A{+}B{(}1{)}{ENTER}2.5{ENTER}3.02{ENTER}10{ENTER}"])
+        self.assertEqual(rt.teclas([{"codigo": "X", "cantidad": 1.5, "precio": 2}], "{codigo}{TAB}{cantidad}{TAB}{precio}", ","),
+                         ["X{TAB}1,5{TAB}2"])
+
+    def test_rechazos(self):
+        with self.assertRaises(rt.RobotError):
+            rt.teclas([])
+        with self.assertRaises(rt.RobotError):
+            rt.teclas([{"codigo": "", "cantidad": 1, "precio": 1}])
+        with self.assertRaises(rt.RobotError):
+            rt.teclas([{"codigo": "X", "cantidad": 1}], "{cantidad}{ENTER}")
+
+
+if __name__ == "__main__":
+    unittest.main()

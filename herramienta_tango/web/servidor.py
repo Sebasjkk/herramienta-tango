@@ -143,6 +143,10 @@ dice quien hace el cambio y queda en el registro junto con la IP):
     POST /api/cotizaciones/para-cargar/cargada  {"id": n, "numero": "BA...", "id_tango": n|null}
     POST /api/cotizaciones/para-cargar/reabrir  {"id": n}
     POST /api/cotizaciones/para-cargar/borrar   {"id": n}
+    POST /api/cotizaciones/para-cargar/leer-pdf {"nombre", "archivo": base64 del PDF} -> la cotizacion hecha fuera de Tango,
+                                     armada para el formulario (cotizacion_pdf.py, OCR de Windows); no guarda nada
+    POST /api/robot/cotizacion       {"renglones": [{codigo, cantidad, precio, bonificacion}]} escribe los renglones en la
+                                     ventana de cotizaciones de Tango de ESTA PC (robot_tango.py); solo desde la misma PC
     POST /api/listas/eliminar        {"lista": id, "confirmar": "NOMBRE"}
 
 Con ?refrescar=1 se saltea la cache. Las respuestas tienen la forma
@@ -218,6 +222,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/cotizaciones/para-cargar/guardar", "/api/cotizaciones/para-cargar/cargada",
              "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
+             "/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
              "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave", "/api/dhl/guia",
@@ -232,7 +237,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
              "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar",
              "/api/importaciones/invoice", "/api/importaciones/invoice/borrar"}
-RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
+RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/cotizaciones/para-cargar/leer-pdf", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
                  "/api/ajustes/crear", "/api/precios/ajuste", "/api/precios/ajuste/vista-previa", "/api/mezclas/crear"}
@@ -291,6 +296,11 @@ RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices",
                  "/api/importaciones/invoice/pdf", "/api/importaciones/para-costo",
                  "/api/importaciones/tablero"}
+# Las cotizaciones para cargar viven en la Herramienta del servidor: desde cualquier PC se ven las mismas
+# (asi quien carga en Tango, en su PC, ve las que armo otro). El robot no: escribe en la PC donde se pide.
+RUTAS_PARA_CARGAR = {"/api/cotizaciones/para-cargar", "/api/cotizaciones/para-cargar/guardar",
+                     "/api/cotizaciones/para-cargar/cargada", "/api/cotizaciones/para-cargar/reabrir",
+                     "/api/cotizaciones/para-cargar/borrar", "/api/cotizaciones/para-cargar/leer-pdf"}
 
 
 def _a_json(valor) -> object:
@@ -662,6 +672,8 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Mezclas marcadas como subidas a Tango", f"{n} {'mezcla' if n == 1 else 'mezclas'}", "/mezclas"
     if ruta == "/api/mezclas/borrar":
         return "stock", "Mezcla borrada", f"Mezcla {texto('id')}", "/mezclas"
+    if ruta in ("/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion"):
+        return None
     if ruta.startswith("/api/cotizaciones/para-cargar/"):
         cli = (r.get("cliente") or {}).get("nombre", "")
         enlace = f"/cotizaciones?cargar={r.get('id', '')}"
@@ -1132,7 +1144,7 @@ def crear_manejador(contexto):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(url.query)
-            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
+            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL or url.path in RUTAS_INVOICE or url.path in RUTAS_PARA_CARGAR:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     self._reenviar(destino)
@@ -1508,6 +1520,32 @@ def crear_manejador(contexto):
                     r = contexto.servicio().para_cargar.reabrir(entero("id"), quien)
                 elif ruta == "/api/cotizaciones/para-cargar/borrar":
                     r = contexto.servicio().para_cargar.borrar(entero("id"), quien)
+                elif ruta == "/api/cotizaciones/para-cargar/leer-pdf":
+                    from .. import cotizacion_pdf
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    try:
+                        if os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1":     # sin el OCR de Windows
+                            r = cotizacion_pdf.para_cargar(cotizacion_pdf.demo(contexto.servicio()), contexto.servicio())
+                        else:
+                            r = cotizacion_pdf.leer(contenido, contexto.servicio())
+                    except cotizacion_pdf.CotizacionIlegible as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} leyó el PDF «{texto('nombre')}» ({len(r['renglones'])} renglones)")
+                elif ruta == "/api/robot/cotizacion":
+                    from .. import robot_tango
+                    if not self._es_local():
+                        raise DatoInvalido("Para que escriba en Tango, abrí la Herramienta desde el acceso directo de la PC "
+                                           "donde tenés Tango abierto (no desde el navegador de otra PC).")
+                    opc = opciones.leer()
+                    try:
+                        r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_cotizacion_teclas"],
+                                                 opc["robot_decimal"], opc["robot_pausa_ms"])
+                    except robot_tango.RobotError as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} escribió {r['escritos']} renglones en Tango con el robot")
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
@@ -1725,11 +1763,12 @@ def crear_manejador(contexto):
             if url.path == "/api/servidor-tango/actualizar":
                 self._actualizar_servidor()
                 return
-            if url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
+            if url.path in RUTAS_DHL or url.path in RUTAS_INVOICE or url.path in RUTAS_PARA_CARGAR:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     largo = int(self.headers.get("Content-Length") or 0)
-                    if largo > (MAX_CUERPO_INVENTARIO if url.path in RUTAS_INVOICE else MAX_CUERPO):
+                    if largo > (MAX_CUERPO_INVENTARIO if url.path in RUTAS_INVOICE else
+                                MAX_CUERPO_ARCHIVO if url.path in RUTAS_ARCHIVO else MAX_CUERPO):
                         self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
                         return
                     self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")

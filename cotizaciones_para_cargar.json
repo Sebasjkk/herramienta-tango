@@ -1,0 +1,46 @@
+[
+ {
+  "cliente": {
+   "codigo": "000001",
+   "nombre": "METALURGICA DEL SUR SA"
+  },
+  "moneda": "US$",
+  "vigencia": "2027-01-15",
+  "orden_compra": "BA3208",
+  "notas": "Cotización BA3208 hecha fuera de Tango el 26/10/2026.\nPara: Claudio\nPlazo de entrega: Inmediata\nForma de pago: echeq 30 días FF.",
+  "renglones": [
+   {
+    "codigo": "PZ0001",
+    "descripcion": "POLVO ZINC 3.2 MM",
+    "cantidad": 2.0,
+    "precio": 17.5,
+    "bonificacion": 0.0,
+    "importe": 35.0,
+    "nota": ""
+   },
+   {
+    "codigo": "PZ0002",
+    "descripcion": "POLVO ZINC",
+    "cantidad": 4.0,
+    "precio": 35.0,
+    "bonificacion": 0.0,
+    "importe": 140.0,
+    "nota": ""
+   },
+   {
+    "codigo": "PZ0003",
+    "descripcion": "POLVO ZINC 1.6 MM",
+    "cantidad": 6.0,
+    "precio": 52.5,
+    "bonificacion": 0.0,
+    "importe": 315.0,
+    "nota": ""
+   }
+  ],
+  "total": 490.0,
+  "estado": "para_cargar",
+  "creada": "2026-12-14T15:06:49",
+  "creada_por": "Gustavo (127.0.0.1)",
+  "id": 1
+ }
+]
