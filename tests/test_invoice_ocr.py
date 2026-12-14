@@ -82,9 +82,48 @@ class TestInvoice(unittest.TestCase):
         self.assertEqual(d["items"], [])
         self.assertIn("No encontré renglones", d["avisos"][0])
 
+    def test_po_del_renglon(self):
+        self.assertEqual((self.i["1001448"]["po"], self.i["1000299"]["po"]), ("0979", "0980"))
+        self.assertIsNone(self.d["po"])
+
     def test_no_es_pdf(self):
         with self.assertRaises(invoice_ocr.InvoiceIlegible):
             invoice_ocr.ocr_pdf(b"hola")
+
+
+class TestInvoiceReal(unittest.TestCase):
+    """Lo que se vio en invoices reales: PO en la cabecera, escaneo torcido, Total net price y recargos negativos."""
+    def test_po_de_la_cabecera_y_total_net_price(self):
+        d = invoice_ocr.armar({"paginas": [pagina([
+            [(.48, "Proforma invoice")],
+            [(.48, "Invoice Number"), (.7, "Date")],
+            [(.48, "99351191"), (.7, "09.12.2026")],
+            [(.1, "Heredia 478"), (.48, "Your Reference no."), (.7, "Date")],
+            [(.1, "1427 BUENOS AIRES"), (.48, "PO 981"), (.7, "26.11.2026")],
+            [(.07, "3"), (.11, "1030506 (Plant 3004)"), (.28, "Metco Aluminum 1100 15ga 50lb (C)")],
+            [(.11, "Origin / Tariff no."), (.28, "DE / 7605290000")],
+            [(.28, "Total item price"), (.57, "300 LB"), (.71, "4.44"), (.83, "1,332.00")],
+            [(.28, "Titanium Surcharge"), (.57, "300 LB"), (.71, "-0.09"), (.83, "-27.00")],
+            [(.28, "Net price"), (.57, "300 LB"), (.71, "4.35"), (.83, "1,305.00")],
+            [(.28, "Import Tariff 8,000 %"), (.83, "104.40")],
+            [(.28, "Total net price"), (.57, "300 LB"), (.71, "4.70"), (.83, "1,409.40")],
+            [(.06, "Total items"), (.81, "1,409.40")],
+        ])]})
+        x = d["items"][0]
+        self.assertEqual((d["po"], x["po"], x["precio"], x["total"], d["avisos"]), ("981", "981", 4.70, 1409.40, []))
+        self.assertEqual([r["total"] for r in x["recargos"]], [-27.0, 104.40])
+
+    def test_escaneo_torcido(self):
+        # la pagina baja 1 px cada 100 hacia la derecha: el total queda 16 px mas abajo que su etiqueta
+        p = pagina([
+            [(.48, "Invoice Number")], [(.48, "99349906"), (.7, "20.11.2026")],
+            [(.11, "1001448 (Plant 3004)"), (.28, "7GH Regulator")],
+            [(.28, "Total item price"), (.57, "2 PC"), (.71, "10.00"), (.83, "20.00")],
+            [(.11, "Batch"), (.28, "30777")],
+            [(.06, "Total items"), (.81, "20.00")]])
+        p["palabras"] = [[x, y + x // 100, t] for x, y, t in p["palabras"]]
+        d = invoice_ocr.armar({"paginas": [p]})
+        self.assertEqual((d["total"], d["items"][0]["total"], d["items"][0]["lote"]), (20.0, 20.0, "30777"))
 
 
 class TestGuardados(unittest.TestCase):

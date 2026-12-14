@@ -97,12 +97,34 @@ def ocr_pdf(contenido: bytes, tiempo: int = 180) -> dict:
         raise InvoiceIlegible("No se pudo leer el PDF.") from None
 
 
+def _inclinacion(palabras: list[tuple[float, float, str]], ancho: float, tol: float) -> float:
+    """Cuanto baja (o sube) una fila por cada pixel hacia la derecha: los escaneos suelen venir un poco torcidos,
+    y en una pagina de 2000 px el total de la derecha puede quedar 15 px mas abajo que su etiqueta.
+    Sale de comparar palabras lejanas (mas de un cuarto de pagina) que estan casi a la misma altura."""
+    pend = []
+    pal = sorted(palabras)                      # por altura
+    for i, (y1, x1, _) in enumerate(pal):
+        for y2, x2, _ in pal[i + 1:]:
+            if y2 - y1 > 2.5 * tol:
+                break
+            dx = (x2 - x1) * ancho
+            if abs(dx) > ancho * 0.25:
+                pend.append((y2 - y1) / dx)
+    if len(pend) < 10:
+        return 0.0
+    pend.sort()
+    m = pend[len(pend) // 2]
+    return m if abs(m) < 0.03 else 0.0         # mas de 1,7 grados: no es inclinacion, son filas distintas
+
+
 def _filas(pagina: dict) -> list[list[tuple[float, str]]]:
     """Las palabras de una pagina agrupadas en filas (misma altura), cada una de izquierda a derecha.
-    x queda como fraccion del ancho de la pagina."""
+    x queda como fraccion del ancho de la pagina. Si el escaneo esta torcido, se endereza antes."""
     ancho = float(pagina.get("ancho") or 1) or 1.0
     tol = max(6.0, float(pagina.get("alto") or 2800) * 0.0045)
-    palabras = sorted(((float(y), float(x) / ancho, str(t)) for x, y, t in pagina.get("palabras") or []), key=lambda p: p[0])
+    palabras = [(float(y), float(x) / ancho, str(t)) for x, y, t in pagina.get("palabras") or []]
+    m = _inclinacion(palabras, ancho, tol)
+    palabras = sorted(((y - m * x * ancho, x, t) for y, x, t in palabras), key=lambda p: p[0])
     filas: list[tuple[float, list]] = []
     for y, x, t in palabras:
         if filas and abs(filas[-1][0] - y) <= tol:
@@ -114,11 +136,11 @@ def _filas(pagina: dict) -> list[list[tuple[float, str]]]:
 
 def _numero(t: str) -> float | None:
     """Un numero del invoice (1,912.80); tolera lo que confunde el OCR (4.795.14, espacios)."""
-    t = re.sub(r"\s", "", t or "").replace(",", "")
+    t = re.sub(r"\s", "", t or "").replace(",", "").replace("\u2212", "-")
     if t.count(".") > 1:
         a, b = t.rsplit(".", 1)
         t = a.replace(".", "") + "." + b
-    return float(t) if re.fullmatch(r"\d+(?:\.\d+)?", t) else None
+    return float(t) if re.fullmatch(r"-?\d+(?:\.\d+)?", t) else None
 
 
 def _texto(fila, desde=0.0, hasta=1.01) -> str:
@@ -140,7 +162,7 @@ def _leer_remito(filas, remito: dict) -> None:
 
 def armar(ocr: dict) -> dict:
     """Los renglones del invoice a partir del OCR (ver el formato arriba)."""
-    numero = fecha = total = None
+    numero = fecha = total = po_cabecera = None
     items: list[dict] = []
     remito: dict[str, tuple] = {}
     actual = None
@@ -156,12 +178,15 @@ def armar(ocr: dict) -> dict:
             numero = numero or (m and m.group(1))
             m = re.search(r"\b(\d{2}\.\d{2}\.\d{4})\b", cabecera)
             fecha = fecha or (m and m.group(1))
+            # «Your Reference no.  PO978 AIR»: la orden de compra de Sianco (= numero de carpeta) de todo el invoice
+            m = re.search(r"your reference\b.{0,80}?\bpo\s*[-#:]?\s*(\d{3,6})\b", cabecera)
+            po_cabecera = po_cabecera or (m and m.group(1))
         for fila in filas:
             todo = _texto(fila)
             toks = [t for _, t in fila]
             m = re.search(r"\b(\d{7,8})\s*\(?\s*Plant\b", todo)
             if m:
-                i = next((k for k, (_, t) in enumerate(fila) if t.startswith("3004") or t.rstrip(")").isdigit() and k > 0 and "Plant" in toks[k - 1]), None)
+                i = next((k for k, (_, t) in enumerate(fila) if k > 0 and t.rstrip(")").isdigit() and "Plant" in toks[k - 1]), None)
                 desc = " ".join(toks[i + 1:]) if i is not None else re.sub(r".*Plant\s*\S*\)?\s*", "", todo)
                 actual = {"sap": m.group(1), "descripcion": desc.strip(), "origen": None, "posicion": None, "po": None, "lote": None,
                           "cantidad": None, "unidad": None, "precio": None, "total": None, "recargos": []}
@@ -184,7 +209,8 @@ def armar(ocr: dict) -> dict:
                 actual["lote"] = toks[1]
             # fila de precio: "<etiqueta> | <cantidad> <unidad> | <precio> | <total>", por columnas
             etiqueta = _texto(fila, 0, 0.5).lower()
-            if not re.match(r"(total item price|net price|.*surcharge|.*index)", etiqueta):
+            # «Total net price» (con el arancel de importacion, «Import Tariff 8 %») es el que vale si esta
+            if not re.match(r"(total item price|total net price|net price|.*surcharge|.*index|import tariff)", etiqueta):
                 continue
             col_cant = [t for x, t in fila if 0.5 <= x < 0.66]
             precio, tot = _numero("".join(t for x, t in fila if 0.66 <= x < 0.79)), _numero("".join(t for x, t in fila if x >= 0.79))
@@ -195,10 +221,15 @@ def armar(ocr: dict) -> dict:
                 cant = round(c) if abs(c - round(c)) < 0.01 else None
             elif precio is None and cant and tot:
                 precio = round(tot / cant, 4)             # ni el precio: sale de total / cantidad
-            if "surcharge" in etiqueta or "index" in etiqueta:
+            elif tot is None and cant and precio is not None:
+                tot = round(cant * precio, 2)             # ni el total: cantidad x precio
+            if "surcharge" in etiqueta or "index" in etiqueta or "tariff" in etiqueta:
                 actual["recargos"].append({"concepto": _texto(fila, 0, 0.5), "precio": precio, "total": tot})
             elif actual["cantidad"] is None or "net" in etiqueta:
                 actual.update(cantidad=cant, unidad=unidad, precio=precio, total=tot)
+    for x in items:                                     # la PO de la cabecera, para los renglones que no dicen la suya
+        if not x["po"] and po_cabecera:
+            x["po"] = po_cabecera
     for x in items:                                     # lo que no se leyo en el invoice, del remito
         cant, unidad = remito.get(x["sap"], (None, None))
         if x["unidad"] is None and unidad and (x["cantidad"] is None or x["cantidad"] == cant):
@@ -219,7 +250,8 @@ def armar(ocr: dict) -> dict:
             avisos.append(f"No pude leer la cantidad o el precio del SAP {x['sap']}.")
     # el formato que se conoce (Oerlikon Metco): renglones con «(Plant …)», numero y total del invoice
     formato = "oerlikon" if items and numero and total is not None else None
-    return {"numero": numero, "fecha": fecha, "total": total, "suma": suma, "items": items, "avisos": avisos, "formato": formato}
+    return {"numero": numero, "fecha": fecha, "total": total, "suma": suma, "items": items, "avisos": avisos, "formato": formato,
+            "po": po_cabecera}
 
 
 def leer(contenido: bytes) -> dict:

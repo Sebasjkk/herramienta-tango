@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from herramienta_tango import invoice_ocr  # noqa: E402
 
 CAMPOS_ITEM = ("sap", "cantidad", "unidad", "precio", "total", "po", "lote", "posicion", "origen")
-_CABECERA = re.compile(r"invoice|proforma|date|number|delivery note|packing list", re.I)
+_CABECERA = re.compile(r"invoice|proforma|date|number|reference|delivery note|packing list", re.I)
 
 
 def esperado(inv: dict) -> dict:
@@ -43,34 +43,45 @@ def esperado(inv: dict) -> dict:
 
 
 def _filas_con_y(pagina: dict) -> list[list[list]]:
-    """Las palabras (x, y, texto) agrupadas en filas, como las agrupa invoice_ocr._filas."""
+    """Las palabras (x, y, texto) agrupadas en filas como las agrupa invoice_ocr._filas (enderezando la pagina)."""
+    ancho = float(pagina.get("ancho") or 1) or 1.0
     tol = max(6.0, float(pagina.get("alto") or 2800) * 0.0045)
+    m = invoice_ocr._inclinacion([(float(y), float(x) / ancho, str(t)) for x, y, t in pagina.get("palabras") or []], ancho, tol)
     filas: list[tuple[float, list]] = []
-    for p in sorted(pagina.get("palabras") or [], key=lambda p: float(p[1])):
-        if filas and abs(filas[-1][0] - float(p[1])) <= tol:
+    for yc, p in sorted(((float(p[1]) - m * float(p[0]), p) for p in pagina.get("palabras") or []), key=lambda z: z[0]):
+        if filas and abs(filas[-1][0] - yc) <= tol:
             filas[-1][1].append(p)
         else:
-            filas.append((float(p[1]), [p]))
+            filas.append((yc, [p]))
     return [f for _, f in filas]
 
 
 def anonimizar_pagina(pagina: dict) -> dict:
     filas = _filas_con_y(pagina)
+    ancho = float(pagina.get("ancho") or 1) or 1.0
     texto = [" ".join(str(p[2]) for p in sorted(f, key=lambda p: float(p[0]))) for f in filas]
     es_remito = any(re.sub(r"[^a-z ]", "", t.lower()).strip() in ("delivery note", "packing list") for t in texto[:20])
-    primer_item = next((i for i, t in enumerate(texto) if re.search(r"\b\d{7,8}\s*\(?\s*Plant\b", t)), None)
+    # la cabecera termina en la fila de titulos de los renglones («Item  Item Detail ... Total value»)
+    # o en el primer renglon; en una pagina sin renglones, toda la pagina es cabecera
+    inicio = next((i for i, t in enumerate(texto) if re.search(r"item\s+detail", t, re.I)), None)
+    if inicio is None:
+        inicio = next((i for i, t in enumerate(texto) if re.search(r"\b\d{7,8}\s*\(?\s*Plant\b", t)), len(filas))
     fin = next((i for i, t in enumerate(texto) if re.match(r"\s*total items\b", t, re.I)), None)
     quedan = []
     for i, (f, t) in enumerate(zip(filas, texto)):
+        palabras = f
         if es_remito:
             ok = i < 20 and _CABECERA.search(t) or re.search(r"\b\d{7,8}\b", t)
-        elif primer_item is None or i < primer_item:
-            # cabecera: solo los titulos y la fila de abajo de «Invoice Number» (numero y fecha)
-            ok = _CABECERA.search(t) or (i > 0 and re.search(r"invoice number", texto[i - 1], re.I))
+        elif i < inicio:
+            # cabecera: del recuadro de la derecha, solo los titulos y lo que esta abajo de «Invoice Number»
+            # y de «Your Reference» (numero, fecha y PO); direcciones, contactos y mails no
+            antes = " ".join(texto[max(0, i - 2):i])        # una o dos filas mas arriba (la de la izquierda se mete)
+            ok = _CABECERA.search(t) or re.search(r"invoice number|your reference", antes, re.I)
+            palabras = [p for p in f if float(p[0]) / ancho >= 0.45]
         else:
             ok = fin is None or i <= fin           # renglones y el total; el pie (banco, firmas) no
         if ok:
-            quedan.extend(p for p in f if "@" not in str(p[2]))
+            quedan.extend(p for p in palabras if "@" not in str(p[2]))
     return {"ancho": pagina.get("ancho"), "alto": pagina.get("alto"), "palabras": quedan}
 
 
