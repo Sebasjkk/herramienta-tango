@@ -11,46 +11,45 @@
 <link rel="stylesheet" href="/comun.css">
 <script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
 <style>
-  /* Inicio: una sola columna. Arriba el buscador (con la hora de los datos al lado); abajo lo
-     pendiente en dos grupos (Urgente en rojo, Para seguir sin color), lo abierto hace poco
-     y, al final y sin destacar, los articulos en negativo (son muchos y de arrastre). */
-  .inicio { max-width: 960px; }
-  .cab-inicio { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 18px; padding: 22px 0 20px; }
+  /* Inicio = lo que hay que hacer hoy. No contadores: los casos concretos (que pedido, que cliente,
+     cuantos dias), cada uno abre su ficha. Un bloque por tema, solo los que tienen algo, en un orden
+     fijo para que no salten de lugar. Al pie, lo abierto hace poco y los negativos (de arrastre). */
+  .inicio { max-width: 1240px; }
+  .cab-inicio { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 18px; padding: 22px 0 16px; }
   @media (min-width: 960px) { .cab-inicio { padding-top: 30px; } }
-  @media (max-width: 699px) { .cab-inicio { grid-template-columns: 1fr; } .estado-datos { justify-self: end; } }
-  .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .buscador-rapido input { font-size: 1.05rem; padding-top: 15px; padding-bottom: 15px; }
-  .buscador-rapido input { padding-right: 84px; }
-  .buscador-rapido kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--tenue);
-                         border: 1px solid var(--linea); border-radius: 6px; padding: 2px 6px; pointer-events: none; }
-  .buscador-rapido .escanear { right: 8px; }
-  .buscador-rapido:has(.escanear) kbd { display: none; }
-
-  /* Hora de los datos y Actualizar: una linea chica (la conexion ya se ve en la barra) */
+  .cab-inicio h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
+  .fecha-hoy { display: block; margin-top: 2px; font-size: .86rem; color: var(--plomo); }
+  .fecha-hoy::first-letter { text-transform: uppercase; }
   .estado-datos { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
   .estado-datos small { font-size: .78rem; color: var(--tenue); }
   .estado-datos.mal small { color: var(--oxido); }
 
-  /* Pendientes: un renglon por tema, solo los que tienen algo. Rojo solo en el numero de lo urgente. */
-  .atender { padding: 4px 0 8px; }
-  .grupo-tit { margin: 0; padding: 16px 20px 4px; font-size: .72rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--plomo); }
-  .grupo-tit.urgente { color: var(--oxido); }
-  .grupo + .grupo { border-top: 1px solid var(--linea); margin-top: 6px; }
-  .atender ul { list-style: none; margin: 0; padding: 0 12px; }
-  .atender li + li { border-top: 1px solid var(--linea-suave); }
-  .item { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 2px 14px;
-          padding: 13px 8px; color: inherit; text-decoration: none; border-radius: 12px; transition: background var(--rapido); }
-  .item:hover { background: var(--papel-2); }
-  .item-num { grid-row: 1 / span 2; font: 600 1.7rem/1 var(--mono); letter-spacing: -0.04em; color: var(--grafito); text-align: right; }
-  .item.urgente .item-num { color: var(--oxido); }
-  .item-tit { font-weight: 600; }
-  .item-sub { grid-column: 2; font-size: .84rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .item-ir { grid-column: 3; grid-row: 1 / span 2; color: var(--tenue); font-size: 1.4rem; line-height: 1; transition: color var(--rapido), transform var(--rapido); }
-  .item:hover .item-ir { color: var(--grafito); transform: translateX(2px); }
-  .atender .esqueleto { padding: 8px 20px; }
+  /* Bloques: en la PC de a dos columnas; en el celular uno abajo del otro */
+  .bloques { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+  .bloque { padding: 0; overflow: hidden; }
+  .bloque-cab { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px 6px; }
+  .bloque-cab h2 { margin: 0; font-size: .98rem; font-weight: 600; }
+  .bloque-cab .cuantos { font: 600 .82rem var(--mono); color: var(--plomo); background: var(--papel-2); border-radius: 999px; padding: 1px 8px; }
+  .bloque.urgente .bloque-cab .cuantos { color: var(--oxido); background: var(--oxido-suave); }
+  .bloque-cab .nota { margin-left: auto; font-size: .76rem; color: var(--tenue); white-space: nowrap; }
+  .bloque ul { list-style: none; margin: 0; padding: 0 8px; }
+  .bloque li + li { border-top: 1px solid var(--linea-suave); }
+  .fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 14px; padding: 9px 10px;
+          color: inherit; text-decoration: none; border-radius: 10px; transition: background var(--rapido); }
+  .fila:hover { background: var(--papel-2); }
+  .fila-tit { font-weight: 600; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fila-tit span { font: 500 .8rem var(--mono); color: var(--plomo); margin-right: 6px; }
+  .fila-sub { grid-column: 1; font-size: .8rem; color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fila-der { grid-column: 2; grid-row: 1 / span 2; text-align: right; font: 500 .82rem var(--mono); color: var(--grafito); white-space: nowrap; }
+  .fila-der.t-mal { color: var(--oxido); }
+  .fila-der.t-aviso { color: var(--ambar); }
+  .fila-der small { display: block; font-family: var(--fuente); font-size: .72rem; color: var(--tenue); }
+  .ver-todos { display: block; padding: 10px 18px 12px; border-top: 1px solid var(--linea-suave); font-size: .84rem; text-decoration: none; }
+  .ver-todos:hover { text-decoration: underline; }
+
   .al-dia { display: flex; align-items: center; gap: 12px; padding: 18px 20px; margin: 0; color: var(--plomo); }
   .al-dia b { color: var(--verde); font-size: 1.3rem; }
-  .fallas { font-size: .82rem; color: var(--plomo); padding: 10px 20px 6px; margin: 0; border-top: 1px solid var(--linea-suave); }
+  .fallas { font-size: .82rem; color: var(--plomo); margin: 12px 0 0; }
   .fallas[hidden] { display: none; }
 
   /* Abiertos hace poco: fichas en fila, para volver de un toque */
@@ -63,16 +62,17 @@
   .recientes b { font-size: .86rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
   .recientes small { font: .74rem var(--mono); color: var(--plomo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
 
-  /* Negativos: al pie, sin destacar */
   .negativos { display: inline-block; margin-top: 26px; font-size: .84rem; color: var(--plomo); text-decoration: none; }
   .negativos:hover { color: var(--grafito); }
   .negativos b { font: 600 .9rem var(--mono); color: inherit; }
   .negativos[hidden] { display: none; }
   .consejo-app { font-size: .85rem; color: var(--plomo); margin: 18px 0 0; }
   @media (max-width: 599px) {
-    .item { grid-template-columns: 52px minmax(0, 1fr) auto; padding: 12px 6px; gap: 2px 12px; }
-    .item-num { font-size: 1.45rem; }
-    .grupo-tit { padding-left: 16px; }
+    .bloque-cab { padding: 12px 14px 4px; }
+    .bloque-cab .nota { display: none; }
+    .fila-tit { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .bloque ul { padding: 0 4px; }
+    .ver-todos { padding: 10px 14px 12px; }
   }
 </style>
 </head>
@@ -82,26 +82,15 @@
   <div class="app-principal">
     <div class="pagina inicio">
       <header class="cab-inicio">
-        <h1 class="solo-lector">Inicio</h1>
-        <form class="buscador buscador-rapido" id="form-buscar" action="/buscar" role="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
-          <label for="q" style="position:absolute;left:-9999px">Buscar artículo</label>
-          <input id="q" name="q" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-                 placeholder="Buscar artículo: código, descripción o partida" enterkeyhint="search">
-          <button type="button" class="escanear" id="escanear" title="Escanear una etiqueta (sacar o elegir una foto)" aria-label="Escanear una etiqueta">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7.5 9v6M10.5 9v6M13 9v6M16.5 9v6"/></svg>
-          </button>
-        </form>
+        <div><h1>Inicio</h1><small class="fecha-hoy" id="hoy"></small></div>
         <div class="estado-datos" id="estado-datos" aria-live="polite">
           <small id="datos">Consultando Tango…</small>
           <button type="button" class="boton-texto" id="actualizar">Actualizar</button>
         </div>
       </header>
 
-      <section class="tarjeta atender" aria-label="Pendientes">
-        <div id="atender"></div>
-        <p class="fallas" id="fallas" hidden></p>
-      </section>
+      <div class="bloques" id="bloques"></div>
+      <p class="fallas" id="fallas" hidden></p>
 
       <h2 class="recientes-tit" id="titulo-recientes" hidden>Abiertos hace poco</h2>
       <nav class="recientes" id="recientes" aria-labelledby="titulo-recientes" hidden></nav>
@@ -120,64 +109,70 @@
   HT.iniciar("inicio");
 
   const EPS = 0.0001;
+  const MOSTRAR = 5;              // casos por bloque; el resto, en "Ver los N"
   const DIAS_AVISO = 15;          // cotizaciones que vencen en los proximos N dias
-  const DIAS_URGENTE = 3;         // ... y en ambar si alguna vence en N dias o menos
+  const DIAS_URGENTE = 3;         // ... en naranja si vencen en N dias o menos
+  const DIAS_ENTREGA = 7;         // pedidos a entregar en los proximos N dias
+  const DIAS_REMITO = 7;          // remito sin facturar: en rojo pasados N dias
   const hoyIso = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const sumarDias = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const diasHasta = iso => Math.round((new Date(iso + "T00:00:00") - new Date(hoyIso() + "T00:00:00")) / 86400000);
   const plural = (n, uno, varios) => n === 1 ? uno : varios;
   const enDias = n => n <= 0 ? "hoy" : n === 1 ? "mañana" : `en ${n} días`;
   const haceDias = n => n <= 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`;
+  const dias = n => `${fmt.format(n)} ${plural(n, "día", "días")}`;
+  const corto = n => (n || "").trim().slice(-8).replace(/^0+/, "") || "0";   // numero de pedido sin la sucursal
 
-  $("escanear").addEventListener("click", () => HT.escanearYBuscar());
-  // Autocompletar: articulos por codigo o descripcion; al elegir uno se abre su ficha.
-  // La lista de articulos se pide la primera vez que se toca el buscador.
-  let articulos = [], pidiendoArts = null;
-  const traerArticulos = () => pidiendoArts || (pidiendoArts = pedir("/api/articulos")
-    .then(d => { articulos = d.datos; auto.actualizar(); }).catch(() => { pidiendoArts = null; }));
-  const auto = HT.autocompletar($("q"), () => articulos.map(a => ({ c: a.codigo, t: a.descripcion || a.codigo,
-      claves: [a.sinonimo, a.codigo_barras].filter(Boolean).join(" "),
-      abrir: () => { location.href = "/buscar?art=" + encodeURIComponent(a.codigo); } })), { max: 10 });
-  $("q").addEventListener("focus", traerArticulos);
-  $("q").addEventListener("input", traerArticulos);
+  $("hoy").textContent = new Date().toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
 
-  // ---------------------------------------------------------------- pendientes
+  // ---------------------------------------------------------------- bloques
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
-  // Dos grupos: Urgente (numero en rojo) y Para seguir. Dentro de cada uno el orden es fijo
-  // para que no salten de lugar. Los negativos no van en la lista: un link al pie.
-  const TEMAS = ["ped", "rem", "rep", "cot", "mez", "imp", "neg"];
-  const NOMBRES = { ped: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
-  const estado = new Map();       // id -> { n, tit, sub, href, urgente } | null (nada pendiente) | "falla"
+  // Un bloque: { tit, urgente, nota, filas: [{ cod, tit, sub, der, derSub, tono, href }], total, todos: { texto, href } }
+  const TEMAS = ["atr", "ent", "cot", "rem", "rep", "mez", "imp", "neg"];
+  const NOMBRES = { atr: "pedidos", ent: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
+  const estado = new Map();       // id -> bloque | null (nada pendiente) | "falla"
   let primeraVez = true;
 
   function poner(id, x) { estado.set(id, x); dibujar(); }
-  function renglon(x) {
-    const a = el("a", "item" + (x.urgente ? " urgente" : "")); a.href = x.href;
-    const ir = el("span", "item-ir", "›"); ir.setAttribute("aria-hidden", "true");
-    a.append(el("span", "item-num", fmt.format(x.n)), el("span", "item-tit", x.tit), el("span", "item-sub", x.sub || ""), ir);
+  function fila(f) {
+    const a = el("a", "fila"); a.href = f.href;
+    const t = el("span", "fila-tit");
+    if (f.cod) t.append(el("span", "", f.cod));
+    t.append(f.tit || "");
+    const der = el("span", "fila-der" + (f.tono ? " " + f.tono : ""), f.der || "");
+    if (f.derSub) der.append(el("small", "", f.derSub));
+    a.append(t, el("span", "fila-sub", f.sub || ""), der);
+    a.title = [f.cod, f.tit, f.sub].filter(Boolean).join(" · ");
     const li = el("li"); li.append(a); return li;
   }
+  function bloque(b) {
+    const s = el("section", "tarjeta bloque" + (b.urgente ? " urgente" : ""));
+    const cab = el("div", "bloque-cab");
+    cab.append(el("h2", "", b.tit), el("span", "cuantos", fmt.format(b.total)));
+    if (b.nota) cab.append(el("span", "nota", b.nota));
+    const ul = el("ul"); ul.append(...b.filas.slice(0, MOSTRAR).map(fila));
+    s.append(cab, ul);
+    if (b.todos) {
+      const a = el("a", "ver-todos", b.total > MOSTRAR ? `Ver ${b.todos.texto.replace("{n}", fmt.format(b.total))} ›` : `Ir a ${b.todos.lugar} ›`);
+      a.href = b.todos.href; s.append(a);
+    }
+    return s;
+  }
   function dibujar() {
-    const caja = $("atender");
+    const caja = $("bloques");
     const listos = TEMAS.filter(id => estado.has(id));
     const neg = estado.get("neg");
     $("negativos").hidden = !(neg && neg !== "falla");
-    if (neg && neg !== "falla") $("negativos").replaceChildren(el("b", "", fmt.format(neg.n)), ` ${neg.tit.toLowerCase()} en Tango ›`);
+    if (neg && neg !== "falla") $("negativos").replaceChildren(el("b", "", fmt.format(neg.total)), ` ${plural(neg.total, "artículo", "artículos")} en negativo en Tango ›`);
     const items = TEMAS.filter(id => id !== "neg").map(id => estado.get(id)).filter(x => x && x !== "falla");
     if (primeraVez && listos.length < TEMAS.length && !items.length) {
       if (!caja.firstChild) caja.append(HT.esqueleto(4, "plano"));
       return;
     }
     primeraVez = false;
-    caja.replaceChildren();
-    for (const [tit, urg] of [["Urgente", true], ["Para seguir", false]]) {
-      const del = items.filter(x => !!x.urgente === urg);
-      if (!del.length) continue;
-      const g = el("div", "grupo"), h = el("h2", "grupo-tit" + (urg ? " urgente" : ""), tit), ul = el("ul");
-      ul.append(...del.map(renglon)); g.append(h, ul); caja.append(g);
-    }
+    caja.replaceChildren(...items.map(bloque));
     if (!items.length && listos.length === TEMAS.length) {
-      const p = el("p", "al-dia"); p.append(el("b", "", "✓"), "Todo al día: no hay nada pendiente.");
+      const p = el("p", "tarjeta al-dia"); p.append(el("b", "", "✓"), "Todo al día: no hay nada pendiente.");
       caja.append(p);
     } else if (!items.length) caja.append(HT.esqueleto(2, "plano"));
     const fallas = [...new Set(TEMAS.filter(id => estado.get(id) === "falla").map(id => NOMBRES[id]))];
@@ -185,18 +180,41 @@
     $("fallas").textContent = fallas.length ? `No se pudo consultar: ${fallas.join(", ")}. Tocá Actualizar para reintentar.` : "";
   }
 
-  // ---------------------------------------------------------------- cotizaciones
+  // ---------------------------------------------------------------- pedidos
+  // Atrasados: pendientes con la fecha de entrega pasada, el mas atrasado primero.
+  // Para entregar: pendientes que se entregan de hoy a 7 dias, el mas proximo primero.
+  async function pedidos(forzar) {
+    const pintar = d => {
+      const hoy = hoyIso(), limite = sumarDias(hoy, DIAS_ENTREGA);
+      const pend = d.datos.filter(p => p.estado === 1 || p.estado === 2);
+      const aFila = p => ({ cod: "Pedido " + corto(p.numero), tit: p.cliente || p.codigo_cliente, href: "/pedidos?ver=" + p.id,
+                            sub: [p.orden_compra_cliente && "OC " + p.orden_compra_cliente, p.total ? "$ " + fmt.format(Math.round(p.total)) : ""].filter(Boolean).join(" · ") });
+      const atr = pend.filter(p => p.fecha_entrega && p.fecha_entrega < hoy).sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega));
+      poner("atr", atr.length ? { tit: "Pedidos con la entrega pasada", urgente: true, total: atr.length, nota: "el más atrasado primero",
+        filas: atr.map(p => ({ ...aFila(p), der: dias(-diasHasta(p.fecha_entrega)), derSub: "de atraso", tono: "t-mal" })),
+        todos: { texto: "los {n} pedidos pendientes", lugar: "Pedidos", href: "/pedidos?grupo=pendientes" } } : null);
+      const ent = pend.filter(p => p.fecha_entrega && p.fecha_entrega >= hoy && p.fecha_entrega <= limite).sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega));
+      poner("ent", ent.length ? { tit: "Para entregar esta semana", total: ent.length,
+        filas: ent.map(p => { const n = diasHasta(p.fecha_entrega); return { ...aFila(p), der: enDias(n), tono: n <= 1 ? "t-aviso" : "" }; }),
+        todos: { texto: "los {n} pedidos pendientes", lugar: "Pedidos", href: "/pedidos?grupo=pendientes" } } : null);
+    };
+    try {
+      const d = await pedir("/api/pedidos", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
+      pintar(d); return d;
+    } catch { poner("atr", "falla"); poner("ent", "falla"); }
+  }
+
+  // ---------------------------------------------------------------- cotizaciones por vencer
   async function cotizaciones(forzar) {
     const pintar = d => {
       const hoy = hoyIso(), limite = sumarDias(hoy, DIAS_AVISO);
       const pronto = d.datos.filter(c => c.estado === 2 && c.vigencia && c.vigencia >= hoy && c.vigencia <= limite)
         .sort((a, b) => a.vigencia.localeCompare(b.vigencia));
-      if (!pronto.length) return poner("cot", null);
-      const p = pronto[0], dias = diasHasta(p.vigencia);
-      poner("cot", { n: pronto.length, href: "/cotizaciones",
-        tit: plural(pronto.length, "Cotización vence pronto", "Cotizaciones vencen pronto"),
-        sub: `La primera ${enDias(dias)}: ${p.numero_corto} · ${p.cliente || p.codigo_cliente}`,
-        urgente: dias <= DIAS_URGENTE });
+      poner("cot", pronto.length ? { tit: "Cotizaciones por vencer", total: pronto.length, nota: `próximos ${DIAS_AVISO} días`,
+        filas: pronto.map(c => { const n = diasHasta(c.vigencia); return { cod: c.numero_corto, tit: c.cliente || c.codigo_cliente,
+          sub: c.fecha ? "Hecha el " + new Date(c.fecha.slice(0, 10) + "T00:00:00").toLocaleDateString("es-AR") : "", der: "vence " + enDias(n), tono: n <= DIAS_URGENTE ? "t-aviso" : "",
+          href: "/cotizaciones?ver=" + c.id }; }),
+        todos: { texto: "las {n} cotizaciones", lugar: "Cotizaciones", href: "/cotizaciones" } } : null);
     };
     try {
       const d = await pedir("/api/cotizaciones", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
@@ -204,47 +222,45 @@
     } catch { poner("cot", "falla"); }
   }
 
-  // ---------------------------------------------------------------- pedidos
-  async function pedidos(forzar) {
+  // ---------------------------------------------------------------- remitos sin facturar
+  async function remitosSinFacturar(forzar) {
     const pintar = d => {
-      const hoy = hoyIso();
-      const pend = d.datos.filter(p => p.estado === 1 || p.estado === 2);
-      const atrasados = pend.filter(p => p.fecha_entrega && p.fecha_entrega < hoy);
-      if (atrasados.length) {
-        const viejo = atrasados.reduce((m, p) => p.fecha_entrega < m.fecha_entrega ? p : m);
-        const dias = -diasHasta(viejo.fecha_entrega);
-        poner("ped", { n: atrasados.length, href: "/pedidos", urgente: true,
-          tit: plural(atrasados.length, "Pedido con la entrega pasada", "Pedidos con la entrega pasada"),
-          sub: [`${plural(atrasados.length, "Atrasado", "El más atrasado")}: ${dias} ${plural(dias, "día", "días")}`, viejo.cliente || viejo.codigo_cliente].filter(Boolean).join(" · ") });
-      } else if (pend.length) {
-        poner("ped", { n: pend.length, href: "/pedidos", tit: plural(pend.length, "Pedido pendiente", "Pedidos pendientes"), sub: "Ninguno atrasado" });
-      } else poner("ped", null);
+      if (!d.datos.remitos.some(r => Array.isArray(r.facturas))) return poner("rem", "falla");
+      const sin = d.datos.remitos.filter(r => r.sin_facturar === true).sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+      const viejos = sin.filter(r => r.fecha && diasHasta(r.fecha) < -DIAS_REMITO).length;
+      poner("rem", sin.length ? { tit: "Remitos sin facturar", urgente: viejos > 0, total: sin.length,
+        nota: viejos ? `${fmt.format(viejos)} de hace más de una semana` : "todos de esta semana",
+        filas: sin.map(r => { const n = r.fecha ? -diasHasta(r.fecha) : 0; return { cod: r.numero_corto, tit: r.cliente || r.codigo_cliente,
+          sub: r.pedidos && r.pedidos.length ? "Pedido " + r.pedidos.map(p => corto(p.numero)).join(", ") : "Sin pedido",
+          der: r.fecha ? haceDias(n) : "", tono: n > DIAS_REMITO ? "t-mal" : "", href: "/remitos?q=" + encodeURIComponent(r.numero_corto) }; }),
+        todos: { texto: "los {n} sin facturar", lugar: "Remitos", href: "/remitos?pestana=sinfac" } } : null);
     };
     try {
-      const d = await pedir("/api/pedidos", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
+      const d = await pedir("/api/remitos/vista", forzar, { previo: pintar });
       pintar(d); return d;
-    } catch { poner("ped", "falla"); }
+    } catch { poner("rem", "falla"); }
   }
 
   // ---------------------------------------------------------------- stock
-  // Para reponer: articulos con punto de pedido cargado en Tango y saldo por debajo.
+  // Para reponer: articulos con punto de pedido cargado en Tango y saldo por debajo (el mas lejos primero).
   // Negativos: saldo (sumando lotes o depositos) menor que cero, o algun lote negativo.
   async function stock(forzar) {
     const RUTAS = ["/api/stock/partidas", "/api/stock/articulos", "/api/articulos"];
     const pintar = ([part, porArt, arts]) => {
       const info = new Map();
-      for (const a of arts.datos) info.set(a.codigo, { usa: a.usa_partidas, pp: a.punto_pedido, total: 0, lotesNeg: 0 });
-      const dato = cod => { if (!info.has(cod)) info.set(cod, { usa: true, pp: 0, total: 0, lotesNeg: 0 }); return info.get(cod); };
+      for (const a of arts.datos) info.set(a.codigo, { codigo: a.codigo, desc: a.descripcion, unidad: a.unidad || "", usa: a.usa_partidas, pp: a.punto_pedido, total: 0, lotesNeg: 0 });
+      const dato = cod => { if (!info.has(cod)) info.set(cod, { codigo: cod, usa: true, pp: 0, total: 0, lotesNeg: 0 }); return info.get(cod); };
       for (const l of part.datos) { const x = dato(l.codigo_articulo); x.total += l.saldo; if (l.saldo < -EPS && !l.deshabilitada) x.lotesNeg++; }
       for (const s of porArt.datos) { const x = info.get(s.codigo_articulo); if (x && x.usa === false) x.total += s.saldo; }
       const todos = [...info.values()];
       const negs = todos.filter(x => x.total < -EPS || x.lotesNeg).length;
-      const bajos = todos.filter(x => x.pp > 0 && x.total >= -EPS && x.total < x.pp).length;
-      poner("rep", bajos ? { n: bajos, href: "/faltantes", urgente: true,
-        tit: plural(bajos, "Artículo para reponer", "Artículos para reponer"), sub: "Debajo del punto de pedido" } : null);
-      // Los negativos suelen ser muchos y de arrastre: van al final, sin color
-      poner("neg", negs ? { n: negs, href: "/buscar?f=neg",
-        tit: plural(negs, "Artículo en negativo", "Artículos en negativo"), sub: "Stock menor que cero en Tango" } : null);
+      const bajos = todos.filter(x => x.pp > 0 && x.total >= -EPS && x.total < x.pp).sort((a, b) => a.total / a.pp - b.total / b.pp);
+      const cant = n => fmt.format(Math.round(n * 100) / 100);
+      poner("rep", bajos.length ? { tit: "Para reponer", urgente: true, total: bajos.length, nota: "debajo del punto de pedido",
+        filas: bajos.map(x => ({ cod: x.codigo, tit: x.desc || "", der: `${cant(x.total)} de ${cant(x.pp)}${x.unidad ? " " + x.unidad : ""}`,
+          derSub: "hay / pto. pedido", tono: x.total < x.pp / 2 ? "t-mal" : "t-aviso", href: "/buscar?art=" + encodeURIComponent(x.codigo) })),
+        todos: { texto: "los {n} en Faltantes", lugar: "Faltantes", href: "/faltantes" } } : null);
+      poner("neg", negs ? { total: negs } : null);
     };
     let llego = false;
     if (!forzar) Promise.all(RUTAS.map(HT.guardado)).then(g => { if (!llego && g.every(Boolean)) { pintar(g); anotarGuardado(g[0]); } });
@@ -258,42 +274,25 @@
   async function mezclas() {
     try {
       const d = await pedir("/api/mezclas");
-      const falta = d.datos.filter(m => m.estado !== "subida");
-      const vieja = falta.map(m => m.fecha).sort()[0];
-      poner("mez", falta.length ? { n: falta.length, href: "/mezclas",
-        tit: plural(falta.length, "Mezcla sin subir a Tango", "Mezclas sin subir a Tango"),
-        sub: vieja ? `${plural(falta.length, "Cargada", "La más vieja, cargada")} ${haceDias(-diasHasta(vieja.slice(0, 10)))}` : "" } : null);
+      const falta = d.datos.filter(m => m.estado !== "subida").sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+      poner("mez", falta.length ? { tit: "Mezclas sin subir a Tango", total: falta.length,
+        filas: falta.map(m => { const kg = (m.renglones || []).reduce((t, r) => t + (r.cantidad || 0), 0);
+          return { cod: "Mezcla " + m.id, tit: m.referencia || "(sin referencia)",
+            sub: `${fmt.format((m.renglones || []).length)} ${plural((m.renglones || []).length, "renglón", "renglones")} · ${fmt.format(Math.round(kg * 100) / 100)} kg`,
+            der: m.fecha ? haceDias(-diasHasta(m.fecha.slice(0, 10))) : "", href: "/mezclas" }; }),
+        todos: { texto: "las {n} mezclas", lugar: "Mezclas", href: "/mezclas" } } : null);
     } catch { poner("mez", "falla"); }
-  }
-
-  // ---------------------------------------------------------------- remitos sin facturar
-  async function remitosSinFacturar(forzar) {
-    const pintar = d => {
-      if (!d.datos.remitos.some(r => Array.isArray(r.facturas))) return poner("rem", "falla");
-      const sin = d.datos.remitos.filter(r => r.sin_facturar === true);
-      const viejos = sin.filter(r => r.fecha && diasHasta(r.fecha) < -7);
-      if (!sin.length) return poner("rem", null);
-      const v = viejos.reduce((m, r) => !m || r.fecha < m.fecha ? r : m, null);
-      poner("rem", viejos.length
-        ? { n: viejos.length, href: "/remitos?pestana=sinfac", urgente: true, tit: plural(viejos.length, "Remito sin facturar hace más de una semana", "Remitos sin facturar hace más de una semana"),
-            sub: [`${viejos.length === 1 ? "Hace " + haceDias(-diasHasta(v.fecha)).replace(/^hace /, "") : "El más viejo, " + haceDias(-diasHasta(v.fecha))}`, v.cliente || v.codigo_cliente].filter(Boolean).join(" · ") }
-        : { n: sin.length, href: "/remitos?pestana=sinfac", tit: plural(sin.length, "Remito sin facturar", "Remitos sin facturar"), sub: "Todos de esta semana" });
-    };
-    try {
-      const d = await pedir("/api/remitos/vista", forzar, { previo: pintar });
-      pintar(d); return d;
-    } catch { poner("rem", "falla"); }
   }
 
   // ---------------------------------------------------------------- importaciones en camino
   async function importaciones(forzar) {
     const pintar = d => {
       const abiertas = d.datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && c.renglones.some(r => r.falta > EPS));
-      if (!abiertas.length) return poner("imp", null);
-      const arts = abiertas.reduce((t, c) => t + c.renglones.filter(r => r.falta > EPS).length, 0);
-      poner("imp", { n: abiertas.length, href: "/importaciones?vista=camino",
-        tit: plural(abiertas.length, "Carpeta de importación en camino", "Carpetas de importación en camino"),
-        sub: `${fmt.format(arts)} ${plural(arts, "artículo", "artículos")} por llegar` });
+      poner("imp", abiertas.length ? { tit: "Importaciones en camino", total: abiertas.length,
+        filas: abiertas.map(c => { const n = c.renglones.filter(r => r.falta > EPS).length;
+          return { cod: c.corto, tit: c.proveedor || "", sub: c.fecha ? "Abierta el " + new Date(c.fecha + "T00:00:00").toLocaleDateString("es-AR") : "",
+            der: `${fmt.format(n)} ${plural(n, "artículo", "artículos")}`, derSub: "por llegar", href: "/importaciones?ver=" + encodeURIComponent(c.id) }; }),
+        todos: { texto: "las {n} carpetas", lugar: "En camino", href: "/importaciones?vista=camino" } } : null);
     };
     try {
       const d = await pedir("/api/importaciones", forzar, { previo: pintar });
@@ -329,8 +328,8 @@
     $("datos").textContent = "Consultando Tango…";
     cargando = true; guardadoMasViejo = null;
     abiertos();
-    const r = (await Promise.all([cotizaciones(forzar), pedidos(forzar), stock(forzar), mezclas(),
-                                  remitosSinFacturar(forzar), importaciones(forzar)])).filter(Boolean);
+    const r = (await Promise.all([pedidos(forzar), cotizaciones(forzar), remitosSinFacturar(forzar), stock(forzar),
+                                  mezclas(), importaciones(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
       : guardadoMasViejo ? textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";
@@ -342,7 +341,6 @@
     $("consejo-app").innerHTML = "Para tenerlo como app: en Chrome, menú ⋮ › <strong>Agregar a la pantalla principal</strong>. En iPhone, en Safari: Compartir › <strong>Agregar a inicio</strong>.";
   }
   $("actualizar").addEventListener("click", () => cargar(true));
-  $("form-buscar").addEventListener("submit", e => { if (!$("q").value.trim()) e.preventDefault(); });
   dibujar();
   cargar(false);
 })();

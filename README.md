@@ -8,7 +8,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 
 | Módulo | Estado | Dónde |
 |---|---|---|
-| Inicio | Listo | Resumen: cotizaciones por vencer, pedidos pendientes, stock negativo o bajo punto de pedido, mezclas sin subir, últimos cambios de precios |
+| Inicio | Listo | Lo que hay que hacer hoy, caso por caso (cada uno abre su ficha): pedidos con la entrega pasada, pedidos para entregar esta semana, cotizaciones por vencer, remitos sin facturar, artículos para reponer, mezclas sin subir e importaciones en camino; abajo, lo abierto hace poco y los negativos |
 | Buscar artículo | Listo | Buscar (`/buscar`): catálogo completo con filtros y orden, vistos hace poco; ficha con stock por lote, movimientos (base), precios y cotizaciones |
 | Importaciones | Listo | Carpetas (`/importaciones`): pedido, llegado y faltante por artículo, total, despachos y partidas. En camino (`/importaciones?vista=camino`): todo lo que viene por artículo, con el stock de hoy y el último precio |
 | Clientes | Listo | Clientes (`/clientes`): lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega |
