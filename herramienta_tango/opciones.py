@@ -9,15 +9,17 @@ import json
 import threading
 
 from . import config
+from .robot_tango import ENCABEZADO, PLANTILLA
 
 # Solo estas claves, con su valor por defecto
 OPCIONES = {
     # Cerrar y eliminar pedidos por la API: requieren la "API de Transacciones Tango Ventas",
     # que la licencia de Sianco no incluye (eliminar 19/11/2026, cerrar 26/11/2026). Se activa si se compra.
     "pedidos_eliminar": False,
-    # Robot que escribe los renglones de una cotizacion en Tango (robot_tango.py): las teclas de cada
-    # renglon, el separador decimal que espera Tango y la pausa entre renglones
-    "robot_cotizacion_teclas": "{codigo}{ENTER}{cantidad}{ENTER}{precio}{ENTER}{bonificacion}{ENTER}",
+    # Robot que escribe la cotizacion en Tango (robot_tango.py): las teclas del encabezado (desde Talonario,
+    # cargando el cliente) y de cada renglon, el separador decimal que espera Tango y la pausa entre renglones
+    "robot_encabezado_teclas": ENCABEZADO,
+    "robot_cotizacion_teclas": PLANTILLA,
     "robot_decimal": ".",
     "robot_pausa_ms": 500,
 }

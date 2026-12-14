@@ -145,7 +145,8 @@ dice quien hace el cambio y queda en el registro junto con la IP):
     POST /api/cotizaciones/para-cargar/borrar   {"id": n}
     POST /api/cotizaciones/para-cargar/leer-pdf {"nombre", "archivo": base64 del PDF} -> la cotizacion hecha fuera de Tango,
                                      armada para el formulario (cotizacion_pdf.py, OCR de Windows); no guarda nada
-    POST /api/robot/cotizacion       {"renglones": [{codigo, cantidad, precio, bonificacion}]} escribe los renglones en la
+    POST /api/robot/cotizacion       {"renglones": [{codigo, cantidad, precio, bonificacion}], "con_cliente", "cliente"} escribe el
+                                     cliente (desde Talonario) y los renglones en la
                                      ventana de cotizaciones de Tango de ESTA PC (robot_tango.py); solo desde la misma PC
     POST /api/listas/eliminar        {"lista": id, "confirmar": "NOMBRE"}
 
@@ -1542,7 +1543,9 @@ def crear_manejador(contexto):
                     opc = opciones.leer()
                     try:
                         r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_cotizacion_teclas"],
-                                                 opc["robot_decimal"], opc["robot_pausa_ms"])
+                                                 opc["robot_decimal"], opc["robot_pausa_ms"],
+                                                 texto("cliente") if datos.get("con_cliente") else None,
+                                                 opc["robot_encabezado_teclas"])
                     except robot_tango.RobotError as e:
                         raise DatoInvalido(str(e)) from None
                     log.info(f"Cotizaciones: {quien} escribió {r['escritos']} renglones en Tango con el robot")

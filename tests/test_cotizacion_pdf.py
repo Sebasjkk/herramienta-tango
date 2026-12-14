@@ -121,13 +121,24 @@ class TestParaCargar(unittest.TestCase):
 
 
 class TestRobot(unittest.TestCase):
-    def test_teclas(self):
-        t = rt.teclas([{"codigo": "1018636", "cantidad": 7.26, "precio": 47, "bonificacion": 0},
+    def test_teclas_por_defecto(self):
+        # codigo, Enter, (cartel «Atención» si no tiene precio en la lista del cliente), cantidad, precio, bonif., Enter en el importe
+        t = rt.teclas([{"codigo": "0001056405", "cantidad": 7.26, "precio": 47, "bonificacion": 0},
                        {"codigo": "A+B(1)", "cantidad": 2.5, "precio": "3.02", "bonificacion": 10}])
-        self.assertEqual(t, ["1018636{ENTER}7.26{ENTER}47{ENTER}0{ENTER}",
-                             "A{+}B{(}1{)}{ENTER}2.5{ENTER}3.02{ENTER}10{ENTER}"])
+        self.assertEqual(t, [["0001056405{ENTER}", "7.26{ENTER}47{ENTER}0{ENTER}{ENTER}"],
+                             ["A{+}B{(}1{)}{ENTER}", "2.5{ENTER}3.02{ENTER}10{ENTER}{ENTER}"]])
+
+    def test_plantilla_propia(self):
         self.assertEqual(rt.teclas([{"codigo": "X", "cantidad": 1.5, "precio": 2}], "{codigo}{TAB}{cantidad}{TAB}{precio}", ","),
-                         ["X{TAB}1,5{TAB}2"])
+                         [["X{TAB}1,5{TAB}2"]])
+
+    def test_encabezado(self):
+        # 5 Enter desde Talonario hasta el cliente; despues de elegirlo, 6 Enter hasta el primer Artículo
+        self.assertEqual(rt.teclas_encabezado("SCIPIO"), ["{ENTER 5}SCIPIO{ENTER}", "{ENTER 5}"])
+        with self.assertRaises(rt.RobotError):
+            rt.teclas_encabezado("")
+        with self.assertRaises(rt.RobotError):
+            rt.teclas_encabezado("SCIPIO", "{ENTER 5}")
 
     def test_rechazos(self):
         with self.assertRaises(rt.RobotError):
