@@ -250,6 +250,42 @@ class TestRobot(unittest.TestCase):
             self.assertIn(x, rt._SCRIPT)
         self.assertNotIn("F10", rt._SCRIPT)
 
+    def test_script_prepara_la_pantalla(self):
+        # trae la ventana adelante, toca Agregar por el menu, no pisa una cotizacion a medio cargar, pone el talonario
+        # y acepta solo el aviso de limite de credito
+        for x in ("TocarAgregar", "EstadoAgregar", "0x0111", "a medio", "TFormTg", "TfrmMenuAxoft", "$datos.talonario",
+                  "LÍMITE DE CRÉDITO", "TextoCartel"):
+            self.assertIn(x, rt._SCRIPT)
+        # el robot no abre Tango ni la pantalla: solo la busca
+        self.assertNotIn("MENUA.EXE", rt._SCRIPT.upper())
+        self.assertNotIn("GV_1", rt._SCRIPT)
+
+    def test_escribir_pasa_el_talonario(self):
+        import json, os, subprocess
+        from unittest import mock
+        vistos = {}
+
+        def correr(args, **kw):
+            with open(args[args.index("-Archivo") + 1], encoding="utf-8") as f:
+                vistos.update(json.load(f))
+            return subprocess.CompletedProcess(args, 0, b'{"escritos":1}', b"")
+        with mock.patch.object(rt.os, "name", "nt"), mock.patch.object(rt.subprocess, "run", correr):
+            r = rt.escribir([{"codigo": "X", "cantidad": 1, "precio": 2}], cliente="C1", talonario=128)
+        self.assertEqual(r, {"escritos": 1, "total": 1})
+        self.assertEqual(vistos["talonario"], 128)
+        with mock.patch.object(rt.os, "name", "nt"), mock.patch.object(rt.subprocess, "run", correr):
+            rt.escribir([{"codigo": "X", "cantidad": 1, "precio": 2}], talonario=-3)
+        self.assertEqual(vistos["talonario"], 0)
+
+    def test_escribir_devuelve_el_mensaje_del_robot(self):
+        import subprocess
+        from unittest import mock
+        salida = '{"escritos":0,"error":"a medio","mensaje":"En Tango hay una cotización a medio cargar."}'.encode()
+        with mock.patch.object(rt.os, "name", "nt"), \
+                mock.patch.object(rt.subprocess, "run", lambda a, **k: subprocess.CompletedProcess(a, 4, salida, b"")):
+            with self.assertRaisesRegex(rt.RobotError, "a medio cargar"):
+                rt.escribir([{"codigo": "X", "cantidad": 1, "precio": 2}], cliente="C1")
+
 
 class TestDiagnostico(unittest.TestCase):
     def test_se_puede(self):

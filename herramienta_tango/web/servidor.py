@@ -1564,7 +1564,8 @@ def crear_manejador(contexto):
                     try:
                         r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_decimal"], opc["robot_pausa_ms"],
                                                  texto("cliente") if datos.get("con_cliente") else None,
-                                                 texto("observaciones"), texto("subtotal"))
+                                                 texto("observaciones"), texto("subtotal"),
+                                                 talonario=opc["robot_talonario"])
                     except robot_tango.RobotError as e:
                         raise DatoInvalido(str(e)) from None
                     log.info(f"Cotizaciones: {quien} escribió {r['escritos']} renglones en Tango con el robot")

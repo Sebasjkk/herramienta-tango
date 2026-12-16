@@ -3,8 +3,10 @@ Robot que carga una cotizacion en la ventana de Tango, campo por campo y verific
 
 Tango no deja crear cotizaciones por la API con la licencia de Sianco, asi que la Herramienta hace lo
 que haria una persona: escribe con el teclado (SendKeys de Windows) en la ventana «Generación de
-cotizaciones». Quien carga toca Agregar en Tango (el cursor queda en Talonario), despues el boton de
-la Herramienta, y al final revisa y graba (el robot nunca graba).
+cotizaciones». Quien carga deja abierta esa pantalla de Tango y toca el boton de la Herramienta: el robot
+la trae adelante, toca Agregar (por el menu de la ventana, si no hay una cotizacion en curso) y carga todo.
+Al final la persona revisa y graba (el robot nunca graba). No abre Tango ni la pantalla: si no estan abiertos
+se detiene y avisa; si hay una cotizacion a medio cargar, tampoco la toca.
 
 No cuenta Enter a ciegas. La pantalla de Tango (Delphi) tiene cada campo como un control de Windows
 que se puede leer (diagnostico del 14/12/2026): el robot sabe en que campo esta el cursor y que quedo
@@ -156,6 +158,61 @@ public static class TangoHT {
     if (grilla.Count >= nombres.Length) for (int i = 0; i < nombres.Length; i++) d[nombres[i]] = grilla[i].H;
     return d;
   }
+  // --- la ventana de cotizaciones y su menu (Agregar): sin tocar nada hasta que el robot decide
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cada f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr m, int p);
+  [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr m, uint p, uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint p, StringBuilder s, int n, uint f);
+  public static IntPtr Buscar(string clase, string titulo) {
+    IntPtr r = IntPtr.Zero;
+    EnumWindows((h, p) => {
+      var c = new StringBuilder(128); GetClassName(h, c, 128);
+      var t = new StringBuilder(512); GetWindowText(h, t, 512);
+      if (c.ToString() == clase && IsWindowVisible(h) && t.ToString().ToUpper().Contains(titulo)) { r = h; return false; }
+      return true; }, IntPtr.Zero);
+    return r;
+  }
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, IntPtr extra);
+  // Trae la ventana adelante. Windows no deja a cualquier programa robar el foco: un Alt suelto lo habilita.
+  public static bool Traer(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    return GetForegroundWindow() == h;
+  }
+  // Agregar del menu de la ventana: -1 no esta, 0 en gris (hay un comprobante en curso), 1 habilitado
+  static int ItemAgregar(IntPtr ventana, out uint id) {
+    id = 0; var m = GetMenu(ventana);
+    if (m == IntPtr.Zero) return -1;
+    for (int i = 0; i < GetMenuItemCount(m); i++) {
+      var s = new StringBuilder(128); GetMenuString(m, (uint)i, s, 128, 0x400);
+      if (s.ToString().Replace("&", "").Trim().ToUpper() == "AGREGAR") {
+        id = GetMenuItemID(m, i);
+        return (GetMenuState(m, (uint)i, 0x400) & 0x3) != 0 ? 0 : 1;
+      }
+    }
+    return -1;
+  }
+  public static int EstadoAgregar(IntPtr ventana) { uint id; return ItemAgregar(ventana, out id); }
+  public static bool TocarAgregar(IntPtr ventana) {
+    uint id; if (ItemAgregar(ventana, out id) != 1) return false;
+    return PostMessage(ventana, 0x0111, (IntPtr)id, IntPtr.Zero);
+  }
+  // Texto de un cartel (el de adelante): los textos de sus controles, juntos
+  public static string TextoCartel() {
+    var h = GetForegroundWindow(); var r = new StringBuilder();
+    EnumChildWindows(h, (x, p) => { var t = Texto(x); if (t.Length > r.Length) { r.Clear(); r.Append(t); } return true; }, IntPtr.Zero);
+    return r.ToString().Trim();
+  }
+  public static bool Habilitado(IntPtr h) { return h != IntPtr.Zero && IsWindowEnabled(h); }
   public static string CampoEnFoco(IntPtr ventana) {
     var f = Foco(ventana);
     foreach (var kv in Campos(ventana)) if (kv.Value == f) return kv.Key;
@@ -208,6 +265,7 @@ function Adelante {
   if ([TangoHT]::Adelante() -eq $script:hTango) { return "tango" }
   if ($t.StartsWith("ATENCI")) { return "aviso" }
   if ($t.StartsWith("BUSCAR")) { return "buscar" }
+  if ($t.StartsWith("CONFIRMACI")) { return "confirmacion" }
   return "otra"
 }
 function Campo { return [TangoHT]::CampoEnFoco($script:hTango) }
@@ -219,12 +277,24 @@ function IrA($campo, $maxEnter, $cerrarBuscar) {
     Esperar 300
     $a = Adelante
     if ($a -eq "aviso" -and $avisos -lt 5) { $avisos++; [Windows.Forms.SendKeys]::SendWait("{ENTER}"); Esperar 400; $i--; continue }
+    # «El importe de la cotización supera el límite de crédito, Confirma?»: se acepta (es una cotización, no se graba nada);
+    # cualquier otra confirmación de Tango la deja para la persona
+    if ($a -eq "confirmacion") {
+      $txt = [TangoHT]::TextoCartel()
+      if ($txt.ToUpper().Contains("LÍMITE DE CRÉDITO") -and $avisos -lt 5) {
+        $avisos++; Mostrar "Límite de crédito" "Tango avisa que la cotización supera el límite de crédito del cliente: sigo."
+        [Windows.Forms.SendKeys]::SendWait("{ENTER}"); Esperar 500; $i--; continue
+      }
+      Parar "confirmacion" ("Tango pregunta: «" + $txt + "». Respondé vos en Tango (escribí $($script:n) de $total renglones).")
+    }
     if ($a -eq "buscar") {
       if (-not $cerrarBuscar) { return "buscar" }
       [Windows.Forms.SendKeys]::SendWait("{ESC}"); Esperar 400; continue
     }
     if ($a -ne "tango") { Parar "foco" "Se cambió de ventana. Escribí $($script:n) de $total renglones: revisá en Tango lo que quedó." }
     $c = Campo
+    # Tango crea los editores del renglon recien cuando el cursor entra a la grilla: si todavia no reconoce el campo, espera
+    for ($k = 0; $k -lt 4 -and ($c -eq "otro" -or $c -eq ""); $k++) { Esperar 300; $c = Campo }
     if ($c -eq $campo) { return "ok" }
     if ($i -lt $maxEnter) { [Windows.Forms.SendKeys]::SendWait("{ENTER}") }
   }
@@ -259,21 +329,70 @@ function Numero($campo, $teclas, $esperado, $quien) {
 # --- arranque
 $f.Show()
 Mostrar "Robot de cotizaciones" "Buscando la ventana de Tango…"
-$shell = New-Object -ComObject WScript.Shell
-if (-not $shell.AppActivate("GENERACION DE COTIZACIONES - Tango")) {
-  Terminar "No encontré Tango" "Abrí Generación de cotizaciones y tocá Agregar." $rojo "ventana" 3
+$hVentana = [TangoHT]::Buscar("TFormTg", $datos.titulo)
+if ($hVentana -eq [IntPtr]::Zero) {
+  if ([TangoHT]::Buscar("TfrmMenuAxoft", "") -eq [IntPtr]::Zero) {
+    Terminar "No encontré Tango" "Tango no está abierto en esta PC. Abrí Tango, entrá a Generación de cotizaciones y volvé a tocar el botón." $rojo "tango" 3
+  }
+  Terminar "No encontré la pantalla" "En Tango abrí Generación de cotizaciones (Ventas) y volvé a tocar el botón: el robot toca Agregar y carga todo." $rojo "ventana" 3
 }
-Esperar 700
+Mostrar "Robot de cotizaciones" "Trayendo adelante Generación de cotizaciones…"
+for ($i = 0; $i -lt 5 -and -not [TangoHT]::Traer($hVentana); $i++) { Esperar 300 }
+Esperar 500
 $script:hTango = [TangoHT]::Adelante()
-if (-not ([TangoHT]::Titulo().Contains($datos.titulo))) { Parar "foco" "No pude traer adelante la ventana de cotizaciones." }
+if ($script:hTango -ne $hVentana) { Parar "foco" "No pude traer adelante la ventana de cotizaciones de Tango. Hacé clic en ella y volvé a tocar el botón." }
 $campos = [TangoHT]::Campos($script:hTango)
-foreach ($k in @("observaciones", "articulo", "cantidad", "precio")) {
-  if (-not $campos.ContainsKey($k)) { Parar "pantalla" "No reconozco la pantalla de cotizaciones (no encuentro $(Nombre $k)). ¿Está en Agregar?" }
+
+# --- Agregar: si no hay un comprobante en curso, lo toca el robot. Si hay uno, sigue solo si es uno recien empezado
+# (con el cliente: cursor en Talonario y Código de Cliente vacio; sin el: el encabezado lo completo la persona).
+$agregar = [TangoHT]::EstadoAgregar($script:hTango)
+if ($agregar -eq 1) {
+  if (-not $datos.cliente) {
+    Parar "agregar" "El cliente no está en Tango: tocá Agregar, completá el encabezado (cliente, moneda) y volvé a tocar el botón."
+  }
+  Mostrar "Robot de cotizaciones" "Tocando Agregar en Tango…"
+  [void][TangoHT]::TocarAgregar($script:hTango)
+  $listo = $false
+  for ($i = 0; $i -lt 30 -and -not $listo; $i++) {
+    Esperar 300
+    if ((Adelante) -eq "aviso") { Parar "agregar" ("Al tocar Agregar, Tango mostró un aviso: «" + [TangoHT]::Titulo() + "». Revisalo y volvé a tocar el botón.") }
+    $campos = [TangoHT]::Campos($script:hTango)
+    $listo = ([TangoHT]::EstadoAgregar($script:hTango) -eq 0) -and $campos.ContainsKey("talonario") -and [TangoHT]::Habilitado($campos["talonario"]) -and ((Campo) -eq "talonario")
+  }
+  if (-not $listo) { Parar "agregar" ("Toqué Agregar pero el cursor no quedó en Talonario (está en " + (Nombre (Campo)) + "). Revisá Tango.") }
+} elseif ($agregar -eq 0) {
+  if ($datos.cliente) {
+    $vacio = $campos.ContainsKey("cliente") -and -not ([TangoHT]::Texto($campos["cliente"]).Trim())
+    if (-not ($vacio -and (Campo) -eq "talonario")) {
+      Parar "a medio" "En Tango hay una cotización a medio cargar. Grabala o cancelala (Esc) y volvé a tocar el botón: el robot no la toca."
+    }
+  }
+} else {
+  Parar "pantalla" "No encuentro el botón Agregar en la pantalla de cotizaciones de Tango."
 }
+$campos = [TangoHT]::Campos($script:hTango)
+# (los editores del renglon, Artículo, Cantidad..., aparecen recien cuando el cursor llega a la grilla)
+if (-not $campos.ContainsKey("observaciones")) { Parar "pantalla" "No reconozco la pantalla de cotizaciones (no encuentro Observaciones)." }
 
 # --- encabezado: cliente (verificando que Tango lo encuentre) y observaciones
 if ($datos.cliente) {
   if (-not $campos.ContainsKey("cliente")) { Parar "pantalla" "No encuentro el campo Código de Cliente." }
+  # Agregar deja el Talonario en 0: el robot pone el de las cotizaciones (opcion robot_talonario) y verifica que Tango lo acepte
+  $tal = ("" + [TangoHT]::Texto($campos["talonario"])).Trim()
+  if (($tal -ne ("" + $datos.talonario)) -and $datos.talonario -gt 0 -and (Campo) -eq "talonario") {
+    Mostrar "Talonario" ("Talonario " + $datos.talonario)
+    # (en este campo numerico la primera tecla sobre lo seleccionado se pierde: se borra con Retroceso y se escribe)
+    [Windows.Forms.SendKeys]::SendWait("{END}{BACKSPACE 6}"); [Windows.Forms.SendKeys]::SendWait("" + $datos.talonario); Esperar 150
+    $leido = [TangoHT]::Texto([TangoHT]::Campos($script:hTango)["talonario"])
+    if (-not (Coincide $leido $datos.talonario)) { Parar "talonario" "Escribí el talonario $($datos.talonario) y en Tango quedó «$leido»." }
+    [Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    Esperar 700
+    if ((Adelante) -eq "buscar") {
+      [Windows.Forms.SendKeys]::SendWait("{ESC}")
+      Parar "talonario" "Tango no aceptó el talonario $($datos.talonario) (abrió el buscador). Revisalo en Ajustes del robot."
+    }
+    if ((Adelante) -eq "aviso") { Parar "talonario" ("Con el talonario $($datos.talonario) Tango mostró un aviso: «" + [TangoHT]::Titulo() + "».") }
+  }
   Mostrar "Cargando el cliente" ("Código " + $datos.cliente_txt)
   [void](IrA "cliente" 8 $true)
   [void](Escribir "cliente" $datos.cliente)
@@ -321,14 +440,15 @@ Terminar "Listo: $($script:n) de $total renglones" ("Revisá en Tango que el sub
 
 
 def escribir(renglones: list[dict], decimal: str = ".", pausa_ms: int = 300, cliente: str | None = None,
-             observaciones: str = "", subtotal: str = "", tiempo: int = 400) -> dict:
-    """Carga en la ventana de cotizaciones de Tango el cliente y las observaciones (si viene el cliente; el
-    cursor tiene que estar en Talonario, recien tocado Agregar) y los renglones, verificando cada campo.
+             observaciones: str = "", subtotal: str = "", tiempo: int = 400, talonario: int = 0) -> dict:
+    """Carga en la ventana de cotizaciones de Tango el cliente y las observaciones (si viene el cliente: el robot
+    toca Agregar; sin el, la persona ya completo el encabezado) y los renglones, verificando cada campo.
     Devuelve {"escritos", "total"}."""
     datos = plan(renglones, cliente, observaciones, decimal)
     if os.name != "nt":
         raise RobotError("El robot solo funciona en Windows, en la PC donde está abierto Tango.")
-    datos.update({"decimal": decimal, "pausa": max(100, min(int(pausa_ms), 3000)), "subtotal": subtotal})
+    datos.update({"decimal": decimal, "pausa": max(100, min(int(pausa_ms), 3000)), "subtotal": subtotal,
+                  "talonario": max(0, int(talonario or 0))})
     with tempfile.TemporaryDirectory(prefix="ht_robot_") as d:
         archivo, ps = os.path.join(d, "cotizacion.json"), os.path.join(d, "robot.ps1")
         with open(archivo, "w", encoding="utf-8") as f:
@@ -347,8 +467,6 @@ def escribir(renglones: list[dict], decimal: str = ".", pausa_ms: int = 300, cli
     except ValueError:
         error = p.stderr.decode("utf-8", "replace").strip().splitlines()
         raise RobotError("No se pudo escribir en Tango" + (f": {error[0]}" if error else ".")) from None
-    if r.get("error") == "ventana":
-        raise RobotError("No encontré abierta la ventana «Generación de cotizaciones» de Tango en esta PC. Abrila y tocá Agregar.")
     if r.get("error"):
         raise RobotError(r.get("mensaje") or "El robot se detuvo.")
     return {"escritos": int(r.get("escritos") or 0), "total": len(datos["renglones"])}

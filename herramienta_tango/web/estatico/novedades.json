@@ -2,6 +2,15 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.5",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "«Escribir en Tango» ahora prepara la pantalla solo: con Generación de cotizaciones abierta en Tango, el robot la trae adelante, toca Agregar, pone el talonario y carga el cliente, las observaciones y los renglones. Ya no hace falta tocar Agregar a mano.",
+        "Si hay una cotización a medio cargar en Tango, el robot no la toca y avisa. Si Tango avisa que se supera el límite de crédito del cliente, sigue; ante cualquier otra pregunta de Tango se detiene y la muestra.",
+        "Ajustes del robot: nuevo «Talonario de cotizaciones» (128 por defecto), el que pone el robot después de tocar Agregar."
+      ]
+    },
+    {
       "version": "4.4",
       "fecha": "2026-12-16",
       "cambios": [

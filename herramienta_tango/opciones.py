@@ -19,6 +19,8 @@ OPCIONES = {
     # pausa entre renglones. (Ya no cuenta Enter: reconoce cada campo de la pantalla, 14/12/2026.)
     "robot_decimal": ".",
     "robot_pausa_ms": 500,
+    # Talonario de cotizaciones que el robot pone despues de tocar Agregar (Tango lo deja en 0). 0 = no lo toca.
+    "robot_talonario": 128,
 }
 
 # Valores por defecto que se corrigieron (si alguien los guardo tal cual, se reemplazan por el nuevo)

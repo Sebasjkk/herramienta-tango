@@ -252,7 +252,7 @@
         return;
       }
       const sin = c.renglones.filter(r => !r.codigo).length;
-      // Con el cliente: arranca en Talonario (recien tocado Agregar). Sin el (cliente nuevo): desde el primer Artículo.
+      // Con el cliente: el robot trae Tango adelante y toca Agregar. Sin el (cliente nuevo): desde el primer Artículo.
       const lCli = el("label", "c"); const chk = el("input"); chk.type = "checkbox"; chk.checked = !!c.cliente.codigo; chk.disabled = !c.cliente.codigo;
       lCli.style.flexDirection = "row"; lCli.style.alignItems = "center"; lCli.style.gap = "8px";
       lCli.append(chk, c.cliente.codigo ? `Completar también el cliente (${c.cliente.codigo})` : "El cliente no está en Tango: cargalo a mano");
@@ -260,8 +260,8 @@
       function dibujarPasos() {
         pasos.replaceChildren();
         if (chk.checked) {
-          pasos.append(el("li", "", "En Tango abrí Generación de cotizaciones y tocá Agregar (el cursor queda en Talonario). No toques nada más."));
-          pasos.append(el("li", "", `Tocá «Escribir». Tango pasa adelante y se carga el cliente ${c.cliente.codigo} (Tango pone su lista de precios)`
+          pasos.append(el("li", "", "Dejá abierta en Tango la pantalla Generación de cotizaciones (sin una cotización a medio cargar)."));
+          pasos.append(el("li", "", `Tocá «Escribir». Tango pasa adelante, el robot toca Agregar y carga el cliente ${c.cliente.codigo} (Tango pone su lista de precios)`
             + (c.observaciones ? ", las observaciones" : "") + ` y los ${c.renglones.length} renglones. Abajo a la derecha aparece una ventanita con el avance. `
             + "No toques el teclado ni el mouse hasta que termine (para frenarlo, hacé clic en otra ventana)."));
         } else {
@@ -279,18 +279,21 @@
       d.append(lCli, pasos);
       if (sin) d.append(el("p", "mensaje-error", `${sin === 1 ? "Un renglón no tiene" : sin + " renglones no tienen"} código de Tango: editá la cotización y elegí el artículo antes.`));
 
-      // Ajustes: el robot reconoce cada campo de Tango; solo queda el separador decimal y la pausa
+      // Ajustes: el robot reconoce cada campo de Tango; quedan el separador decimal, la pausa y el talonario
       const det = el("details"); det.append(el("summary", "", "Ajustes del robot"));
-      const opc = { robot_decimal: ".", robot_pausa_ms: 500 };
+      const opc = { robot_decimal: ".", robot_pausa_ms: 500, robot_talonario: 128 };
       const iD = el("input"); iD.maxLength = 1; const iP = el("input"); iP.inputMode = "numeric";
+      const iT = el("input"); iT.inputMode = "numeric";
       const lab = (t, i) => { const l = el("label", "c"); l.append(el("span", "", t), i); return l; };
       det.append(el("p", "nota", "El robot ve en qué campo de Tango está el cursor, escribe y lee lo que quedó: si algo no coincide se detiene y te dice dónde."),
-        lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP));
+        lab("Separador decimal que espera Tango", iD), lab("Pausa entre renglones (milisegundos)", iP),
+        lab("Talonario de cotizaciones (Tango lo deja en 0 al tocar Agregar; 0 = no tocarlo)", iT));
       const gAj = el("button", "boton chico", "Guardar ajustes"); gAj.type = "button"; det.append(gAj);
-      pedir("/api/opciones", true).then(r => { Object.assign(opc, r.datos); iD.value = opc.robot_decimal; iP.value = opc.robot_pausa_ms; }).catch(() => {});
+      pedir("/api/opciones", true).then(r => { Object.assign(opc, r.datos); iD.value = opc.robot_decimal; iP.value = opc.robot_pausa_ms; iT.value = opc.robot_talonario; }).catch(() => {});
       gAj.addEventListener("click", async () => {
         try {
-          for (const [k, v] of [["robot_decimal", iD.value || "."], ["robot_pausa_ms", Math.round(Number(iP.value) || 500)]])
+          for (const [k, v] of [["robot_decimal", iD.value || "."], ["robot_pausa_ms", Math.round(Number(iP.value) || 500)],
+                                 ["robot_talonario", Math.max(0, Math.round(Number(iT.value) || 0))]])
             if (v !== opc[k]) { await HT.escribir("/api/opciones", { clave: k, valor: v }); opc[k] = v; }
           HT.avisar("Ajustes del robot guardados");
         } catch (e) { HT.avisar(textoError(e)); }
