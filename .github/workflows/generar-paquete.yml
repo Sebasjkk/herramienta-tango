@@ -6,7 +6,8 @@
 # (recursos/lanzador.cs) que abre ese Python; el .cmd queda por si un antivirus lo bloquea.
 #
 # El release trae:
-#   HerramientaSianco.zip                 todo, para la primera instalacion
+#   InstalarHerramientaSianco.exe         instalador que se descomprime solo (para la primera instalacion)
+#   HerramientaSianco.zip                 todo, para la primera instalacion a mano
 #   HerramientaTango-app.zip              solo el codigo: lo que baja el actualizador
 #   HerramientaTango-app.zip.sha256       para que el actualizador verifique la descarga
 name: Generar paquete
@@ -103,6 +104,30 @@ jobs:
           if ($p.ExitCode -ne 3 -or -not $salida.StartsWith('###NOCONEXION###')) { throw "Respuesta inesperada (codigo $($p.ExitCode))" }
           python -m unittest discover -s tests -p "test_sql_tango.py" -v
 
+      - name: Probar el instalador (64 y 32 bits)
+        shell: pwsh
+        run: |
+          # Se instala en una carpeta temporal, sin ventanas y sin abrir el programa, con cada Python
+          foreach ($modo in 'x64', 'x86') {
+            $destino = Join-Path $env:RUNNER_TEMP "instalado-$modo"
+            $argumentos = @('--carpeta', "`"$destino`"", '--sin-abrir', '--silencioso')
+            if ($modo -eq 'x86') { $argumentos += '--x86' }
+            $p = Start-Process 'dist\InstalarHerramientaSianco.exe' -ArgumentList $argumentos -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "El instalador fallo en $modo (codigo $($p.ExitCode))" }
+            $bits = & "$destino\python\python.exe" -c "import struct; print(struct.calcsize('P') * 8)"
+            $esperado = if ($modo -eq 'x86') { '32' } else { '64' }
+            if ($bits -ne $esperado) { throw "Python de $bits bits en la instalacion $modo" }
+            $archivo = Join-Path $env:RUNNER_TEMP "version-instalador-$modo.txt"
+            $p = Start-Process "$destino\Herramienta Sianco.exe" -ArgumentList '--escribir-version', "`"$archivo`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "La instalacion $modo no arranca (codigo $($p.ExitCode))" }
+            $salida = Get-Content $archivo -Raw
+            if ($salida -ne $env:VERSION) { throw "Version incorrecta en la instalacion $modo`: $salida" }
+            Write-Output "Instalacion $modo (Python de $bits bits): version $salida"
+          }
+          # Una carpeta que ya tiene archivos no se pisa
+          $p = Start-Process 'dist\InstalarHerramientaSianco.exe' -ArgumentList '--carpeta', "`"$env:RUNNER_TEMP\instalado-x64`"", '--sin-abrir', '--silencioso' -Wait -PassThru
+          if ($p.ExitCode -ne 1) { throw "Instalo encima de una carpeta con archivos (codigo $($p.ExitCode))" }
+
       - name: Probar instalacion y actualizacion automatica
         shell: pwsh
         run: ./tests/probar_actualizacion.ps1
@@ -120,9 +145,12 @@ jobs:
           body: |
             Generado desde el commit ${{ github.sha }}.
 
-            Primera instalacion: descargar HerramientaSianco.zip, descomprimirlo y abrir "Herramienta Sianco.exe" (o "Abrir Herramienta Sianco.cmd").
+            Primera instalacion: descargar InstalarHerramientaSianco.exe y abrirlo (se descomprime solo en C:\HerramientaSianco y abre el programa).
+            Funciona en Windows 10 y 11, de 64 o de 32 bits. Si Windows muestra "Windows protegio su PC": Mas informacion > Ejecutar de todas formas.
+            A mano: descargar HerramientaSianco.zip, descomprimirlo y abrir "Herramienta Sianco.exe" (o "Abrir Herramienta Sianco.cmd").
             Las instalaciones existentes se actualizan solas con HerramientaTango-app.zip.
           files: |
+            dist/InstalarHerramientaSianco.exe
             dist/HerramientaSianco.zip
             dist/HerramientaTango-app.zip
             dist/HerramientaTango-app.zip.sha256

@@ -100,13 +100,17 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 
 Cada vez que se sube un cambio a `main`, GitHub Actions corre las pruebas, arma el paquete en una máquina Windows (bajando el Python embebido oficial y verificando su firma), prueba que arranque, que cree los accesos directos y que se actualice solo, y lo publica en **Releases** con un número de versión nuevo.
 
-- Primera instalación: pestaña **Releases**, archivo `HerramientaSianco.zip`.
+- Primera instalación: pestaña **Releases**, archivo `InstalarHerramientaSianco.exe` (o `HerramientaSianco.zip`, para hacerlo a mano).
 - Para generar de nuevo sin cambiar código: **Actions** > "Generar paquete" > **Run workflow**.
 
 ## Instalarlo en la PC de la oficina
 
-1. Bajá `HerramientaSianco.zip` de la última versión. Antes de descomprimirlo: clic derecho > Propiedades > tildá **Desbloquear** > Aceptar (así Windows no avisa por cada archivo).
-2. Descomprimilo en `C:\` (queda `C:\HerramientaSianco`) y abrí **Herramienta Sianco.exe** (o **Abrir Herramienta Sianco**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Sianco** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
+Funciona en **Windows 10 y 11**, de 64 o de 32 bits.
+
+1. Bajá `InstalarHerramientaSianco.exe` de la última versión y abrilo. Se descomprime solo en `C:\HerramientaSianco` (si Windows no deja escribir en `C:\`, en la carpeta del usuario) y abre el programa. No hace falta descomprimir ni desbloquear nada. Si Windows muestra **"Windows protegió su PC"**: **Más información** > **Ejecutar de todas formas** (pasa porque el instalador no está firmado). Si la Herramienta ya estaba instalada, el instalador solo la abre.
+   - En Windows de 32 bits (o Windows 10 en ARM) instala solo el Python oficial de 32 bits; el resto es igual.
+   - A mano, si el antivirus bloquea el instalador: bajá `HerramientaSianco.zip`, clic derecho > Propiedades > tildá **Desbloquear** > Aceptar, descomprimilo en `C:\` y abrí **Herramienta Sianco.exe** (o **Abrir Herramienta Sianco**). Este zip trae el Python de 64 bits.
+2. No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Sianco** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
 3. La primera vez se abre **Configuración**, que pide dos datos y los prueba contra Tango antes de guardarlos:
    - **Dirección del servidor de Tango**: la que se ve en el navegador al abrir el Tango web (se puede pegar entera).
    - **Token de Tango**: en el Tango web, menú de usuario > Desarrollador > Generar > **Aceptar**.
