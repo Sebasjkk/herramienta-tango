@@ -2,6 +2,14 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.4",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "Etiquetas de envío: tamaño nuevo «10 × 20 cm (ZD230, girada)» para la Zebra ZD230. La etiqueta de Sianco se arma apaisada y sale girada en el rollo de 10 cm.",
+        "Etiquetas de envío: arriba se ve el estado de la Zebra de esa PC (lista, imprimiendo, en pausa, sin etiquetas, tapa abierta, desconectada). Si hay un problema, avisa antes de imprimir."
+      ]
+    },
+    {
       "version": "4.3",
       "fecha": "2026-12-14",
       "cambios": [

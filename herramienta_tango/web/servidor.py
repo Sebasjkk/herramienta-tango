@@ -118,6 +118,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/sap?familia=&medida=  SAP propuesto para un producto propio (saps.py); sin familia, las familias
     POST /api/articulos/crear        {"datos": {"COD_STA11": "...", "MODELO": "codigo", "DESCRIPCIO": "...", ...}}
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
+    GET /api/impresora               estado de la Zebra de etiquetas de esta PC (lista, pausa, sin etiquetas...)
     GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
     GET /api/precios/cambios         registro de cambios hechos desde la herramienta
     GET /api/mezclas                 mezclas de polvos cargadas (historial)
@@ -608,6 +609,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precios/ajuste/estado": lambda qs, f: (s().editor.estado_ajuste(), time.time()),
         "/api/precios/automaticos": lambda qs, f: (_precios_auto(), time.time()),
         "/api/opciones": lambda qs, f: (opciones.leer(), time.time()),
+        "/api/impresora": lambda qs, f: (_estado_impresora(), time.time()),
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/importaciones/invoices": invoices_guardados,
@@ -641,6 +643,12 @@ def _info_plantilla() -> dict | None:
     except DatoInvalido:
         return None
     return {"hoja": info["hoja"], "cargada": datetime.fromtimestamp(ruta_plantilla().stat().st_mtime).isoformat(timespec="seconds")}
+
+
+def _estado_impresora() -> dict:
+    """La Zebra de etiquetas de esta PC (cola de Windows + ~HS por USB; no imprime nada)."""
+    from .. import impresora_zebra
+    return impresora_zebra.estado()
 
 
 def _lista_recuentos() -> dict:
