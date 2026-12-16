@@ -24,12 +24,12 @@ GUID_USBPRINT = "{28d78fad-5a12-11d1-ae5b-0000f803a8c2}"
 DPMM = 8                      # 203 dpi = 8 puntos por mm
 CACHE_S = 3.0                 # no preguntarle a la impresora mas de una vez cada 3 s
 ESPERA_S = 2.5                # cuanto se espera la respuesta de ~HS
+VIGENCIA_S = 60               # lo que dijo la impresora vale, mientras imprime, hasta 1 minuto
 
 _lock = threading.Lock()
 _ultimo: dict | None = None
 _ultimo_momento = 0.0
 _ultima_impresora: dict | None = None     # lo ultimo que contesto la impresora (con su hora)
-_consultando = False                      # una consulta USB colgada no se repite
 
 
 # --- Cola de Windows -------------------------------------------------------------------------
@@ -168,32 +168,80 @@ def _rutas_usb() -> list[str]:
     return rutas
 
 
-def _preguntar_hs(ruta: str) -> str:
+class _OVERLAPPED(ctypes.Structure):
+    _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p),
+                ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD), ("hEvent", ctypes.c_void_p)]
+
+
+_ERROR_IO_PENDING = 997
+_WAIT_OBJECT_0 = 0
+
+
+def _kernel32():
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateFileW.restype = ctypes.c_void_p
     k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
                               wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
-    k.WriteFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-    k.ReadFile.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    k.CreateEventW.restype = ctypes.c_void_p
+    k.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    k.WriteFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                            ctypes.POINTER(_OVERLAPPED)]
+    k.ReadFile.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                           ctypes.POINTER(_OVERLAPPED)]
+    k.GetOverlappedResult.argtypes = [ctypes.c_void_p, ctypes.POINTER(_OVERLAPPED), ctypes.POINTER(wintypes.DWORD),
+                                      wintypes.BOOL]
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    k.WaitForSingleObject.restype = wintypes.DWORD
+    k.CancelIoEx.argtypes = [ctypes.c_void_p, ctypes.POINTER(_OVERLAPPED)]
+    k.ResetEvent.argtypes = [ctypes.c_void_p]
     k.CloseHandle.argtypes = [ctypes.c_void_p]
-    h = k.CreateFileW(ruta, 0xC0000000, 3, None, 3, 0, None)     # leer/escribir, compartido, OPEN_EXISTING
+    return k
+
+
+def _io(k, h, ev, leer: bool, buf, n: int, ms: int) -> int:
+    """Una lectura o escritura asincronica con tiempo limite: si vence, se cancela (nunca queda colgada)."""
+    ov = _OVERLAPPED()
+    ov.hEvent = ev
+    k.ResetEvent(ev)
+    hechos = wintypes.DWORD()
+    ok = (k.ReadFile if leer else k.WriteFile)(h, buf, n, ctypes.byref(hechos), ctypes.byref(ov))
+    if not ok:
+        err = ctypes.get_last_error()
+        if err != _ERROR_IO_PENDING:
+            raise OSError(f"error {err} al {'leer' if leer else 'escribir'} el USB")
+        if k.WaitForSingleObject(ev, ms) != _WAIT_OBJECT_0:
+            k.CancelIoEx(h, ctypes.byref(ov))
+        k.GetOverlappedResult(h, ctypes.byref(ov), ctypes.byref(hechos), True)   # espera la cancelacion
+    return hechos.value
+
+
+def _preguntar_hs(ruta: str) -> str:
+    k = _kernel32()
+    # leer/escribir, compartido, OPEN_EXISTING, FILE_FLAG_OVERLAPPED
+    h = k.CreateFileW(ruta, 0xC0000000, 3, None, 3, 0x40000000, None)
     if h is None or h == ctypes.c_void_p(-1).value:
         raise OSError(f"no se pudo abrir el USB (error {ctypes.get_last_error()})")
+    ev = k.CreateEventW(None, True, False, None)
     try:
-        q = b"~HS"
-        n = wintypes.DWORD()
-        if not k.WriteFile(h, q, len(q), ctypes.byref(n), None):
-            raise OSError(f"no se pudo mandar la consulta (error {ctypes.get_last_error()})")
-        resp = b""
         buf = ctypes.create_string_buffer(512)
+        # tirar lo que haya quedado de una consulta anterior, para no mezclar respuestas
+        for _ in range(5):
+            if not _io(k, h, ev, True, buf, 512, 80):
+                break
+        q = b"~HS"
+        if _io(k, h, ev, False, q, len(q), 1500) != len(q):
+            raise OSError("no se pudo mandar la consulta")
+        resp = b""
         fin = time.monotonic() + ESPERA_S
-        while resp.count(b"\x03") < 3 and time.monotonic() < fin:
-            time.sleep(0.1)
-            if not k.ReadFile(h, buf, 512, ctypes.byref(n), None):
-                raise OSError(f"no se pudo leer la respuesta (error {ctypes.get_last_error()})")
-            resp += buf.raw[:n.value]
+        while resp.count(b"\x03") < 3:
+            falta = int((fin - time.monotonic()) * 1000)
+            if falta <= 0:
+                break
+            # el USB a veces trae ceros de relleno antes de la respuesta
+            resp += buf.raw[:_io(k, h, ev, True, buf, 512, falta)].replace(b"\x00", b"")
         return resp.decode("ascii", "replace")
     finally:
+        k.CloseHandle(ev)
         k.CloseHandle(h)
 
 
@@ -229,26 +277,11 @@ def _interpretar_hs(texto: str) -> dict:
 
 
 def _consultar_impresora(rutas: list[str]) -> dict:
-    """~HS con tiempo limite: si el USB no contesta, no se cuelga el pedido."""
-    global _consultando
-    res: dict = {}
-
-    def trabajo():
-        global _consultando
-        try:
-            res["datos"] = _interpretar_hs(_preguntar_hs(rutas[0]))
-        except Exception as e:           # noqa: BLE001 - cualquier falla es "no contesto"
-            res["error"] = str(e)
-        finally:
-            _consultando = False
-
-    _consultando = True
-    t = threading.Thread(target=trabajo, daemon=True)
-    t.start()
-    t.join(ESPERA_S + 1.5)
-    if "datos" in res:
-        return {**res["datos"], "momento": time.time()}
-    raise OSError(res.get("error") or "la impresora no contestó")
+    """~HS con tiempo limite (lecturas asincronicas que se cancelan): nunca se cuelga."""
+    try:
+        return {**_interpretar_hs(_preguntar_hs(rutas[0])), "momento": time.time()}
+    except (OSError, ValueError, IndexError) as e:
+        raise OSError(str(e) or "la impresora no contestó") from None
 
 
 # --- Estado final --------------------------------------------------------------------------
@@ -289,12 +322,13 @@ def estado() -> dict:
                      avisos=["Revisá el cable USB y que esté prendida"])
         else:
             imp = None
-            if r["trabajos"] == 0 and not _consultando:
+            if r["trabajos"] == 0:
                 try:
                     imp = _ultima_impresora = _consultar_impresora(rutas)
                 except OSError as e:
                     log.info(f"Zebra: ~HS sin respuesta: {e}")
-            elif _ultima_impresora:
+            elif _ultima_impresora and time.time() - _ultima_impresora["momento"] < VIGENCIA_S:
+                # imprimiendo: no se le pregunta; vale lo ultimo que dijo, si es reciente
                 imp = _ultima_impresora
             avisos = list(dict.fromkeys((imp["avisos"] if imp else []) + (cola["avisos"] if cola else [])))
             # "sin conexion" de la cola no vale si la impresora contesto recien

@@ -2,6 +2,13 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.7",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "Etiquetas de envío: el estado de la Zebra ya no se traba. Si la impresora no contesta, dice «La Zebra no contesta» en unos segundos y nunca muestra un estado viejo como si fuera el de ahora."
+      ]
+    },
+    {
       "version": "4.5",
       "fecha": "2026-12-16",
       "cambios": [
