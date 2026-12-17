@@ -1943,6 +1943,70 @@ def facturas_sin_remito(forzar: bool = False) -> dict:
     return _remoto("sin_remito", {"refrescar": "1"} if forzar else {})
 
 
+# ------------------------------------------------------------------ para revisar en ventas
+# Remitos ya facturados que siguen pendientes, remitos sin facturar y pedidos sin entregar. Ver revisar_ventas.py.
+VIGENCIA_REVISAR = 300
+
+
+def _revisar_ventas_local() -> dict:
+    from . import revisar_ventas
+    clave = ("revisar_ventas",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_REVISAR:
+        return _cache[clave][1]
+    res = revisar_ventas.armar(_correr(revisar_ventas.sql))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def revisar_ventas(forzar: bool = False) -> dict:
+    """Lo que hay que revisar en ventas (base, solo lectura)."""
+    if _es_demo():
+        return {"ya_facturados": [], "remitos_sin_facturar": [], "pedidos_sin_entregar": [], "remitos_de_arrastre": 0,
+                "dias_ventana": 365, "avisos": ["En el modo demo no hay base de datos de Tango."]}
+    if forzar:
+        _cache.pop(("revisar_ventas",), None)
+    if es_servidor():
+        return _revisar_ventas_local()
+    return _remoto("revisar_ventas", {"refrescar": "1"} if forzar else {})
+
+
+# ------------------------------------------------------------------ cambios en la base (modo desarrollador)
+# Triggers, procedimientos, funciones y vistas creados o modificados hace poco, y el estado de todos los triggers.
+# Sirve para ver si alguien (un CRM, una actualizacion de Tango) toco la base: asi aparecio el trigger del CRM que
+# no dejaba facturar remitos de pedidos con varios renglones (diciembre de 2026).
+DIAS_CAMBIOS_BASE = 120
+
+
+def _sql_cambios_base(q) -> dict:
+    tipos = "('TR', 'P', 'FN', 'IF', 'TF', 'V')"
+    return {
+        "objetos": q("SELECT o.name AS nombre, o.type_desc AS tipo, OBJECT_NAME(o.parent_object_id) AS tabla, "
+                     "CONVERT(varchar(19), o.create_date, 120) AS creado, CONVERT(varchar(19), o.modify_date, 120) AS modificado "
+                     f"FROM sys.objects o WHERE o.type IN {tipos} AND o.is_ms_shipped = 0 "
+                     f"AND o.modify_date >= DATEADD(day, -{DIAS_CAMBIOS_BASE}, GETDATE()) ORDER BY o.modify_date DESC"),
+        "triggers": q("SELECT t.name AS nombre, OBJECT_NAME(t.parent_id) AS tabla, t.is_disabled AS desactivado, "
+                      "CONVERT(varchar(19), o.create_date, 120) AS creado, CONVERT(varchar(19), o.modify_date, 120) AS modificado "
+                      "FROM sys.triggers t JOIN sys.objects o ON o.object_id = t.object_id "
+                      "WHERE t.parent_class = 1 AND t.is_ms_shipped = 0 ORDER BY OBJECT_NAME(t.parent_id), t.name"),
+    }
+
+
+def _cambios_base_local() -> dict:
+    datos = _correr(_sql_cambios_base)
+    lista = lambda k: [] if datos.get(k) is None else (datos[k] if isinstance(datos[k], list) else [datos[k]])
+    triggers = [{**t, "desactivado": t.get("desactivado") in (True, 1, "1", "True")} for t in lista("triggers")]
+    return {"objetos": lista("objetos"), "triggers": triggers, "dias": DIAS_CAMBIOS_BASE}
+
+
+def cambios_base() -> dict:
+    """Objetos de la base modificados hace poco y triggers (solo lectura)."""
+    if _es_demo():
+        return {"objetos": [], "triggers": [], "dias": DIAS_CAMBIOS_BASE}
+    if es_servidor():
+        return _cambios_base_local()
+    return _remoto("cambios_base", {})
+
+
 # ------------------------------------------------------------------ historial de costos de compra
 # Cada compra que le cambio el costo a un articulo (STA_AUDITORIA_COSTO_COMPRA). Ver costo_compras.py.
 VIGENCIA_COSTO_COMPRAS = 600
@@ -2266,6 +2330,12 @@ def responder_remoto(ruta: str, qs: dict):
         if p("refrescar") == "1":
             _cache.pop(("sin_remito",), None)
         return _sin_remito_local()
+    if ruta == "revisar_ventas":
+        if p("refrescar") == "1":
+            _cache.pop(("revisar_ventas",), None)
+        return _revisar_ventas_local()
+    if ruta == "cambios_base":
+        return _cambios_base_local()
     if ruta == "ultimos_movimientos":
         return _ultimos_movimientos_local(p("arts").split("|"))
     if ruta == "descuentos":

@@ -32,6 +32,22 @@
   .nota { font-size: .86rem; color: var(--plomo); }
   .filtros { margin: 2px 0 8px; }
   .mas { margin-top: 8px; }
+  /* Para revisar: cada caso dice que hacer en Tango */
+  .revisar { border: 1px solid var(--linea); border-radius: var(--radio); background: var(--papel); padding: 12px 14px 4px; }
+  .revisar.hay { border-color: var(--ambar); }
+  .revisar h3 { font-size: .95rem; margin: 12px 0 6px; }
+  .revisar h3:first-of-type { margin-top: 4px; }
+  .casos { list-style: none; margin: 0 0 10px; padding: 0; }
+  .caso { padding: 8px 0; border-top: 1px solid var(--linea); }
+  .caso:first-child { border-top: 0; }
+  .caso-tit { font-weight: 600; }
+  .caso-tit a { color: var(--patina); text-decoration: none; }
+  .caso-que { margin-top: 2px; }
+  .caso-que b { color: var(--oxido); }
+  .caso-det { font-size: .84rem; color: var(--plomo); margin-top: 2px; }
+  .caso-tec { font: .74rem var(--mono); color: var(--plomo); opacity: .8; margin-top: 2px; }
+  .dias-sel { display: inline-flex; align-items: center; gap: 6px; font-size: .86rem; color: var(--plomo); white-space: nowrap; }
+  .dias-sel select { width: auto; }
 </style>
 </head>
 <body>
@@ -46,7 +62,7 @@
         </div>
       </header>
       <div id="contenido" aria-live="polite"></div>
-      <p class="pie">Junta lo que está en Pedidos (pendientes y lo que falta entregar de cada renglón), el stock de Tango y los remitos sin facturar de Remitos. Solo consulta: los pedidos, remitos y facturas se hacen en Tango.</p>
+      <p class="pie">"Para revisar" compara en la base de Tango los remitos pendientes con las facturas y los pedidos sin entregar con los remitos: lo que coincide en cliente, artículos y cantidades se avisa como ya hecho. Junta lo que está en Pedidos (pendientes y lo que falta entregar de cada renglón), el stock de Tango y los remitos sin facturar de Remitos. Solo consulta: los pedidos, remitos y facturas se hacen en Tango.</p>
     </div>
   </div>
 </div>
@@ -63,7 +79,11 @@
   const dias = f => { if (!f) return null; const d = new Date(f.slice(0, 10) + "T00:00:00"); return Math.round((hoy - d) / 864e5); };
   const LIMITE = 40;
 
-  let pedidos = null, avances = null, stock = null, remitos = null, errores = [];
+  let pedidos = null, avances = null, stock = null, remitos = null, revisar = null, errores = [];
+  // Dias para avisar un remito sin facturar o un pedido sin remitir (cada equipo lo recuerda)
+  const OPCIONES_DIAS = [3, 7, 15, 30];
+  let diasRevisar = (() => { try { return Number(localStorage.getItem("ht_revisar_dias")) || 7; } catch { return 7; } })();
+  let verTodoRevisar = false;
   let filtroArt = "faltan";            // faltan | todos
   let verTodosAtrasados = false, verTodosArt = false;
 
@@ -81,6 +101,8 @@
     // los remitos se leen de la base (mas lento): no frena lo demas
     pedir("/api/remitos/vista", forzar).then(d => { remitos = d.datos.remitos || []; dibujar(); },
       e => { remitos = e instanceof Error ? e : new Error(String(e)); dibujar(); });
+    pedir("/api/ventas/revisar", forzar).then(d => { revisar = d.datos; dibujar(); },
+      e => { revisar = e instanceof Error ? e : new Error(String(e)); dibujar(); });
   }
 
   // ------------------------------------------------------------------ calculos
@@ -130,6 +152,88 @@
     if (href) x.href = href;
     x.append(el("span", "", titulo), el("b", "", valor), ...(sub ? [el("small", "", sub)] : []));
     return x;
+  }
+
+  // ------------------------------------------------------------------ para revisar
+  const diasTxt = n => n === 0 ? "de hoy" : n === 1 ? "de ayer" : `de hace ${n} días`;
+  const cantTxt = (n, d) => `${fmt.format(Math.round(n * 100) / 100)} de ${d.codigo}${d.descripcion ? " " + d.descripcion : ""}`;
+  function caso(titulo, que, detalle, tecnico) {
+    const li = el("li", "caso");
+    const t = el("div", "caso-tit"); t.append(...titulo); li.append(t);
+    if (que) { const q = el("div", "caso-que"); q.append(...que); li.append(q); }
+    if (detalle) li.append(el("div", "caso-det", detalle));
+    if (tecnico && HT.dev) li.append(el("div", "caso-tec", tecnico));
+    return li;
+  }
+  const linkRemito = r => { const a = el("a", "", "Remito " + r.numero_lindo); a.href = "/remitos?q=" + encodeURIComponent(r.numero_lindo); return a; };
+  const linkPed = p => { const a = el("a", "", "Pedido " + p.numero_lindo); a.href = "/pedidos?ver=" + p.id; return a; };
+  const cli = x => x.cliente ? `${x.cliente} (${x.codigo_cliente})` : x.codigo_cliente;
+
+  function bloqueRevisar() {
+    const b = el("section", "bloque");
+    const cab = el("div", "bloque-cab"); cab.append(el("h2", "", "Para revisar"));
+    const sel = el("label", "dias-sel", "Avisar a partir de");
+    const s = el("select", "campo chico");
+    for (const n of OPCIONES_DIAS) { const o = el("option", "", `${n} días`); o.value = n; if (n === diasRevisar) o.selected = true; s.append(o); }
+    s.addEventListener("change", () => { diasRevisar = Number(s.value); try { localStorage.setItem("ht_revisar_dias", s.value); } catch {} dibujar(); });
+    sel.append(s); cab.append(sel); b.append(cab);
+    if (!revisar) { b.append(HT.esqueleto(3, "plano")); return b; }
+    if (revisar instanceof Error) { b.append(el("p", "nota", "No se pudo leer la base de Tango: " + textoError(revisar))); return b; }
+
+    const ya = revisar.ya_facturados || [];
+    const sinFac = (revisar.remitos_sin_facturar || []).filter(r => r.dias !== null && r.dias >= diasRevisar);
+    const sinRem = (revisar.pedidos_sin_entregar || []).filter(p => p.dias !== null && p.dias >= diasRevisar);
+    const caja = el("div", "revisar" + (ya.length || sinFac.length || sinRem.length ? " hay" : ""));
+    const recortar = l => verTodoRevisar ? l : l.slice(0, 15);
+    let recortado = false;
+
+    if (ya.length) {
+      caja.append(el("h3", "", `Remitos que ya se facturaron pero en Tango siguen pendientes (${ya.length})`));
+      const ul = el("ul", "casos");
+      for (const r of ya) {
+        ul.append(caso([linkRemito(r), ` · ${cli(r)} · ${fecha(r.fecha)}`],
+          ["Ya facturado en la ", el("b", "", "Factura " + r.factura_lindo), ` del ${fecha(r.factura_fecha)}. Cerralo en Tango, no lo vuelvas a facturar.`],
+          r.renglones.map(x => cantTxt(x.cantidad, x)).join(" · "),
+          `STA14 ID ${r.id} · ESTADO_MOV P · GVA12 FAC ${r.factura}`));
+      }
+      caja.append(ul);
+    }
+    if (sinFac.length) {
+      caja.append(el("h3", "", `Remitos sin facturar hace ${diasRevisar} días o más (${sinFac.length})`));
+      const ul = el("ul", "casos");
+      const vis = recortar([...sinFac].reverse()); recortado ||= vis.length < sinFac.length;
+      for (const r of vis) {
+        ul.append(caso([linkRemito(r), ` · ${cli(r)} · ${diasTxt(r.dias)}`],
+          ["Facturalo, o si no se va a facturar, cerralo en Tango."],
+          r.renglones.map(x => cantTxt(x.pendiente, x)).join(" · "),
+          `STA14 ID ${r.id} · ${r.numero}`));
+      }
+      caja.append(ul);
+    }
+    if (sinRem.length) {
+      caja.append(el("h3", "", `Pedidos sin remitir hace ${diasRevisar} días o más (${sinRem.length})`));
+      const ul = el("ul", "casos");
+      const vis = recortar([...sinRem].reverse()); recortado ||= vis.length < sinRem.length;
+      for (const p of vis) {
+        const que = p.parece_entregado_en
+          ? ["Parece entregado en el ", el("b", "", "Remito " + p.parece_entregado_en), " (mismo cliente, mismos artículos y cantidades). Si es así, cerralo en Tango."]
+          : [p.entrega && dias(p.entrega) > 0 ? `Entrega prometida el ${fecha(p.entrega)}: ${dias(p.entrega)} días de atraso.` : "Falta entregar:"];
+        ul.append(caso([linkPed(p), ` · ${cli(p)} · ${diasTxt(p.dias)}`], que,
+          p.falta.map(x => cantTxt(x.falta, x)).join(" · "), `GVA21 ID ${p.id} · ${p.numero}`));
+      }
+      caja.append(ul);
+    }
+    if (!ya.length && !sinFac.length && !sinRem.length)
+      caja.append(el("p", "nota", `Nada para revisar: no hay remitos ya facturados abiertos, ni remitos o pedidos de más de ${diasRevisar} días.`));
+    if (recortado) {
+      const m = el("button", "boton chico mas", "Ver todos"); m.type = "button";
+      m.addEventListener("click", () => { verTodoRevisar = true; dibujar(); }); caja.append(m);
+    }
+    if (revisar.remitos_de_arrastre)
+      caja.append(el("p", "nota", `No se cuentan ${fmt.format(revisar.remitos_de_arrastre)} remitos de hace más de un año que en Tango figuran pendientes y nunca se cerraron.`));
+    for (const a of revisar.avisos || []) caja.append(el("p", "nota", a));
+    b.append(caja);
+    return b;
   }
 
   function dibujar() {
@@ -216,7 +320,7 @@
         }
       }
     }
-    cont.replaceChildren(res, bAtr, bArt);
+    cont.replaceChildren(res, bloqueRevisar(), bAtr, bArt);
   }
 
   $("actualizar").addEventListener("click", () => cargar(true));

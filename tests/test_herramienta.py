@@ -340,6 +340,21 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(estado, 400)
         self.assertIn("NADA", datos["error"])
 
+    def test_revisar_ventas_y_cambios_base(self):
+        from herramienta_tango import base_tango
+        rev = {"ya_facturados": [{"numero": "R0000800000631", "factura": "A0000300013033"}], "remitos_sin_facturar": [],
+               "pedidos_sin_entregar": [], "remitos_de_arrastre": 0, "dias_ventana": 365, "avisos": []}
+        with mock.patch.object(base_tango, "revisar_ventas", return_value=rev) as revisar:
+            estado, cuerpo = self._get("/api/ventas/revisar?refrescar=1")
+        self.assertEqual(estado, 200)
+        self.assertEqual(json.loads(cuerpo)["datos"]["ya_facturados"][0]["factura"], "A0000300013033")
+        revisar.assert_called_once_with(True)
+        cambios = {"objetos": [], "triggers": [{"nombre": "crm_asociarAcopioGva107", "tabla": "GVA107", "desactivado": True}], "dias": 120}
+        with mock.patch.object(base_tango, "cambios_base", return_value=cambios):
+            estado, cuerpo = self._get("/api/tango/cambios-base")
+        self.assertEqual(estado, 200)
+        self.assertTrue(json.loads(cuerpo)["datos"]["triggers"][0]["desactivado"])
+
     def test_pagina_consola_sql(self):
         estado, cuerpo = self._get("/consola-sql")
         self.assertEqual(estado, 200)

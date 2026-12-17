@@ -2,6 +2,15 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.13",
+      "fecha": "2026-12-17",
+      "cambios": [
+        "Pendientes (en Ventas): nueva sección «Para revisar». Avisa los remitos que ya se facturaron pero en Tango siguen pendientes (con la factura donde se facturaron: hay que cerrarlos en Tango, no volver a facturarlos), los remitos sin facturar y los pedidos sin remitir hace más de los días que elijas, y los pedidos que parecen entregados en otro remito.",
+        "Inicio: si hay algo abierto en Tango que ya se hizo (un remito ya facturado o un pedido que parece entregado), aparece arriba y lleva a Pendientes.",
+        "Modo desarrollador: en el menú del estado (el punto de abajo) o en «Más» del celular. Cada equipo lo recuerda. Prendido muestra la Consola SQL (con un panel de cambios en la base: triggers, procedimientos y vistas tocados hace poco y los triggers desactivados) y los números internos de Tango en los avisos. Apagado, la Consola SQL no aparece en el menú."
+      ]
+    },
+    {
       "version": "4.11",
       "fecha": "2026-12-17",
       "cambios": [

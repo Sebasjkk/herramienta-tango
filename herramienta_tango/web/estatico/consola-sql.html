@@ -22,6 +22,13 @@
   .tabla th { position: sticky; top: 0; }
   .tabla td.nulo { color: var(--plomo); font-style: italic; }
   .resumen { margin: 10px 2px 0; font-size: .86rem; color: var(--plomo); }
+  .cambios { margin: 14px 0 0; border: 1px solid var(--linea); border-radius: var(--radio); background: var(--papel); padding: 8px 12px; }
+  .cambios summary { cursor: pointer; font-weight: 600; }
+  .cambios ul { margin: 6px 0 8px; padding-left: 18px; font-size: .86rem; }
+  .cambios li { margin: 2px 0; }
+  .cambios button.vinculo { font: .82rem var(--mono, ui-monospace, Consolas, monospace); background: none; border: 0; padding: 0;
+                            color: var(--patina); cursor: pointer; text-align: left; }
+  .cambios .gris { color: var(--plomo); }
 </style>
 </head>
 <body>
@@ -38,6 +45,7 @@
       <p class="explica">Consultas a la base de Tango (SIANCO_SA), como las hace la Herramienta. Solo se aceptan <b>SELECT</b> y <b>WITH</b>:
         no se puede modificar nada. Sin <code>;</code> ni comentarios. Se corre en el servidor de Tango y queda anotado quién consultó.
         Ctrl+Enter para consultar.</p>
+      <details class="cambios" id="cambios"><summary>Cambios en la base</summary><div id="cambios-cuerpo">Leyendo…</div></details>
       <textarea id="sql" class="editor" spellcheck="false" autocomplete="off" aria-label="Consulta SQL"
         placeholder="SELECT TOP 50 COD_CLIENT, RAZON_SOCI FROM GVA14 ORDER BY RAZON_SOCI"></textarea>
       <div class="acciones">
@@ -146,6 +154,34 @@
 
   $("correr").addEventListener("click", correr);
   $("sql").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); correr(); } });
+  // Triggers, procedimientos y vistas tocados hace poco, y los triggers desactivados. Tocar un nombre pone su texto en la consulta.
+  async function cambiosBase() {
+    const c = $("cambios-cuerpo");
+    try {
+      const d = (await HT.pedir("/api/tango/cambios-base", true)).datos;
+      const ver = (nombre, tabla) => {
+        const b = el("button", "vinculo", nombre); b.type = "button"; b.title = "Ver el texto";
+        b.addEventListener("click", () => { $("sql").value = `SELECT OBJECT_DEFINITION(OBJECT_ID('${nombre.replace(/'/g, "''")}')) AS texto`; $("sql").focus(); });
+        const li = el("li"); li.append(b); return li;
+      };
+      const partes = [];
+      partes.push(el("p", "gris", `Modificados en los últimos ${d.dias} días: ${d.objetos.length}`));
+      const ul = el("ul");
+      for (const o of d.objetos) {
+        const li = ver(o.nombre);
+        li.append(el("span", "gris", ` · ${o.tipo.toLowerCase().replace(/_/g, " ")}${o.tabla ? " de " + o.tabla : ""} · modificado ${o.modificado}` + (o.creado === o.modificado ? " (nuevo)" : "")));
+        ul.append(li);
+      }
+      if (d.objetos.length) partes.push(ul);
+      const off = d.triggers.filter(x => x.desactivado);
+      partes.push(el("p", "gris", `Triggers en tablas: ${d.triggers.length}, desactivados: ${off.length}`));
+      const ul2 = el("ul");
+      for (const x of off) { const li = ver(x.nombre); li.append(el("span", "gris", ` · en ${x.tabla} · modificado ${x.modificado}`)); ul2.append(li); }
+      if (off.length) partes.push(ul2);
+      c.replaceChildren(...partes);
+    } catch (e) { c.textContent = "No se pudo leer: " + HT.textoError(e); }
+  }
+  $("cambios").addEventListener("toggle", () => { if ($("cambios").open && $("cambios-cuerpo").textContent === "Leyendo…") cambiosBase(); });
   $("recientes").addEventListener("change", e => { if (e.target.value) { $("sql").value = e.target.value; $("sql").focus(); } });
   pintarRecientes();
 })();

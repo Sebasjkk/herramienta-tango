@@ -79,13 +79,18 @@ window.HT = (() => {
     { id: "generar-sap", seccion: "importaciones", titulo: "Generar SAP", href: "/generar-sap", icono: "codigos" },
     { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
     { id: "cambios-tango", seccion: "historial", titulo: "Cambios en Tango", href: "/cambios-tango", icono: "precios" },
-    { id: "consola-sql", seccion: "historial", titulo: "Consola SQL", href: "/consola-sql", icono: "codigos" },
+    { id: "consola-sql", seccion: "historial", titulo: "Consola SQL", href: "/consola-sql", icono: "codigos", dev: true },
   ];
+  // Modo desarrollador: un interruptor que cada equipo recuerda. Prendido muestra lo tecnico (Consola SQL,
+  // cambios en la base, numeros internos de Tango); apagado lo esconde del menu. No es una seguridad:
+  // quien quiera lo prende. Las pantallas dev: true siguen abriendo si se entra con su direccion.
+  const DESARROLLADOR = (() => { try { return localStorage.getItem("ht_desarrollador") === "1"; } catch { return false; } })();
+  const visible = m => !m.dev || DESARROLLADOR;
   for (const m of MODULOS) {
     const s = SECCIONES.find(x => x.id === m.seccion);
     if (s.id !== m.id || MODULOS.filter(y => y.seccion === s.id).length > 1) m.grupo = s.titulo;
   }
-  const paginasDe = idSeccion => MODULOS.filter(m => m.seccion === idSeccion);
+  const paginasDe = idSeccion => MODULOS.filter(m => m.seccion === idSeccion && visible(m));
   const seccionDe = idModulo => (MODULOS.find(m => m.id === idModulo) || {}).seccion;
   // Al tocar una seccion se vuelve a la ultima pestaña que se uso ahi (cada equipo lo recuerda)
   function hrefSeccion(s) {
@@ -139,6 +144,11 @@ window.HT = (() => {
     return g;
   }
   const selectorTema = () => botonera(TEMAS, "tema", leerTema(), elegirTema, "Tema");
+  // Al cambiarlo se recarga la pagina para que el menu y las pantallas se armen de nuevo
+  const selectorDesarrollador = () => botonera([["0", "Apagado"], ["1", "Prendido"]], "dev", DESARROLLADOR ? "1" : "0", v => {
+    try { if (v === "1") localStorage.setItem("ht_desarrollador", "1"); else localStorage.removeItem("ht_desarrollador"); } catch {}
+    location.reload();
+  }, "Modo desarrollador");
   const selectorLetra = () => botonera(LETRAS, "letra", leerLetra(), elegirLetra, "Tamaño de letra");
 
   // ---------------------------------------------------------------- utilidades
@@ -312,7 +322,8 @@ window.HT = (() => {
     const con = el("div", "conexion", "Conectando…"); con.id = "conexion";
     const ver = el("p", "version"); ver.id = "version";
     p.append(con, ver);
-    p.append(el("h3", "", "Tema"), selectorTema(), el("h3", "", "Tamaño de letra"), selectorLetra());
+    p.append(el("h3", "", "Tema"), selectorTema(), el("h3", "", "Tamaño de letra"), selectorLetra(),
+      el("h3", "", "Modo desarrollador"), selectorDesarrollador());
     const acc = el("div", "acciones-estado");
     const accion = (icono, texto, alTocar, href) => {
       const b = href ? el("a") : el("button");
@@ -640,7 +651,7 @@ window.HT = (() => {
       const pal = q.split(/\s+/).filter(Boolean);
       const coincide = t => pal.every(p => t.includes(p));
       const grupos = [];
-      const mods = MODULOS.filter(m => !q || coincide(sinTildes(m.titulo + " " + (m.grupo || ""))))
+      const mods = MODULOS.filter(m => visible(m) && (!q || coincide(sinTildes(m.titulo + " " + (m.grupo || "")))))
         .map(m => ({ titulo: m.titulo, sub: m.grupo || "", href: m.href, icono: m.icono }));
       if (mods.length) grupos.push(["Pantallas", mods]);
       if (q.length >= 1) {
@@ -721,7 +732,8 @@ window.HT = (() => {
     const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
     const t = el("div", "hoja-tema"); t.append(el("span", "hoja-grupo", "Tema"), selectorTema());
     const l = el("div", "hoja-tema"); l.append(el("span", "hoja-grupo", "Letra"), selectorLetra());
-    d.append(ul, t, l, c);
+    const dv = el("div", "hoja-tema"); dv.append(el("span", "hoja-grupo", "Desarrollador"), selectorDesarrollador());
+    d.append(ul, t, l, dv, c);
     document.body.append(d);
     d.showModal();
   }
@@ -1445,7 +1457,7 @@ window.HT = (() => {
     actualizar();
   }
 
-  return { MODULOS, SECCIONES, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, fechaHora, unidad, pedir, textoError,
+  return { MODULOS, SECCIONES, dev: DESARROLLADOR, $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, hora, fecha, fechaHora, unidad, pedir, textoError,
            cajaError, esCelular, instalada, iniciar, conectarBuscador, autocompletar, resaltar, svg, esqueleto, avisar, copiarLink, textoDatos, exportar, botonExportar, guardado, linkCliente,
            // quien modifica
            nombre: leerNombre, pedirNombre: () => pedirNombre(false), alCambiarNombre: f => oyentes.push(f),

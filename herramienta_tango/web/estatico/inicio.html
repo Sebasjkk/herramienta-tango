@@ -128,8 +128,8 @@
   // ---------------------------------------------------------------- bloques
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
   // Un bloque: { tit, urgente, nota, filas: [{ cod, tit, sub, der, derSub, tono, href }], total, todos: { texto, href } }
-  const TEMAS = ["atr", "ent", "cot", "rem", "rep", "mez", "impa", "imp", "neg"];
-  const NOMBRES = { atr: "pedidos", ent: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", impa: "importaciones", neg: "stock" };
+  const TEMAS = ["rev", "atr", "ent", "cot", "rem", "rep", "mez", "impa", "imp", "neg"];
+  const NOMBRES = { rev: "para revisar", atr: "pedidos", ent: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", impa: "importaciones", neg: "stock" };
   const estado = new Map();       // id -> bloque | null (nada pendiente) | "falla"
   let primeraVez = true;
 
@@ -220,6 +220,29 @@
       const d = await pedir("/api/cotizaciones", forzar, { previo: d => { pintar(d); anotarGuardado(d); } });
       pintar(d); return d;
     } catch { poner("cot", "falla"); }
+  }
+
+  // ---------------------------------------------------------------- para revisar en ventas
+  // Lo que en Tango quedo abierto pero ya se hizo: remitos ya facturados y pedidos que parecen entregados en otro remito.
+  // El detalle (y los remitos y pedidos demorados) esta en Pendientes.
+  async function paraRevisar(forzar) {
+    const pintar = d => {
+      const ya = d.datos.ya_facturados || [], ent = (d.datos.pedidos_sin_entregar || []).filter(p => p.parece_entregado_en);
+      const filas = [
+        ...ya.map(r => ({ cod: r.numero_lindo, tit: r.cliente || r.codigo_cliente, sub: "Cerralo en Tango, no lo vuelvas a facturar",
+                          der: "ya facturado", derSub: "Factura " + r.factura_lindo, tono: "t-mal", href: "/pendientes" })),
+        ...ent.map(p => ({ cod: "Pedido " + p.numero_lindo, tit: p.cliente || p.codigo_cliente, sub: "Si es así, cerralo en Tango",
+                           der: "parece entregado", derSub: "Remito " + p.parece_entregado_en, tono: "t-aviso", href: "/pendientes" })),
+      ];
+      const n = filas.length;
+      poner("rev", n ? { tit: "Para revisar en ventas", urgente: ya.length > 0, total: n,
+        nota: `${n} ${plural(n, "cosa abierta en Tango que ya se hizo", "cosas abiertas en Tango que ya se hicieron")}`,
+        filas, todos: { texto: "las {n} en Pendientes", lugar: "Pendientes", href: "/pendientes" } } : null);
+    };
+    try {
+      const d = await pedir("/api/ventas/revisar", forzar, { previo: pintar });
+      pintar(d); return d;
+    } catch { poner("rev", "falla"); }
   }
 
   // ---------------------------------------------------------------- remitos sin facturar
@@ -346,7 +369,7 @@
     $("datos").textContent = "Consultando Tango…";
     cargando = true; guardadoMasViejo = null;
     abiertos();
-    const r = (await Promise.all([pedidos(forzar), cotizaciones(forzar), remitosSinFacturar(forzar), stock(forzar),
+    const r = (await Promise.all([paraRevisar(forzar), pedidos(forzar), cotizaciones(forzar), remitosSinFacturar(forzar), stock(forzar),
                                   mezclas(), importaciones(forzar), importacionesAvisos(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])

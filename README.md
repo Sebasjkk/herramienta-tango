@@ -89,6 +89,8 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `/api/pedidos/avance` | Cuánto se entregó de cada pedido pendiente: sin entregar, parcial o entregado, con porcentaje y lo que falta |
 | `/api/pedidos/<id>/remitos` | Remitos y devoluciones hechos contra el pedido (base, solo lectura; busca la columna que une remito y pedido en esa versión de Tango) |
 | `POST /api/sql/consulta` | Consola SQL de solo lectura (página **Consola SQL**, en Historial): `{"sql": "SELECT ...", "max": n}` → columnas, filas y total. Solo pasan SELECT / WITH (el mismo control de `sql_tango`), corre en el servidor de Tango (desde otras PCs se le reenvía) y queda anotado en el registro quién consultó y qué |
+| `/api/ventas/revisar` | Para revisar en ventas (base, solo lectura; `revisar_ventas.py`): remitos pendientes que ya se facturaron (mismo cliente, artículos y cantidades que una factura igual o posterior), los demás remitos pendientes del último año, pedidos con algo por remitir (y si lo que falta coincide con otro remito del cliente) y cuántos remitos pendientes de más de un año hay. Lo muestran Pendientes e Inicio |
+| `/api/tango/cambios-base` | Triggers, procedimientos, funciones y vistas modificados en los últimos 120 días y todos los triggers con su estado (modo desarrollador, en la Consola SQL) |
 | `/api/articulos/<código>/movimientos` | Últimos 60 movimientos de stock del artículo (base SQL, solo lectura; desde otras PCs se le pide al servidor) |
 | `/api/articulos/<código>/cotizaciones` | Cotizaciones donde aparece un artículo, con cantidad y precio (las más nuevas primero) |
 | `/api/depositos` | Depósitos |
