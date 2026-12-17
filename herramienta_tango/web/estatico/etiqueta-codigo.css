@@ -8,8 +8,16 @@
 .cb-txt { font-size: 9pt; line-height: 1.1; margin-top: .6mm; }
 .cb-txt b { font-size: 10.5pt; letter-spacing: .02em; }
 .cb.sola .cb-txt b { font-size: 15pt; }
+/* Etiqueta para el cliente: mismo papel. Un marco, el nombre centrado y lo mas grande que entre, y abajo
+   el peso neto a la derecha. 48 mm de alto siempre (como al imprimir), asi la vista previa es igual. */
+.rt { width: 100mm; height: 48mm; box-sizing: border-box; padding: 2.5mm 3mm; background: #fff; color: #000;
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif; overflow: hidden; display: flex; }
+.rt-marco { flex: 1; min-width: 0; display: flex; flex-direction: column; border: .45mm solid #000; }
+.rt-nombre { flex: 1; min-height: 0; display: flex; align-items: center; padding: 2mm 3mm; overflow: hidden; }
+.rt-nombre > div { width: 100%; text-align: center; font-weight: 700; line-height: 1.15; overflow-wrap: normal; }
+.rt-peso { border-top: .35mm solid #000; text-align: right; font-size: 11pt; line-height: 1; padding: 1.2mm 2mm 1.4mm; white-space: nowrap; }
 .vista-cb { overflow: hidden; padding: 4px 0 6px; }
-.vista-cb .cb { border: 1px dashed #9AA6AF; transform-origin: top left; }
+.vista-cb .cb, .vista-cb .rt { border: 1px dashed #9AA6AF; transform-origin: top left; }
 
 #impresion-cb { display: none; }
 @media print {
@@ -19,5 +27,6 @@
   #impresion-cb { display: block; }
   /* 48 mm y no 50: Chrome deja un margen de redondeo y con 50 se corta a la hoja siguiente */
   #impresion-cb .cb { height: 48mm; break-inside: avoid; }
-  #impresion-cb .cb + .cb { break-before: page; page-break-before: always; }
+  #impresion-cb .cb + .cb, #impresion-cb .rt + .rt { break-before: page; page-break-before: always; }
+  #impresion-cb .rt { break-inside: avoid; }
 }
