@@ -261,6 +261,79 @@ class TestRadiografia(unittest.TestCase):
         r.assert_called_once_with("radiografia", {"carpetas": "979,980"}, tiempo=200)
 
 
+class TestRadiografiaTango(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(base_tango.sys, "platform", "win32"); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(base_tango, "es_servidor", return_value=True); p.start(); self.addCleanup(p.stop)
+
+    def test_todos_los_grupos_son_solo_lectura(self):
+        # BaseFalsa rechaza cualquier SQL que no pase validar_lectura
+        b = BaseFalsa([("WHERE c.COLUMN_NAME = 'CAMPOS_ADICIONALES'", [{"TABLA": "GVA14"}]),
+                       ("FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME", [{"c": "COD_CLIENT", "tipo": "varchar"}]),
+                       ("AS CON_DATOS FROM", [{"TOTAL": 10, "CON_DATOS": 2}]),
+                       ("SELECT COUNT(*) AS TOTAL, SUM", [{"TOTAL": 10, "c0": 7}])])
+        with b.parche():
+            for grupo in base_tango.GRUPOS_RADIOGRAFIA_TANGO:
+                d = base_tango.radiografia_tango(grupo)
+                self.assertEqual(d["grupo"], grupo)
+                self.assertEqual(d["errores"], {})
+        self.assertIn("SELECT TOP 3000 * FROM GVA10", b.todo)
+        self.assertIn("FROM sys.tables", b.todo)
+
+    def test_campos_adicionales_en_uso(self):
+        b = BaseFalsa([("WHERE c.COLUMN_NAME = 'CAMPOS_ADICIONALES'", [{"TABLA": "STA08"}, {"TABLA": "MEDIDA"},
+                                                                       {"TABLA": "MAL; NOMBRE"}]),
+                       ("AS CON_DATOS FROM [STA08]", [{"TOTAL": 1087, "CON_DATOS": 40}]),
+                       ("AS CON_DATOS FROM [MEDIDA]", [{"TOTAL": 24, "CON_DATOS": 0}]),
+                       ("AS XML FROM [STA08]", [{"XML": "<CAMPOS_ADICIONALES><CA_DESHABILITADA>N</CA_DESHABILITADA></CAMPOS_ADICIONALES>"}]),
+                       ("FROM CAMPO", [{"IDCAMPO": 1, "NOMBRE": "DESHABILITADA", "OBLIGATORIO": False}])])
+        with b.parche():
+            d = base_tango.radiografia_tango("campos")
+        uso = d["tablas"]["uso_campos_adicionales"]
+        self.assertEqual([u["TABLA"] for u in uso], ["STA08"])          # sin datos o con nombre raro: afuera
+        self.assertEqual(uso[0]["CON_DATOS"], 40)
+        self.assertIn("CA_DESHABILITADA", uso[0]["EJEMPLOS"][0])
+        self.assertNotIn("MAL; NOMBRE", b.todo)
+        self.assertEqual(d["tablas"]["CAMPO"], [{"IDCAMPO": 1, "NOMBRE": "DESHABILITADA", "OBLIGATORIO": False}])
+
+    def test_columnas_con_datos(self):
+        b = BaseFalsa([("TABLE_NAME = 'STA11'", [{"c": "COD_ARTICU", "tipo": "varchar"}, {"c": "PUNTO_PEDI", "tipo": "decimal"},
+                                                 {"c": "ROW_VERSION", "tipo": "timestamp"}, {"c": "MAL-NOMBRE", "tipo": "int"}]),
+                       ("FROM [STA11]", [{"TOTAL": 3592, "c0": 3592, "c1": 0}])])
+        with b.parche():
+            d = base_tango.radiografia_tango("maestros")
+        self.assertEqual(d["tablas"]["STA11"], [
+            {"COLUMNA": "COD_ARTICU", "TIPO": "varchar", "CON_DATOS": 3592, "TOTAL": 3592},
+            {"COLUMNA": "PUNTO_PEDI", "TIPO": "decimal", "CON_DATOS": 0, "TOTAL": 3592}])
+        self.assertIn("[PUNTO_PEDI] <> 0", b.todo)
+        self.assertNotIn("ROW_VERSION", b.todo.split("FROM [STA11]")[0].split("INFORMATION_SCHEMA")[-1])
+
+    def test_una_consulta_que_falla_no_corta_el_resto(self):
+        b = BaseFalsa([("FROM GVA17", ErrorSQL("Invalid column name 'ID_GVA10'")), ("FROM GVA01", [{"COND_VTA": 1}])])
+        with b.parche():
+            d = base_tango.radiografia_tango("ventas")
+        self.assertIn("Invalid column", d["errores"]["uso_listas_precios"])
+        self.assertEqual(d["tablas"]["GVA01"], [{"COND_VTA": 1}])
+
+    def test_textos_largos_se_cortan(self):
+        with BaseFalsa([("FROM sys.triggers", [{"CODIGO": "x" * 5000}])]).parche():
+            d = base_tango.radiografia_tango("catalogo")
+        self.assertTrue(d["tablas"]["triggers_codigo"][0]["CODIGO"].endswith("(5000 caracteres)"))
+
+    def test_grupo_desconocido(self):
+        for grupo in ("", "nada", "ventas; DROP"):
+            with self.assertRaises(ValueError):
+                base_tango.radiografia_tango(grupo)
+        with self.assertRaises(ValueError):
+            base_tango.responder_remoto("radiografia_tango", {"grupo": ["nada"]})
+
+    def test_desde_otra_pc(self):
+        with mock.patch.object(base_tango, "es_servidor", return_value=False), \
+             mock.patch.object(base_tango, "_remoto", return_value={}) as r:
+            base_tango.radiografia_tango("Ventas")
+        r.assert_called_once_with("radiografia_tango", {"grupo": "ventas"}, tiempo=900)
+
+
 class TestServidorViejo(unittest.TestCase):
     def test_avisa_que_el_servidor_esta_desactualizado(self):
         import io, json

@@ -75,6 +75,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/valorizacion/aduana?carpeta=N  diagnostico: comprobantes de Aduana de una carpeta y sus cuentas
     GET /api/importaciones/radiografia?carpetas=N,M  diagnostico: todo lo que Tango tiene de esas carpetas
                                      (sin numeros: las ultimas cargadas), tabla por tabla
+    GET /api/tango/radiografia?grupo=  diagnostico: configuracion de Tango y cuanto se usa cada cosa, por grupo
+                                     (sin grupo: la lista de grupos)
     GET /api/precio-sugerido?art=&cliente=  ventas del articulo, precio en la lista del cliente (solo lectura)
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
@@ -447,6 +449,18 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
+    def radiografia_tango(qs: dict, forzar: bool):
+        from .. import base_tango
+        grupo = (qs.get("grupo") or [""])[0].strip().lower()
+        if not grupo:
+            return {"grupos": base_tango.GRUPOS_RADIOGRAFIA_TANGO}, time.time()
+        try:
+            return base_tango.radiografia_tango(grupo), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
     def aduana(qs: dict, forzar: bool):
         from .. import base_tango
         carpeta = (qs.get("carpeta") or [""])[0].strip()
@@ -620,6 +634,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/valorizacion": valorizacion,
         "/api/valorizacion/aduana": aduana,
         "/api/importaciones/radiografia": radiografia,
+        "/api/tango/radiografia": radiografia_tango,
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
