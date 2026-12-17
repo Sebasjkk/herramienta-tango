@@ -16,7 +16,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 | Listas de precios | Ver y modificar | Precios |
 | Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango. «Para cargar en Tango»: las que se arman por fuera de Tango; **Subir PDF** lee la cotización hecha con el formato de Sianco (`cotizacion_pdf.py`, OCR de Windows) y **Escribir en Tango** tipea los renglones en la ventana Generación de cotizaciones de la PC donde está abierta la Herramienta (`robot_tango.py`; las teclas por renglón se ajustan en el mismo diálogo) | Cotizaciones |
 | Etiquetas de envío | Etiqueta 10 × 15 cm desde un remito (Zebra ZD220) | Etiquetas |
-| Etiqueta para el cliente | Listo | Nombre del producto en grande y peso neto, 100 × 50 mm en la Zebra; el nombre y el peso quedan guardados por artículo en la PC del servidor (`rotulos.json`) | Buscar artículo > ficha > Código de barras > Etiqueta para el cliente |
+| Etiqueta para el cliente | Nombre del producto en grande y peso neto, 100 × 50 mm en la Zebra; el nombre y el peso quedan guardados por artículo en la PC del servidor (`rotulos.json`) | Buscar artículo > ficha > Código de barras > Etiqueta para el cliente |
 | Faltantes de repuestos | Lo que un cliente pidió y no hay, atado a la cotización u OC del cliente y a la PO (carpeta de importación); importa la hoja «Faltantes Repuestos» del Inventario Metco y sugiere renglones de pedidos sin stock | Stock > Faltantes repuestos (`/faltantes`) |
 
 Las páginas para los usuarios comparten `comun.css` y `comun.js` (navegación: barra lateral en la PC, pestañas abajo en el celular con "Más" para los módulos que no entran; esqueletos de carga, errores que dicen si falló la red, Tango o la Herramienta, colores de estado comunes).
