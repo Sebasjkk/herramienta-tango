@@ -41,6 +41,10 @@
   .dlg-partidas b { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .dlg-partidas small { grid-column: 1; color: var(--plomo); font-size: .8rem; }
   .dlg-partidas .campo, .dlg-otra .campo.n { width: 72px; text-align: center; }
+  .dlg-peso { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 10px; align-items: end; margin-top: 6px; }
+  .dlg-peso .etiqueta { grid-column: 1 / -1; }
+  .dlg-peso select.campo { width: auto; }
+  .dlg-peso .campo.n { width: 72px; text-align: center; }
   .dlg-partidas .n { grid-column: 2; grid-row: 1 / span 2; }
   .dlg-otra { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: end; margin-bottom: 8px; }
 
@@ -725,7 +729,10 @@
     const acc = el("div", "acciones");
     const imp = el("button", "boton chico", "Imprimir etiquetas"); imp.type = "button";
     imp.addEventListener("click", () => dialogoEtiquetas(a));
-    acc.append(imp);
+    const cli = el("button", "boton chico", "Etiqueta para el cliente"); cli.type = "button";
+    cli.title = "Etiqueta con el nombre del producto y el peso neto, para el envase que se le entrega al cliente";
+    cli.addEventListener("click", () => dialogoRotulo(a));
+    acc.append(imp, cli);
     c.append(b, acc);
     const caja = el("div"); caja.append(c, lineaTanda());
     return caja;
@@ -823,6 +830,67 @@
       d.append(vista, resumen, acc);
       actualizar();
       requestAnimationFrame(actualizar);       // la vista previa necesita la ventana ya abierta para medir el ancho
+    });
+  }
+
+  // Etiqueta para el cliente: nombre del producto (no la descripcion de Tango) y peso neto.
+  // Lo escrito queda guardado por articulo en la Herramienta del servidor (rotulos.json).
+  function dialogoRotulo(a) {
+    HT.ventana("Etiqueta para el cliente · " + a.cod, (d, cerrar) => {
+      d.append(el("p", "", "Para el envase que se le entrega al cliente: el nombre del producto en grande y el peso neto. "
+        + "Lo que escribas queda guardado para la próxima vez, en todas las PCs."));
+      const pie = el("p", "nota", "Mide 10 × 20 cm y sale girada en la Zebra ZD230. Al imprimir, elegí la Zebra; en sus preferencias tiene que estar el papel de 100 × 200 mm.");
+      const nombre = HT.campo(d, "Nombre del producto", { maxLength: 80, autocomplete: "off", value: a.desc || "" });
+      const fp = el("div", "dlg-peso");
+      const peso = HT.campo(fp, "Peso neto y cantidad de etiquetas", { inputMode: "decimal", autocomplete: "off", value: "1", placeholder: "1" });
+      const uni = el("select", "campo"); uni.setAttribute("aria-label", "Unidad del peso");
+      for (const [v, t] of [["kg", "kg"], ["g", "g"], ["l", "litros"]]) { const o = el("option", "", t); o.value = v; uni.append(o); }
+      if (/^(lt|l|litros?)$/i.test((a.um || "").trim())) uni.value = "l";
+      let cantidad = 1;
+      const nCant = campoN(1, v => { cantidad = v; actualizar(); });
+      nCant.title = "Cantidad de etiquetas";
+      fp.append(uni, nCant);
+      d.append(fp);
+      const vista = el("div"), resumen = el("p", "nota");
+      const acc = el("div", "acciones");
+      const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
+      const imp = el("button", "boton primario", "Imprimir"); imp.type = "button";
+      acc.append(c, imp);
+      d.append(vista, resumen, pie, acc);
+
+      let guardado = null;                 // lo que habia guardado (para no volver a guardar lo mismo)
+      const leerPeso = () => Number(peso.value.trim().replace(",", ".")) || 0;
+      const datos = () => ({ codigo: a.cod, nombre: nombre.value.replace(/\s+/g, " ").trim(), peso: leerPeso(), unidad: uni.value });
+      function actualizar() {
+        const x = datos();
+        try { EC.vistaRotulo(vista, x); } catch (e) { vista.textContent = e.message; }
+        const falta = !x.nombre ? "Escribí el nombre del producto." : !(x.peso > 0) ? "Poné el peso neto." : !cantidad ? "Poné cuántas etiquetas querés." : "";
+        imp.disabled = !!falta;
+        resumen.textContent = falta || (cantidad === 1 ? "Sale 1 etiqueta." : `Salen ${cantidad} etiquetas.`);
+      }
+      for (const x of [nombre, peso]) x.addEventListener("input", actualizar);
+      uni.addEventListener("change", actualizar);
+
+      // Lo guardado para este articulo (si no hay, queda la descripcion de Tango para corregir)
+      pedir("/api/rotulos").then(r => {
+        const g = (r.datos || {})[a.cod];
+        if (!g) return;
+        guardado = g;
+        nombre.value = g.nombre; peso.value = String(g.peso).replace(".", ","); uni.value = g.unidad;
+        actualizar();
+      }).catch(() => {});
+
+      imp.addEventListener("click", async () => {
+        const x = datos();
+        if (!guardado || guardado.nombre !== x.nombre || guardado.peso !== x.peso || guardado.unidad !== x.unidad) {
+          try { guardado = (await HT.escribir("/api/rotulos/guardar", x)).datos; }
+          catch (e) { HT.avisar("Se imprime igual, pero no se guardó el nombre: " + e.message); }
+        }
+        EC.imprimirRotulos(x, cantidad);
+      });
+      actualizar();
+      requestAnimationFrame(actualizar);       // la vista previa necesita la ventana ya abierta para medir el ancho
+      nombre.focus(); nombre.select();
     });
   }
 

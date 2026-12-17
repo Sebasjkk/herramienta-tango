@@ -4,6 +4,8 @@
 //   EtiquetaCodigo.etiqueta({codigo, descripcion, partida})
 //   EtiquetaCodigo.imprimir([{codigo, descripcion, partida, cantidad}])
 //   EtiquetaCodigo.tanda: leer(), agregar(lista), quitar(i), vaciar(), alCambiar(fn)
+// Y la etiqueta para el cliente (rotulo), 10 x 20 cm para la ZD230: el nombre del producto en grande y el peso neto.
+//   EtiquetaCodigo.rotulo({nombre, peso, unidad}), vistaRotulo(contenedor, x), imprimirRotulos(x, cantidad), textoPeso(peso, unidad)
 window.EtiquetaCodigo = (() => {
   "use strict";
   const ANCHO_UTIL = 92;              // mm para el codigo (100 - margenes)
@@ -60,6 +62,7 @@ window.EtiquetaCodigo = (() => {
     const hojas = [];
     for (const x of lista) for (let i = 0; i < x.cantidad; i++) hojas.push(etiqueta(x));
     cont.replaceChildren(...hojas);
+    papelRotulo(false);
     window.print();
   }
 
@@ -84,5 +87,72 @@ window.EtiquetaCodigo = (() => {
   };
   window.addEventListener("storage", e => { if (e.key === CLAVE_TANDA) oyentes.forEach(f => f(leer())); });
 
-  return { barras, etiqueta, vista, imprimir, total, tanda };
+  // ---------------------------------------------------------------- etiqueta para el cliente
+  const UNIDADES = { kg: "kg", g: "g", l: "L" };
+  function textoPeso(peso, unidad) {
+    const n = Number(peso);
+    if (!(n > 0)) return "";
+    return `${n.toLocaleString("es-AR", { maximumFractionDigits: 3 })} ${UNIDADES[unidad] || unidad || "kg"}.`;
+  }
+
+  // El nombre va lo mas grande que entre: se prueba de 80 pt para abajo con la etiqueta ya armada
+  // (fuera de la pantalla, para poder medirla)
+  function ajustarNombre(e) {
+    const caja = e.querySelector(".rt-nombre"), txt = caja.firstChild;
+    const fuera = nodo("div"); fuera.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden";
+    document.body.append(fuera); fuera.append(e);
+    const est = getComputedStyle(caja);
+    const alto = caja.clientHeight - parseFloat(est.paddingTop) - parseFloat(est.paddingBottom);
+    let pt = 80;
+    for (; pt > 12; pt -= 2) {
+      txt.style.fontSize = pt + "pt";
+      if (txt.scrollHeight <= alto + 1 && txt.scrollWidth <= txt.clientWidth + 1) break;
+    }
+    fuera.remove();
+    return e;
+  }
+
+  function rotulo(x) {
+    const e = nodo("div", "rt");
+    const marco = nodo("div", "rt-marco");
+    const caja = nodo("div", "rt-nombre");
+    caja.append(nodo("div", "", x.nombre || ""));
+    const peso = nodo("div", "rt-peso");
+    peso.append("Peso Neto:\u2002" + textoPeso(x.peso, x.unidad));
+    marco.append(caja, peso);
+    e.append(marco);
+    return ajustarNombre(e);
+  }
+
+  function vistaRotulo(contenedor, x) {
+    const e = rotulo(x);
+    contenedor.classList.add("vista-cb");
+    contenedor.replaceChildren(e);
+    const escala = Math.min(1, (contenedor.clientWidth - 4) / 741);     // 196 mm ≈ 741 px
+    e.style.transform = `scale(${escala})`;
+    contenedor.style.height = Math.ceil(378 * escala + 10) + "px";
+  }
+
+  // El papel del rotulo (100 x 200) no es el de las etiquetas con codigo (100 x 50): se cambia solo
+  // mientras se imprime
+  function papelRotulo(poner) {
+    let st = document.getElementById("papel-rotulo");
+    if (!poner) { if (st) st.remove(); return; }
+    if (!st) { st = nodo("style"); st.id = "papel-rotulo"; document.head.append(st); }
+    st.textContent = "@media print { @page { size: 100mm 200mm; margin: 0; } }";
+    window.addEventListener("afterprint", () => papelRotulo(false), { once: true });
+  }
+
+  function imprimirRotulos(x, cantidad) {
+    if (!(cantidad > 0)) return;
+    let cont = document.getElementById("impresion-cb");
+    if (!cont) { cont = nodo("div"); cont.id = "impresion-cb"; document.body.append(cont); }
+    const hojas = [];
+    for (let i = 0; i < cantidad; i++) { const h = nodo("div", "rt-hoja"); h.append(rotulo(x)); hojas.push(h); }
+    cont.replaceChildren(...hojas);
+    papelRotulo(true);
+    window.print();
+  }
+
+  return { barras, etiqueta, vista, imprimir, total, tanda, rotulo, vistaRotulo, imprimirRotulos, textoPeso };
 })();

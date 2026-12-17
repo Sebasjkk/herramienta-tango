@@ -8,7 +8,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 
 | Módulo | Estado | Dónde |
 |---|---|---|
-| Inicio | Listo | Resumen: cotizaciones por vencer, pedidos pendientes, stock negativo o bajo punto de pedido, mezclas sin subir, últimos cambios de precios |
+| Inicio | Listo | Lo que hay que hacer hoy, caso por caso (cada uno abre su ficha): pedidos con la entrega pasada, pedidos para entregar esta semana, cotizaciones por vencer, remitos sin facturar, artículos para reponer, mezclas sin subir e importaciones en camino; abajo, lo abierto hace poco y los negativos |
 | Buscar artículo | Listo | Buscar (`/buscar`): catálogo completo con filtros y orden, vistos hace poco; ficha con stock por lote, movimientos (base), precios y cotizaciones |
 | Importaciones | Listo | Carpetas (`/importaciones`): un tablero con una columna por etapa (pedida, en viaje, esperando despacho, despachada, para cerrar) armado con todo lo que tiene Tango de cada carpeta (embarques, comprobantes atados, despachos, partidas, gastos) y lo último de DHL; en cada carpeta, qué falta hacer, el control con los invoices del proveedor (varios por carpeta; cada renglón va a la carpeta de su PO; LB/KG; el PDF queda guardado) y la guía de DHL. Las etapas y avisos están en `tablero_importaciones.py` (también los usa Inicio); el control del invoice en `control_importaciones.py` (también lo usa Costos). Invoices reales anonimizados para las pruebas: `scripts/anonimizar_invoice.py` → `tests/invoices/` |
 | Clientes | Listo | Clientes (`/clientes`): lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega |
@@ -16,6 +16,7 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 | Listas de precios | Ver y modificar | Precios |
 | Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango. «Para cargar en Tango»: las que se arman por fuera de Tango; **Subir PDF** lee la cotización hecha con el formato de Sianco (`cotizacion_pdf.py`, OCR de Windows) y **Escribir en Tango** tipea los renglones en la ventana Generación de cotizaciones de la PC donde está abierta la Herramienta (`robot_tango.py`; las teclas por renglón se ajustan en el mismo diálogo) | Cotizaciones |
 | Etiquetas de envío | Etiqueta 10 × 15 cm desde un remito (Zebra ZD220) | Etiquetas |
+| Etiqueta para el cliente | Nombre del producto en grande y peso neto, 10 × 20 cm en la Zebra ZD230 (apaisada, se imprime girada); el nombre y el peso quedan guardados por artículo en la PC del servidor (`rotulos.json`) | Buscar artículo > ficha > Código de barras > Etiqueta para el cliente |
 | Faltantes de repuestos | Lo que un cliente pidió y no hay, atado a la cotización u OC del cliente y a la PO (carpeta de importación); importa la hoja «Faltantes Repuestos» del Inventario Metco y sugiere renglones de pedidos sin stock | Stock > Faltantes repuestos (`/faltantes`) |
 
 Las páginas para los usuarios comparten `comun.css` y `comun.js` (navegación: barra lateral en la PC, pestañas abajo en el celular con "Más" para los módulos que no entran; esqueletos de carga, errores que dicen si falló la red, Tango o la Herramienta, colores de estado comunes).

@@ -27,6 +27,9 @@ de la empresa consulte Tango sin conocer su API:
                                       "unidad", "referencia" (cotizacion u OC), "po", "nota"}
     POST /api/faltantes/{cerrar,borrar}  {"id", "cerrado"?, "motivo"?}
     POST /api/faltantes/importar     {"nombre", "archivo": base64 del Inventario Metco} -> hoja "Faltantes Repuestos"
+    GET /api/rotulos                 etiquetas para el cliente: {codigo: {nombre, peso, unidad, modificado, quien}}
+    POST /api/rotulos/guardar        {"codigo", "nombre", "peso", "unidad": kg|g|l}
+    POST /api/rotulos/borrar         {"codigo"}
     GET /api/costos                  costos de ingreso por carpeta (calculos y costo vigente de cada articulo)
     GET /api/costos/<id>             un calculo con el costo de cada producto
     GET /costos/<id>.xlsx            ese calculo en Excel
@@ -242,6 +245,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/costos/costo", "/api/costos/costo/borrar",
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
              "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar",
+             "/api/rotulos/guardar", "/api/rotulos/borrar",
              "/api/importaciones/invoice", "/api/importaciones/invoice/borrar"}
 RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/cotizaciones/para-cargar/leer-pdf", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
@@ -283,7 +287,7 @@ def recuentos():
 def es_ruta_recuento(ruta: str) -> bool:
     """Lo que se guarda en la Herramienta del servidor de Tango: recuentos, ajustes de stock y costos de ingreso."""
     return any(ruta == f"/api/{x}" or ruta.startswith(f"/api/{x}/") or ruta.startswith(f"/{x}/")
-               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad", "duplicados", "faltantes"))
+               for x in ("recuentos", "ajustes", "costos", "categorias", "vinculos", "actividad", "duplicados", "faltantes", "rotulos"))
 
 
 def _recuentos_en_otra_pc() -> tuple[str, int] | None:
@@ -594,6 +598,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/stock/partidas": lambda qs, f: s().saldos_por_partida(f),
         "/api/duplicados": lambda qs, f: _duplicados(s(), f),
         "/api/faltantes": lambda qs, f: _faltantes(s(), f),
+        "/api/rotulos": lambda qs, f: (_rotulos().todos(), time.time()),
         "/api/stock/articulos": lambda qs, f: s().saldos_por_articulo(f),
         "/api/articulos": lambda qs, f: s().articulos(f),
         "/api/depositos": lambda qs, f: s().depositos(f),
@@ -763,6 +768,11 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "inventario", "Excel quitado de Duplicados", "", "/duplicados"
     if ruta == "/api/duplicados/habilitar":
         return "inventario", "Artículo vuelto a habilitar", f"{r.get('codigo', '')} {r.get('descripcion', '')}", "/duplicados"
+    if ruta == "/api/rotulos/guardar":
+        return ("stock", "Etiqueta para el cliente " + ("cambiada" if r.get("antes") else "guardada"),
+                f"{r.get('codigo', '')} · {r.get('nombre', '')}", "/buscar?art=" + urllib.parse.quote(r.get("codigo", "")))
+    if ruta == "/api/rotulos/borrar":
+        return "stock", "Etiqueta para el cliente borrada", f"{r.get('codigo', '')} · {r.get('nombre', '')}", ""
     if ruta == "/api/faltantes/guardar":
         que = f"{r.get('codigo', '')} {r.get('descripcion', '')}".strip()
         para = r.get("cliente") or ("stock mínimo" if r.get("motivo") == "stock_minimo" else "")
@@ -791,6 +801,11 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
 def _duplicados(servicio, forzar: bool):
     from .. import duplicados
     return duplicados.buscar(servicio, forzar)
+
+
+def _rotulos():
+    from .. import rotulos
+    return rotulos.registro()
 
 
 def _faltantes(servicio, forzar: bool):
@@ -1538,6 +1553,12 @@ def crear_manejador(contexto):
                     log.info(f"Duplicados: {quien} volvió a habilitar {r['codigo']}")
                 elif ruta.startswith("/api/faltantes/"):
                     r = self._post_faltantes(ruta, datos, texto, entero, quien)
+                elif ruta == "/api/rotulos/guardar":
+                    r = _rotulos().guardar(datos, quien)
+                    log.info(f"Etiquetas para el cliente: {quien} guardó {r['codigo']} «{r['nombre']}»")
+                elif ruta == "/api/rotulos/borrar":
+                    r = _rotulos().borrar(texto("codigo"))
+                    log.info(f"Etiquetas para el cliente: {quien} borró {r['codigo']}")
                 elif ruta == "/api/cotizaciones/para-cargar/guardar":
                     r = contexto.servicio().para_cargar.guardar(entero("id"), datos.get("datos"), quien)
                 elif ruta == "/api/cotizaciones/para-cargar/cargada":
