@@ -4,7 +4,7 @@
 //   EtiquetaCodigo.etiqueta({codigo, descripcion, partida})
 //   EtiquetaCodigo.imprimir([{codigo, descripcion, partida, cantidad}])
 //   EtiquetaCodigo.tanda: leer(), agregar(lista), quitar(i), vaciar(), alCambiar(fn)
-// Y la etiqueta para el cliente (rotulo), del mismo tamaño: el nombre del producto en grande y el peso neto.
+// Y la etiqueta para el cliente (rotulo), 10 x 20 cm para la ZD230: el nombre del producto en grande y el peso neto.
 //   EtiquetaCodigo.rotulo({nombre, peso, unidad}), vistaRotulo(contenedor, x), imprimirRotulos(x, cantidad), textoPeso(peso, unidad)
 window.EtiquetaCodigo = (() => {
   "use strict";
@@ -62,6 +62,7 @@ window.EtiquetaCodigo = (() => {
     const hojas = [];
     for (const x of lista) for (let i = 0; i < x.cantidad; i++) hojas.push(etiqueta(x));
     cont.replaceChildren(...hojas);
+    papelRotulo(false);
     window.print();
   }
 
@@ -94,7 +95,7 @@ window.EtiquetaCodigo = (() => {
     return `${n.toLocaleString("es-AR", { maximumFractionDigits: 3 })} ${UNIDADES[unidad] || unidad || "kg"}.`;
   }
 
-  // El nombre va lo mas grande que entre: se prueba de 30 pt para abajo con la etiqueta ya armada
+  // El nombre va lo mas grande que entre: se prueba de 80 pt para abajo con la etiqueta ya armada
   // (fuera de la pantalla, para poder medirla)
   function ajustarNombre(e) {
     const caja = e.querySelector(".rt-nombre"), txt = caja.firstChild;
@@ -102,8 +103,8 @@ window.EtiquetaCodigo = (() => {
     document.body.append(fuera); fuera.append(e);
     const est = getComputedStyle(caja);
     const alto = caja.clientHeight - parseFloat(est.paddingTop) - parseFloat(est.paddingBottom);
-    let pt = 30;
-    for (; pt > 9; pt -= 1) {
+    let pt = 80;
+    for (; pt > 12; pt -= 2) {
       txt.style.fontSize = pt + "pt";
       if (txt.scrollHeight <= alto + 1 && txt.scrollWidth <= txt.clientWidth + 1) break;
     }
@@ -127,9 +128,19 @@ window.EtiquetaCodigo = (() => {
     const e = rotulo(x);
     contenedor.classList.add("vista-cb");
     contenedor.replaceChildren(e);
-    const escala = Math.min(1.2, (contenedor.clientWidth - 4) / 378);   // 100 mm ≈ 378 px
+    const escala = Math.min(1, (contenedor.clientWidth - 4) / 741);     // 196 mm ≈ 741 px
     e.style.transform = `scale(${escala})`;
-    contenedor.style.height = Math.ceil(181 * escala + 10) + "px";
+    contenedor.style.height = Math.ceil(378 * escala + 10) + "px";
+  }
+
+  // El papel del rotulo (100 x 200) no es el de las etiquetas con codigo (100 x 50): se cambia solo
+  // mientras se imprime
+  function papelRotulo(poner) {
+    let st = document.getElementById("papel-rotulo");
+    if (!poner) { if (st) st.remove(); return; }
+    if (!st) { st = nodo("style"); st.id = "papel-rotulo"; document.head.append(st); }
+    st.textContent = "@media print { @page { size: 100mm 200mm; margin: 0; } }";
+    window.addEventListener("afterprint", () => papelRotulo(false), { once: true });
   }
 
   function imprimirRotulos(x, cantidad) {
@@ -137,8 +148,9 @@ window.EtiquetaCodigo = (() => {
     let cont = document.getElementById("impresion-cb");
     if (!cont) { cont = nodo("div"); cont.id = "impresion-cb"; document.body.append(cont); }
     const hojas = [];
-    for (let i = 0; i < cantidad; i++) hojas.push(rotulo(x));
+    for (let i = 0; i < cantidad; i++) { const h = nodo("div", "rt-hoja"); h.append(rotulo(x)); hojas.push(h); }
     cont.replaceChildren(...hojas);
+    papelRotulo(true);
     window.print();
   }
 

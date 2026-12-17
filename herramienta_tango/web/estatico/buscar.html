@@ -839,6 +839,7 @@
     HT.ventana("Etiqueta para el cliente · " + a.cod, (d, cerrar) => {
       d.append(el("p", "", "Para el envase que se le entrega al cliente: el nombre del producto en grande y el peso neto. "
         + "Lo que escribas queda guardado para la próxima vez, en todas las PCs."));
+      const pie = el("p", "nota", "Mide 10 × 20 cm y sale girada en la Zebra ZD230. Al imprimir, elegí la Zebra; en sus preferencias tiene que estar el papel de 100 × 200 mm.");
       const nombre = HT.campo(d, "Nombre del producto", { maxLength: 80, autocomplete: "off", value: a.desc || "" });
       const fp = el("div", "dlg-peso");
       const peso = HT.campo(fp, "Peso neto y cantidad de etiquetas", { inputMode: "decimal", autocomplete: "off", value: "1", placeholder: "1" });
@@ -855,7 +856,7 @@
       const c = el("button", "boton", "Cerrar"); c.type = "button"; c.addEventListener("click", cerrar);
       const imp = el("button", "boton primario", "Imprimir"); imp.type = "button";
       acc.append(c, imp);
-      d.append(vista, resumen, acc);
+      d.append(vista, resumen, pie, acc);
 
       let guardado = null;                 // lo que habia guardado (para no volver a guardar lo mismo)
       const leerPeso = () => Number(peso.value.trim().replace(",", ".")) || 0;
