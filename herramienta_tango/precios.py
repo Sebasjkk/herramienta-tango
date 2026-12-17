@@ -643,9 +643,13 @@ class EditorPrecios:
                 estado["errores"].append({"articulo": x.get("articulo"), "error": str(e)})
             estado["hechos"] += 1
         self._invalidar()
-        estado["corriendo"] = False
-        self.registro.anotar(quien, "restaurar lista", lista=lista.get("NOMBRE_LIS"), articulos=estado["hechos"] - len(estado["errores"]),
-                             errores=estado["errores"][:50])
+        # Primero se anota y despues se marca terminado: quien espera a que termine (la pantalla,
+        # las pruebas) ya encuentra el registro escrito y el archivo cerrado.
+        try:
+            self.registro.anotar(quien, "restaurar lista", lista=lista.get("NOMBRE_LIS"), articulos=estado["hechos"] - len(estado["errores"]),
+                                 errores=estado["errores"][:50])
+        finally:
+            estado["corriendo"] = False
 
     # ---------------------------------------------------------- ajuste de precios en bloque
     # Sube o baja un porcentaje: toda una lista (o algunos articulos de ella), o algunos
