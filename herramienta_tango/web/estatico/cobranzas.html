@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Cobranzas | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  /* Cobranzas: quien debe, que factura, desde cuando. Primero lo vencido, el mas grande arriba. */
+  .resumen { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 6px 0 16px; }
+  .cta { border: 1px solid var(--linea); border-radius: 12px; padding: 10px 12px; background: var(--papel); min-width: 0; }
+  .cta span { display: block; font-size: .76rem; color: var(--plomo); }
+  .cta b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cta small { display: block; font-size: .76rem; color: var(--plomo); margin-top: 2px; }
+  .cta.mal { border-color: var(--ambar); }
+  .cta.mal b { color: var(--ambar); }
+  .barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+  .barra .campo { flex: 1 1 220px; max-width: 360px; }
+  .clientes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .cli-caja { border: 1px solid var(--linea); border-radius: var(--radio); background: var(--papel); }
+  .cli-caja[open] { border-color: color-mix(in srgb, var(--plomo) 40%, var(--linea)); }
+  .cli-caja > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 14px; }
+  .cli-caja > summary::-webkit-details-marker { display: none; }
+  .cli-nombre { font-weight: 600; overflow-wrap: anywhere; }
+  .cli-sub { grid-column: 1; font-size: .8rem; color: var(--plomo); }
+  .cli-montos { grid-row: 1 / span 2; grid-column: 2; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cli-montos b { display: block; font-size: 1.05rem; }
+  .cli-montos small { display: block; font-size: .78rem; color: var(--plomo); }
+  .vencido { color: var(--oxido); }
+  .cli-cuerpo { padding: 2px 14px 12px; border-top: 1px solid var(--linea-suave); }
+  .cli-cuerpo h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--plomo); margin: 12px 0 4px; }
+  .tabla-envoltura { overflow-x: auto; }
+  .tabla td, .tabla th { padding: 6px 10px; }
+  .tabla td a { color: var(--patina); text-decoration: none; font-weight: 600; }
+  .atraso { color: var(--oxido); font-weight: 600; }
+  .nota { font-size: .84rem; color: var(--plomo); margin: 6px 0; }
+  .nota.aviso-dif { color: var(--ambar); }
+  .contacto { font-size: .86rem; display: grid; gap: 2px; }
+  .acciones-cli { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .bloque { margin: 22px 0 0; }
+  .bloque h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  dialog.aviso-deuda { width: min(680px, 94vw); padding: 18px 20px; }
+  dialog.aviso-deuda h3 { margin: 0 0 8px; }
+  dialog.aviso-deuda textarea { width: 100%; box-sizing: border-box; min-height: 16rem; font: .9rem/1.45 inherit; padding: 10px; color: inherit;
+                                background: transparent; border: 1px solid var(--linea); border-radius: 10px; resize: vertical; }
+  dialog.aviso-deuda .pdfs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  dialog.aviso-deuda .pdfs a { font-size: .82rem; }
+  dialog.aviso-deuda .botones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Cobranzas</h1>
+          <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+        </div>
+      </header>
+      <div id="contenido" aria-live="polite"></div>
+      <p class="pie">Lo que debe cada cliente, factura por factura, leído de la cuenta corriente de Tango. El saldo es el de la ficha del cliente en Tango. Los recibos y notas de crédito a cuenta se descuentan de las facturas más viejas. Solo consulta: los recibos se hacen en Tango. El aviso de deuda no se manda solo: se copia o se abre en tu correo.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("cobranzas");
+  const { $, el, fmt, fecha, pedir, textoError, cajaError } = HT;
+  const pesos = v => (v < 0 ? "−" : "") + "$ " + HT.fmtPrecio.format(Math.abs(v || 0));
+  const pesosCortos = v => "$ " + fmt.format(Math.round(v || 0));
+  const dias = n => `${fmt.format(n)} ${n === 1 ? "día" : "días"}`;
+  const params = new URLSearchParams(location.search);
+  let datos = null, error = null, filtro = params.get("cli") ? "todos" : "vencido", texto = params.get("q") || params.get("cli") || "";
+  const abiertos = new Set(params.get("cli") ? [params.get("cli")] : []);
+
+  async function cargar(forzar) {
+    $("estado").textContent = "Consultando Tango…";
+    try {
+      const d = await pedir("/api/cobranzas", forzar, { previo: d => { datos = d.datos; dibujar(); } });
+      datos = d.datos; error = null;
+      $("estado").textContent = HT.textoDatos(d);
+    } catch (e) { error = e; $("estado").textContent = "Sin datos"; }
+    dibujar();
+  }
+
+  function tarjeta(titulo, valor, sub, mal) {
+    const x = el("div", "cta" + (mal ? " mal" : ""));
+    x.append(el("span", "", titulo), el("b", "", valor), ...(sub ? [el("small", "", sub)] : []));
+    return x;
+  }
+  function tabla(columnas, filas) {
+    const env = el("div", "tabla-envoltura"); const t = el("table", "tabla");
+    const tr = el("tr"); for (const [tit, cl] of columnas) tr.append(el("th", cl || "", tit));
+    const th = el("thead"); th.append(tr); const tb = el("tbody"); tb.append(...filas);
+    t.append(th, tb); env.append(t); return env;
+  }
+  const td = (contenido, cl) => { const c = el("td", cl || ""); if (contenido instanceof Node) c.append(contenido); else c.textContent = contenido ?? ""; return c; };
+  const tipoComp = t => ({ FAC: "Factura", "N/D": "Nota de débito", NDI: "Nota de débito", DDC: "Débito", REC: "Recibo", "N/C": "Nota de crédito", NCI: "Nota de crédito", CDC: "Crédito" })[t] || t;
+  function linkPdf(x, texto) {
+    if (!x.pdf) return el("span", "", texto);
+    const a = el("a", "", texto); a.href = `/factura.pdf?t=${encodeURIComponent(x.t_comp)}&n=${encodeURIComponent(x.n_comp)}`;
+    a.target = "_blank"; a.rel = "noopener"; a.title = "Abrir el PDF de la factura"; return a;
+  }
+
+  // ------------------------------------------------------------------ aviso de deuda (se copia o se abre en el correo: no se manda solo)
+  function textoAviso(c) {
+    const venc = c.comprobantes.filter(x => x.dias_vencida > 0);
+    const lista = venc.length ? venc : c.comprobantes;
+    const l = ["Estimados, buenos días:", "",
+      `Les escribimos de Sianco por el estado de la cuenta de ${c.nombre}. Según nuestros registros, al ${fecha(new Date().toISOString())} ` +
+      (venc.length ? "figuran vencidos los siguientes comprobantes:" : "figuran pendientes los siguientes comprobantes:"), ""];
+    for (const x of lista)
+      l.push(`- ${tipoComp(x.t_comp)} ${x.numero}${x.cuota ? " (cuota " + x.cuota + ")" : ""} del ${fecha(x.fecha)}, ` +
+             `${x.dias_vencida > 0 ? "vencida el" : "vence el"} ${fecha(x.vencimiento)}: ${pesos(x.pendiente)}`);
+    l.push("", venc.length ? `Total vencido: ${pesos(c.vencido)}` : `Total: ${pesos(c.a_vencer)}`);
+    if (venc.length && c.a_vencer > 0) l.push(`Además tienen a vencer ${pesos(c.a_vencer)}.`);
+    l.push("", "Les pedimos que nos informen la fecha de pago. Si ya lo abonaron, les agradecemos que nos envíen el comprobante para imputarlo.",
+           "", "Adjuntamos las facturas.", "", "Saludos cordiales.");
+    return l.join("\n");
+  }
+  function abrirAviso(c) {
+    const d = el("dialog", "aviso-deuda");
+    const cerrar = () => { d.close(); d.remove(); };
+    d.addEventListener("cancel", () => setTimeout(() => d.remove(), 0));
+    const ta = el("textarea"); ta.value = textoAviso(c);
+    const para = c.mails.join(", ");
+    const pdfs = el("div", "pdfs");
+    for (const x of c.comprobantes.filter(x => x.pdf && (x.dias_vencida > 0 || !c.vencido))) pdfs.append(linkPdf(x, "PDF " + x.numero));
+    const copiar = el("button", "boton", "Copiar el texto"); copiar.type = "button";
+    copiar.addEventListener("click", async () => { try { await navigator.clipboard.writeText(ta.value); HT.avisar("Texto copiado."); } catch { ta.select(); } });
+    const correo = el("a", "boton primario", "Abrir en el correo");
+    const asunto = `Sianco - Estado de cuenta ${c.nombre}`;
+    const armarMailto = () => `mailto:${c.mails.map(encodeURIComponent).join(",")}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(ta.value)}`;
+    correo.href = armarMailto(); ta.addEventListener("input", () => { correo.href = armarMailto(); });
+    const cer = el("button", "boton", "Cerrar"); cer.type = "button"; cer.addEventListener("click", cerrar);
+    const botones = el("div", "botones"); botones.append(cer, copiar, correo);
+    d.append(el("h3", "", "Aviso de deuda · " + c.nombre),
+      el("p", "nota", para ? "Para: " + para : "La ficha del cliente no tiene mail de cobranzas: copiá el texto y mandalo por donde corresponda."),
+      ta, el("p", "nota", "Los PDF se abren para descargarlos y adjuntarlos al mail (el correo no deja adjuntarlos solo):"), pdfs, botones);
+    document.body.append(d); d.showModal();
+  }
+
+  // ------------------------------------------------------------------ un cliente
+  function cajaCliente(c) {
+    const det = el("details", "cli-caja"); det.open = abiertos.has(c.codigo);
+    det.addEventListener("toggle", () => { if (det.open) abiertos.add(c.codigo); else abiertos.delete(c.codigo); if (det.open && !det.dataset.armado) armarCuerpo(); });
+    const s = el("summary");
+    const n = el("div", "cli-nombre", c.nombre || c.codigo);
+    const sub = [c.codigo, c.comprobantes.length ? `${c.comprobantes.length} ${c.comprobantes.length === 1 ? "comprobante" : "comprobantes"}` : "",
+                 c.dias_mas_vieja > 0 ? "la más vieja vencida hace " + dias(c.dias_mas_vieja) : "",
+                 c.ultimo_cobro ? "último cobro " + fecha(c.ultimo_cobro.fecha) : "sin cobros en 6 meses"].filter(Boolean).join(" · ");
+    const m = el("div", "cli-montos");
+    if (c.vencido > 0) m.append(el("b", "vencido", pesos(c.vencido)), el("small", "", "vencido"));
+    else m.append(el("b", "", pesos(c.saldo)), el("small", "", "saldo"));
+    if (c.vencido > 0) m.append(el("small", "", "saldo " + pesos(c.saldo)));
+    if (c.cheques_total > 0) m.append(el("small", "", "cheques " + pesos(c.cheques_total)));
+    s.append(n, m, el("div", "cli-sub", sub));
+    det.append(s);
+    const cuerpo = el("div", "cli-cuerpo"); det.append(cuerpo);
+    function armarCuerpo() {
+      det.dataset.armado = "1";
+      if (c.comprobantes.length) {
+        cuerpo.append(el("h4", "", "Facturas pendientes"));
+        cuerpo.append(tabla([["Comprobante"], ["Fecha"], ["Vence"], ["Atraso", "der"], ["Pendiente", "der"]], c.comprobantes.map(x => {
+          const tr = el("tr");
+          const comp = el("span"); comp.append(linkPdf(x, `${tipoComp(x.t_comp)} ${x.numero}`), x.cuota ? ` · cuota ${x.cuota}` : "", x.dolares ? " · en US$" : "");
+          tr.append(td(comp), td(fecha(x.fecha)), td(fecha(x.vencimiento)),
+            td(x.dias_vencida > 0 ? dias(x.dias_vencida) : "a vencer", "der" + (x.dias_vencida > 0 ? " atraso" : "")), td(pesos(x.pendiente), "der"));
+          return tr;
+        })));
+      }
+      if (c.cheques.length) {
+        cuerpo.append(el("h4", "", "Cheques en cartera"));
+        cuerpo.append(tabla([["Cheque"], ["Emisor"], ["Se cobra"], ["Importe", "der"]], c.cheques.map(x => {
+          const tr = el("tr"); tr.append(td("N° " + x.numero + (x.electronico ? " (e-cheq)" : "")), td(x.emisor), td(fecha(x.fecha_cobro)), td(pesos(x.importe), "der")); return tr;
+        })));
+      }
+      if ((c.abiertos_sin_saldo || []).length) {
+        cuerpo.append(el("h4", "", "Abiertos en Tango, pero el cliente no debe nada"));
+        cuerpo.append(el("p", "nota", "El saldo del cliente en Tango es cero: estos comprobantes quedaron sin imputar. No es deuda; conviene cerrarlos o imputarlos en Tango."));
+        cuerpo.append(tabla([["Comprobante"], ["Fecha"], ["Pendiente", "der"]], c.abiertos_sin_saldo.map(x => {
+          const tr = el("tr"); tr.append(td(`${tipoComp(x.t_comp)} ${x.numero}`), td(fecha(x.fecha)), td(pesos(x.pendiente), "der")); return tr;
+        })));
+      }
+      if (c.rechazados.length) cuerpo.append(el("p", "nota aviso-dif", `Cheques rechazados en el último año: ${c.rechazados.map(x => `N° ${x.numero} por ${pesos(x.importe)} (${fecha(x.rechazado)})`).join(", ")}.`));
+      if (c.sin_imputar > 0) cuerpo.append(el("p", "nota", `Tiene ${pesos(c.sin_imputar)} en recibos o notas de crédito a cuenta sin aplicar a facturas: ya se descontaron de las más viejas. En Tango conviene imputarlos.`));
+      if (c.a_favor > 0) cuerpo.append(el("p", "nota", `Saldo a favor del cliente: ${pesos(c.a_favor)}.`));
+      if (c.diferencia) cuerpo.append(el("p", "nota aviso-dif", `Las facturas abiertas suman ${pesos(c.saldo - c.diferencia)} y el saldo de Tango es ${pesos(c.saldo)}: hay ${pesos(Math.abs(c.diferencia))} que no salen de ninguna factura (puede ser una diferencia de cambio o un comprobante sin imputar).`));
+      const ct = el("div", "contacto");
+      if (c.mails.length) ct.append(el("div", "", "Mail: " + c.mails.join(", ")));
+      if (c.telefonos.length) ct.append(el("div", "", "Tel.: " + c.telefonos.join(" · ")));
+      if (c.horario_cobranza && !/@/.test(c.horario_cobranza)) ct.append(el("div", "", "Horario de cobranza: " + c.horario_cobranza));
+      if (c.vendedor) ct.append(el("div", "", "Vendedor: " + c.vendedor));
+      if (ct.childNodes.length) { cuerpo.append(el("h4", "", "Contacto")); cuerpo.append(ct); }
+      const acc = el("div", "acciones-cli");
+      if (c.comprobantes.length) {
+        const b = el("button", "boton chico", "Aviso de deuda"); b.type = "button"; b.addEventListener("click", () => abrirAviso(c)); acc.append(b);
+      }
+      const f = el("a", "boton chico", "Ficha del cliente"); f.href = "/clientes?ver=" + encodeURIComponent(c.codigo); acc.append(f);
+      cuerpo.append(acc);
+    }
+    if (det.open) armarCuerpo();
+    return det;
+  }
+
+  // ------------------------------------------------------------------ pagina
+  function dibujar() {
+    const cont = $("contenido");
+    if (!datos) { cont.replaceChildren(error ? cajaError(error, () => cargar(true)) : HT.esqueleto(6)); return; }
+    const t = datos.totales;
+    const res = el("div", "resumen");
+    const mas90 = (t.tramos || {})["más de 90 días"] || 0;
+    res.append(
+      tarjeta("A cobrar (saldo en Tango)", pesosCortos(t.saldo), `${datos.clientes.filter(c => c.saldo > 1).length} clientes`),
+      tarjeta("Vencido", pesosCortos(t.vencido), `${t.clientes_con_vencido} ${t.clientes_con_vencido === 1 ? "cliente" : "clientes"}`, t.vencido > 0),
+      tarjeta("Vencido hace más de 90 días", pesosCortos(mas90), null, mas90 > 0),
+      tarjeta("A vencer", pesosCortos(t.a_vencer)),
+      tarjeta("Cheques en cartera", pesosCortos(t.cheques), t.cheques_semana ? pesosCortos(t.cheques_semana) + " se cobran esta semana" : "ninguno esta semana"));
+
+    const barra = el("div", "barra");
+    const q = el("input", "campo"); q.type = "search"; q.placeholder = "Buscar cliente"; q.value = texto;
+    q.addEventListener("input", () => { texto = q.value; pintarLista(); });
+    barra.append(q);
+    const FILTROS = [["vencido", "Con deuda vencida", c => c.vencido > 0], ["saldo", "Con saldo", c => c.saldo > 1 || c.vencido > 0 || c.a_vencer > 0],
+                     ["cheques", "Con cheques", c => c.cheques.length > 0],
+                     ["ordenar", "Para ordenar en Tango", c => (c.abiertos_sin_saldo || []).length > 0 || c.diferencia !== 0], ["todos", "Todos", () => true]];
+    for (const [id, tit, f] of FILTROS) {
+      const b = el("button", "filtro", tit); b.type = "button"; b.append(el("b", "", fmt.format(datos.clientes.filter(f).length)));
+      b.setAttribute("aria-pressed", String(filtro === id));
+      b.addEventListener("click", () => { filtro = id; dibujar(); }); barra.append(b);
+    }
+    barra.append(HT.botonExportar(() => HT.exportar("Cobranzas",
+      [["Código"], ["Cliente"], ["Saldo", "numero"], ["Vencido", "numero"], ["A vencer", "numero"], ["Días de la más vieja", "numero"], ["Cheques en cartera", "numero"], ["Último cobro"], ["Mail"], ["Teléfono"]],
+      lista().map(c => [c.codigo, c.nombre, c.saldo, c.vencido, c.a_vencer, c.dias_mas_vieja, c.cheques_total, c.ultimo_cobro ? fecha(c.ultimo_cobro.fecha) : "", c.mails.join(", "), c.telefonos.join(" · ")]))));
+    const ul = el("ul", "clientes"); ul.id = "lista-clientes";
+
+    function lista() {
+      const f = FILTROS.find(x => x[0] === filtro)[2];
+      const ts = HT.tokens(texto);
+      return datos.clientes.filter(f).filter(c => ts.every(x => HT.norm(c.nombre + " " + c.codigo).includes(x)));
+    }
+    function pintarLista() {
+      const xs = lista();
+      ul.replaceChildren(...xs.map(c => { const li = el("li"); li.append(cajaCliente(c)); return li; }));
+      if (!xs.length) ul.append(el("p", "nota", "No hay clientes en este grupo."));
+    }
+    pintarLista();
+
+    const bCh = el("section", "bloque");
+    bCh.append(el("h2", "", `Cheques en cartera (${datos.cheques.length})`));
+    if (datos.cheques.length) bCh.append(tabla([["Se cobra"], ["Cliente"], ["Cheque"], ["Emisor"], ["Importe", "der"]], datos.cheques.map(x => {
+      const tr = el("tr"); tr.append(td(fecha(x.fecha_cobro)), td(HT.linkCliente(x.codigo, x.cliente)), td("N° " + x.numero + (x.electronico ? " (e-cheq)" : "")), td(x.emisor), td(pesos(x.importe), "der")); return tr;
+    })));
+    else bCh.append(el("p", "nota", "No hay cheques en cartera."));
+
+    const viejos = datos.cheques_vencidos || [];
+    const bVi = el("section", "bloque");
+    if (viejos.length) {
+      bVi.append(el("h2", "", `Cheques que siguen en cartera pero ya no se pueden depositar (${viejos.length})`),
+        el("p", "nota", "Su fecha de cobro pasó hace más de 30 días y en Tango siguen en cartera: casi siempre se depositaron o se entregaron sin registrarlo. Conviene darlos de baja en Tango (Tesorería). No se suman a la cartera."));
+      bVi.append(tabla([["Fecha"], ["Cliente"], ["Cheque"], ["Importe", "der"]], viejos.map(x => {
+        const tr = el("tr"); tr.append(td(fecha(x.fecha_cobro)), td(HT.linkCliente(x.codigo, x.cliente)), td("N° " + x.numero), td(pesos(x.importe), "der")); return tr;
+      })));
+    }
+    const avisos = (datos.avisos || []).map(a => el("p", "nota aviso-dif", a));
+    cont.replaceChildren(res, barra, ul, bCh, bVi, ...avisos);
+  }
+
+  $("actualizar").addEventListener("click", () => cargar(true));
+  HT.alReconectar(() => cargar(false));
+  cargar(false);
+})();
+</script>
+</body>
+</html>

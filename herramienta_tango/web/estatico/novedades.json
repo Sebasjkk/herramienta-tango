@@ -2,6 +2,17 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.14",
+      "fecha": "2026-12-17",
+      "cambios": [
+        "Nueva pantalla Cobranzas (en Clientes): lo que debe cada cliente, factura por factura, con su vencimiento y días de atraso, primero lo vencido. También los cheques en cartera (y cuántos se cobran esta semana), el último cobro y el contacto de cobranzas de cada cliente.",
+        "Aviso de deuda: arma el mail con las facturas vencidas y el total, para copiarlo o abrirlo en tu correo, con los PDF de las facturas para adjuntar. No se manda solo.",
+        "Cobranzas también marca lo que hay que ordenar en Tango: comprobantes abiertos de clientes que no deben nada y cheques que siguen en cartera con la fecha vencida.",
+        "Ficha del cliente: nueva sección «Pendiente de cobro» con sus facturas pendientes, cheques y último cobro.",
+        "Cotizaciones › Seguimiento: las que llevan más de 7 días sin respuesta, y cuántas terminan en pedido también por vendedor y por mes."
+      ]
+    },
+    {
       "version": "4.13",
       "fecha": "2026-12-17",
       "cambios": [

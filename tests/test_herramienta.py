@@ -354,6 +354,15 @@ class TestServidor(unittest.TestCase):
             estado, cuerpo = self._get("/api/tango/cambios-base")
         self.assertEqual(estado, 200)
         self.assertTrue(json.loads(cuerpo)["datos"]["triggers"][0]["desactivado"])
+        cob = {"clientes": [{"codigo": "SUL", "vencido": 10.0}], "totales": {}, "cheques": [], "tramos": [], "avisos": []}
+        with mock.patch.object(base_tango, "cobranzas", return_value=cob) as cobranzas:
+            estado, cuerpo = self._get("/api/cobranzas")
+        self.assertEqual(estado, 200)
+        self.assertEqual(json.loads(cuerpo)["datos"]["clientes"][0]["codigo"], "SUL")
+        cobranzas.assert_called_once_with(False)
+        estado, cuerpo = self._get("/cobranzas")
+        self.assertEqual(estado, 200)
+        self.assertIn(b"Cobranzas", cuerpo)
 
     def test_pagina_consola_sql(self):
         estado, cuerpo = self._get("/consola-sql")

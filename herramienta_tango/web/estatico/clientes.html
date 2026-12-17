@@ -42,6 +42,7 @@
   .lista-mini .tit { font-weight: 600; overflow-wrap: anywhere; }
   .lista-mini small { grid-column: 1; color: var(--plomo); font-size: .8rem; }
   .lista-mini .der { grid-column: 2; grid-row: 1 / span 2; text-align: right; font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lista-mini .der .atrasado { color: var(--oxido); font-weight: 600; }
   .direccion { padding: 8px 0; border-top: 1px solid var(--linea-suave); font-size: .92rem; }
   .direccion:first-of-type { border-top: 0; }
   .direccion small { display: block; color: var(--plomo); font-size: .8rem; }
@@ -129,6 +130,7 @@
   let abiertoInicial = false;
   const envios = new Map();                          // id -> datos | "cargando" | Error
   const cuentas = new Map();                         // codigo -> {datos, hora} | "cargando" | Error
+  let cobros = null;                                 // /api/cobranzas (todos los clientes): datos | "cargando" | Error
 
   const FILTROS = [
     { id: "todos", titulo: "Todos", f: () => true },
@@ -287,6 +289,36 @@
     return sec;
   }
 
+  // ---------------------------------------------------------------- facturas pendientes y cheques (Cobranzas)
+  function seccionCobro(c) {
+    const ver = el("a", "boton-texto", "Ver en Cobranzas ›"); ver.href = "/cobranzas?cli=" + encodeURIComponent(c.codigo);
+    const sec = seccion("Pendiente de cobro", ver);
+    if (cobros === null) {
+      cobros = "cargando";
+      pedir("/api/cobranzas").then(d => { cobros = d.datos; }, e => { cobros = e; }).then(() => { if (elegido) dibujarFicha(); });
+    }
+    if (cobros === "cargando") { sec.append(el("p", "nota", "Leyendo las facturas pendientes…")); return sec; }
+    if (cobros instanceof Error) { sec.append(el("p", "nota", "No se pudo leer: " + textoError(cobros))); return sec; }
+    const x = cobros.clientes.find(y => y.codigo === c.codigo);
+    if (!x || (!x.comprobantes.length && !x.cheques.length)) { sec.append(el("p", "nota", "No tiene facturas pendientes ni cheques en cartera.")); return sec; }
+    const ul = el("ul", "lista-mini");
+    for (const f of x.comprobantes.slice(0, 8)) {
+      const der = el("span", f.dias_vencida > 0 ? "atrasado" : "", pesos(f.pendiente));
+      ul.append(filaLink(f.pdf ? `/factura.pdf?t=${encodeURIComponent(f.t_comp)}&n=${encodeURIComponent(f.n_comp)}` : "/cobranzas?cli=" + encodeURIComponent(c.codigo),
+        (f.t_comp === "FAC" ? "Factura " : f.t_comp + " ") + f.numero,
+        f.dias_vencida > 0 ? `venció el ${fecha(f.vencimiento)}, hace ${f.dias_vencida} ${f.dias_vencida === 1 ? "día" : "días"}` : `vence el ${fecha(f.vencimiento)}`, der));
+    }
+    if (x.comprobantes.length) sec.append(ul);
+    if (x.comprobantes.length > 8) sec.append(el("p", "nota", `Y ${x.comprobantes.length - 8} más en Cobranzas.`));
+    const pie = [];
+    if (x.vencido > 0) pie.push(`Vencido: ${pesos(x.vencido)}`);
+    if (x.a_vencer > 0) pie.push(`A vencer: ${pesos(x.a_vencer)}`);
+    if (x.cheques.length) pie.push(`${x.cheques.length} ${x.cheques.length === 1 ? "cheque" : "cheques"} en cartera por ${pesos(x.cheques_total)} (el próximo se cobra el ${fecha(x.cheques[0].fecha_cobro)})`);
+    if (x.ultimo_cobro) pie.push(`Último cobro: ${fecha(x.ultimo_cobro.fecha)}, ${pesos(x.ultimo_cobro.importe)}`);
+    sec.append(el("p", "nota", pie.join(" · ")));
+    return sec;
+  }
+
   // ---------------------------------------------------------------- modificar la ficha en Tango (Update del proceso 2117)
   // «Modificar datos» y «Nuevo cliente»: el formulario con solapas de ficha-tango.js (como el ABM del Tango web).
   function modificarCliente(c) {
@@ -331,7 +363,7 @@
     acc.append(link, sug, mod);
     t.append(acc);
 
-    t.append(seccionCuenta(c));
+    t.append(seccionCuenta(c), seccionCobro(c));
 
     // Pedidos: pendientes primero
     const peds = (pedidosDe.get(c.codigo) || []).slice().sort((a, b) => (a.estado <= 2 ? 0 : 1) - (b.estado <= 2 ? 0 : 1) || (b.fecha || "").localeCompare(a.fecha || ""));

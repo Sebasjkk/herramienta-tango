@@ -90,6 +90,7 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
                                      (desde otra PC se le reenvia); lo unico que se le puede pedir
     GET /api/facturas/sin-remito     facturas de venta sin entregar y de compra sin recibir (sin_remito.py)
     GET /api/ventas/revisar          remitos ya facturados que siguen pendientes, remitos sin facturar y pedidos sin entregar (revisar_ventas.py)
+    GET /api/cobranzas               deuda de cada cliente por factura, vencimientos, cheques en cartera y ultimo cobro (cobranzas.py)
     GET /api/tango/cambios-base      triggers, procedimientos y vistas de la base modificados hace poco (modo desarrollador)
     GET /api/costos/historial-compra cambios de costo de compra de cada articulo (costo_compras.py)
     GET /api/dhl                     si esta cargada la clave de DHL (desde otra PC se le pregunta al servidor)
@@ -582,6 +583,10 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         from .. import base_tango
         return _base(base_tango.cambios_base)
 
+    def cobranzas(qs: dict, forzar: bool):
+        from .. import base_tango
+        return _base(base_tango.cobranzas, forzar)
+
     def ordenes_compra(qs: dict, forzar: bool):
         from .. import base_tango
         return _base(base_tango.ordenes_compra, forzar)
@@ -662,6 +667,7 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/facturas/sin-remito": sin_remito,
         "/api/ventas/revisar": revisar_ventas,
         "/api/tango/cambios-base": cambios_base,
+        "/api/cobranzas": cobranzas,
         "/api/costos/historial-compra": historial_costos_compra,
         "/api/tango/descuentos": descuentos,
         "/api/tango/precios-fuera": precios_fuera,

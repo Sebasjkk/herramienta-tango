@@ -161,7 +161,7 @@
   const completa = c => pasada(c) && COMPLETAS.includes(circuito(c).estado);
   const GRUPOS = [
     { id: "seguimiento", titulo: "Seguimiento", f: prontas, especial: true,
-      ayuda: "Seguimiento: las que vencen esta semana (para llamar al cliente a tiempo), las que vencieron sin respuesta y cuántas terminan en pedido por cliente." },
+      ayuda: "Seguimiento: las que vencen esta semana y las que llevan más de 7 días sin respuesta (para llamar al cliente a tiempo), las que vencieron sin respuesta, y cuántas terminan en pedido por cliente, por vendedor y por mes." },
     { id: "para-cargar", titulo: "Para cargar en Tango", especial: true, f: () => false, cuenta: () => HT.paraCargar.cuenta(),
       ayuda: "Para cargar en Tango: las cotizaciones que se armaron por fuera de Tango y alguien tiene que cargar. Quedan guardadas en la PC de la oficina; cuando se cargan en Tango se marcan como cargadas con su número." },
     { id: "autorizada", titulo: "En curso", f: c => c.estado === 2 && !(c.vigencia && c.vigencia < hoy),
@@ -252,6 +252,43 @@
     }
     return ul;
   }
+  const DIAS_SIN_RESPUESTA = 7;
+  // Tabla de cotizadas / procesadas / vencidas / anuladas / en curso agrupadas por clave (cliente, vendedor o mes)
+  function tablaPor(titulo, lista, clave, nombre, columna, nota, orden) {
+    const por = new Map();
+    for (const c of lista) {
+      const k = clave(c);
+      if (!k) continue;
+      const x = por.get(k) || { clave: k, nombre: nombre(c), total: 0, procesadas: 0, anuladas: 0, vencidas: 0, curso: 0, ultima: "" };
+      x.total++;
+      if (pasada(c)) x.procesadas++;
+      else if (c.estado === 5) x.anuladas++;
+      else if (c.estado === 2) (c.vigencia && c.vigencia < hoy ? x.vencidas++ : x.curso++);
+      if ((c.fecha || "") > x.ultima) x.ultima = c.fecha || "";
+      por.set(k, x);
+    }
+    const filas = [...por.values()].sort(orden);
+    const s = el("section", "tarjeta seg");
+    s.append(el("h3", "", titulo));
+    if (nota) s.append(el("p", "nota", nota));
+    const t = el("table", "tabla"); const th = el("tr");
+    [[columna, ""], ["Cotizadas", "der"], ["Procesadas", "der"], ["Vencidas", "der"], ["Anuladas", "der"], ["En curso", "der"], ["Terminan en pedido", "der"], ["Última", "der"]]
+      .forEach(([x, cl]) => th.append(el("th", cl, x)));
+    const thead = el("thead"); thead.append(th); const tb = el("tbody");
+    for (const x of filas) {
+      const definidas = x.procesadas + x.vencidas + x.anuladas;
+      const tr = el("tr");
+      tr.append(el("td", "", x.nombre), el("td", "der", fmt.format(x.total)), el("td", "der", fmt.format(x.procesadas)),
+                el("td", "der", fmt.format(x.vencidas)), el("td", "der", fmt.format(x.anuladas)), el("td", "der", fmt.format(x.curso)),
+                el("td", "der", definidas ? `${Math.round(x.procesadas / definidas * 100)} %` : "—"), el("td", "der", fecha(x.ultima)));
+      tb.append(tr);
+    }
+    t.append(thead, tb);
+    const env = el("div", "tabla-envoltura"); env.append(t);
+    s.append(filas.length ? env : el("p", "nota", "No hay cotizaciones."));
+    return s;
+  }
+
   function dibujarSeguimiento() {
     const ts = tokens($("q").value);
     const coincide = c => ts.every(t => norm([c.numero_corto, c.numero, c.cliente, c.codigo_cliente, c.vendedor].join(" ")).includes(t));
@@ -262,38 +299,21 @@
     const s1 = el("section", "tarjeta seg"); s1.append(el("h3", "", `Vencen en los próximos 7 días: ${prox.length}`), listaCots(prox, "Ninguna vence esta semana."));
     const s2 = el("section", "tarjeta seg"); s2.append(el("h3", "", `Vencieron sin respuesta en los últimos 60 días: ${venc.length}`),
       el("p", "nota", "Siguen emitidas en Tango pero ya no están vigentes: o se rehace la cotización, o se anula si el cliente no sigue."), listaCots(venc, "Ninguna."));
-    // Por cliente
-    const por = new Map();
-    for (const c of vis) {
-      const k = c.codigo_cliente || c.cliente;
-      const x = por.get(k) || { cliente: c.cliente || c.codigo_cliente, total: 0, procesadas: 0, anuladas: 0, vencidas: 0, curso: 0, ultima: "" };
-      x.total++;
-      if (pasada(c)) x.procesadas++;
-      else if (c.estado === 5) x.anuladas++;
-      else if (c.estado === 2) (c.vigencia && c.vigencia < hoy ? x.vencidas++ : x.curso++);
-      if ((c.fecha || "") > x.ultima) x.ultima = c.fecha || "";
-      por.set(k, x);
-    }
-    const filas = [...por.values()].sort((a, b) => b.total - a.total || a.cliente.localeCompare(b.cliente));
-    const s3 = el("section", "tarjeta seg");
-    s3.append(el("h3", "", "Por cliente"),
-      el("p", "nota", "«Terminan en pedido» cuenta las procesadas sobre las que ya se definieron (procesadas, vencidas y anuladas); las que siguen en curso no cuentan todavía. Una anulada puede ser un error de carga y no un rechazo del cliente."));
-    const t = el("table", "tabla"); const th = el("tr");
-    [["Cliente", ""], ["Cotizadas", "der"], ["Procesadas", "der"], ["Vencidas", "der"], ["Anuladas", "der"], ["En curso", "der"], ["Terminan en pedido", "der"], ["Última", "der"]]
-      .forEach(([x, cl]) => th.append(el("th", cl, x)));
-    const thead = el("thead"); thead.append(th); const tb = el("tbody");
-    for (const x of filas) {
-      const definidas = x.procesadas + x.vencidas + x.anuladas;
-      const tr = el("tr");
-      tr.append(el("td", "", x.cliente), el("td", "der", fmt.format(x.total)), el("td", "der", fmt.format(x.procesadas)),
-                el("td", "der", fmt.format(x.vencidas)), el("td", "der", fmt.format(x.anuladas)), el("td", "der", fmt.format(x.curso)),
-                el("td", "der", definidas ? `${Math.round(x.procesadas / definidas * 100)} %` : "—"), el("td", "der", fecha(x.ultima)));
-      tb.append(tr);
-    }
-    t.append(thead, tb);
-    const env = el("div", "tabla-envoltura"); env.append(t);
-    s3.append(filas.length ? env : el("p", "nota", "No hay cotizaciones."));
-    frag.append(s1, s2, s3);
+    // Sin respuesta: vigentes, emitidas hace mas de 7 dias y que no vencen esta semana (esas ya estan arriba)
+    const quietas = vis.filter(c => c.estado === 2 && !(c.vigencia && c.vigencia < hoy) && !prontas(c) && c.fecha && c.fecha.slice(0, 10) <= enDias(-DIAS_SIN_RESPUESTA))
+      .sort((a, b) => (a.fecha || "").localeCompare(b.fecha || ""));
+    const s0 = el("section", "tarjeta seg");
+    s0.append(el("h3", "", `Sin respuesta hace más de ${DIAS_SIN_RESPUESTA} días: ${quietas.length}`),
+      el("p", "nota", "Siguen vigentes pero el cliente no mandó la OC: conviene llamarlo antes de que venzan."), listaCots(quietas, "Ninguna."));
+    // Cuantas terminan en pedido: por cliente, por vendedor y por mes
+    const nota = "«Terminan en pedido» cuenta las procesadas sobre las que ya se definieron (procesadas, vencidas y anuladas); las que siguen en curso no cuentan todavía. Una anulada puede ser un error de carga y no un rechazo del cliente.";
+    const nombreMes = k => { const [a, m] = k.split("-"); return new Date(+a, +m - 1, 1).toLocaleDateString("es-AR", { month: "long", year: "numeric" }); };
+    const s3 = tablaPor("Por cliente", vis, c => c.codigo_cliente || c.cliente, c => c.cliente || c.codigo_cliente, "Cliente", nota, (a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
+    const s4 = tablaPor("Por vendedor", vis, c => c.vendedor || "—", c => c.vendedor || "Sin vendedor", "Vendedor", "", (a, b) => b.total - a.total);
+    const desde = enDias(-365).slice(0, 7);
+    const s5 = tablaPor("Por mes (último año)", vis.filter(c => (c.fecha || "").slice(0, 7) >= desde), c => (c.fecha || "").slice(0, 7), c => nombreMes((c.fecha || "").slice(0, 7)), "Mes",
+      "Por el mes en que se cotizó. Los últimos meses tienen más «en curso» porque todavía no se definieron.", (a, b) => b.clave.localeCompare(a.clave));
+    frag.append(s1, s0, s2, s3, s4, s5);
     $("seguimiento").replaceChildren(frag);
   }
 

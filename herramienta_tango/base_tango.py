@@ -1970,6 +1970,34 @@ def revisar_ventas(forzar: bool = False) -> dict:
     return _remoto("revisar_ventas", {"refrescar": "1"} if forzar else {})
 
 
+# ------------------------------------------------------------------ cobranzas
+# Lo que debe cada cliente, factura por factura, con los cheques en cartera. Ver cobranzas.py.
+VIGENCIA_COBRANZAS = 300
+
+
+def _cobranzas_local() -> dict:
+    from . import cobranzas
+    clave = ("cobranzas",)
+    if clave in _cache and time.time() - _cache[clave][0] < VIGENCIA_COBRANZAS:
+        return _cache[clave][1]
+    res = cobranzas.armar(_correr(cobranzas.sql))
+    _cache[clave] = (time.time(), res)
+    return res
+
+
+def cobranzas(forzar: bool = False) -> dict:
+    """Deuda de cada cliente por factura, vencimientos, cheques en cartera y ultimo cobro (base, solo lectura)."""
+    if _es_demo():
+        return {"clientes": [], "totales": {"saldo": 0, "vencido": 0, "a_vencer": 0, "tramos": {}, "clientes_con_vencido": 0,
+                                            "cheques": 0, "cheques_semana": 0},
+                "cheques": [], "tramos": [], "avisos": ["En el modo demo no hay base de datos de Tango."]}
+    if forzar:
+        _cache.pop(("cobranzas",), None)
+    if es_servidor():
+        return _cobranzas_local()
+    return _remoto("cobranzas", {"refrescar": "1"} if forzar else {})
+
+
 # ------------------------------------------------------------------ cambios en la base (modo desarrollador)
 # Triggers, procedimientos, funciones y vistas creados o modificados hace poco, y el estado de todos los triggers.
 # Sirve para ver si alguien (un CRM, una actualizacion de Tango) toco la base: asi aparecio el trigger del CRM que
@@ -2336,6 +2364,10 @@ def responder_remoto(ruta: str, qs: dict):
         return _revisar_ventas_local()
     if ruta == "cambios_base":
         return _cambios_base_local()
+    if ruta == "cobranzas":
+        if p("refrescar") == "1":
+            _cache.pop(("cobranzas",), None)
+        return _cobranzas_local()
     if ruta == "ultimos_movimientos":
         return _ultimos_movimientos_local(p("arts").split("|"))
     if ruta == "descuentos":
