@@ -14,125 +14,80 @@
   .barra .filtros { margin-top: 10px; }
   .explica { margin: 8px 2px 0; font-size: .86rem; color: var(--plomo); max-width: 75ch; }
 
-  /* El circuito (leyenda arriba de la lista) */
-  .circuito { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 2px 0; font-size: .82rem; color: var(--plomo); }
-  .circuito b { color: var(--grafito); font-weight: 600; margin-right: 2px; }
-  .circuito .quien { color: var(--tenue); }
-  .circuito .flecha { color: var(--tenue); }
+  /* Tablero: una columna por etapa */
+  .tablero { display: grid; grid-template-columns: repeat(5, minmax(210px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 6px; }
+  .columna { background: var(--papel-2); border: 1px solid var(--linea-suave); border-radius: var(--radio); padding: 10px; min-width: 0; }
+  .columna h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .86rem; margin: 2px 4px 2px; }
+  .columna h2 b { font: 600 .8rem var(--mono); color: var(--plomo); }
+  .columna .ayuda-col { font-size: .76rem; color: var(--tenue); margin: 0 4px 10px; line-height: 1.35; }
+  .columna .vacia { font-size: .82rem; color: var(--tenue); margin: 8px 4px; }
+  .columna.alerta h2 { color: var(--ambar); }
+  @media (max-width: 1099px) { .tablero { grid-template-columns: 1fr; overflow: visible; } }
 
-  /* Lista de carpetas: una fila por carpeta con sus pasos */
-  .lista-car { list-style: none; margin: 0; padding: 0; }
-  .car { width: 100%; display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(280px, 2fr) minmax(200px, 1.4fr); gap: 10px 20px; align-items: center;
-    text-align: left; font: inherit; color: inherit; background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); padding: 13px 16px; margin-bottom: 8px; cursor: pointer; }
-  .car:hover { border-color: var(--patina); }
-  .car .num { display: block; font-weight: 700; font-size: 1.02rem; font-variant-numeric: tabular-nums; }
-  .car .prov { display: block; font-size: .88rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .car .chico { display: block; font-size: .8rem; color: var(--tenue); margin-top: 2px; }
-  .car .falta-txt { display: block; font-size: .88rem; margin-top: 4px; }
-  .car .quien-txt { display: block; font-size: .8rem; color: var(--plomo); margin-top: 2px; }
-  @media (max-width: 759px) { .car { grid-template-columns: 1fr; } }
-  /* En el celular no entran los 6 nombres: queda solo el del paso donde esta */
-  @media (max-width: 479px) { .pasos li > span:not(.punto) { visibility: hidden; } .pasos li.p-ahora > span:not(.punto) { visibility: visible; white-space: nowrap; } }
+  /* Tarjeta de carpeta */
+  .tar { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: var(--papel); border: 1px solid var(--linea);
+    border-radius: var(--radio-chico); padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+  .tar:hover { border-color: var(--patina); }
+  .tar .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tar .prov { display: block; font-size: .82rem; color: var(--plomo); overflow-wrap: anywhere; }
+  .tar .res { display: block; font-size: .84rem; margin-top: 6px; line-height: 1.35; }
+  .tar .hacer { display: block; font-size: .8rem; margin-top: 6px; color: var(--plomo); }
+  .tar .hacer.urgente { color: var(--ambar); font-weight: 600; }
+  .tar .chico { display: block; font-size: .76rem; color: var(--tenue); margin-top: 4px; }
+  .marca { display: inline-block; font-size: .7rem; font-weight: 600; color: var(--patina); border: 1px solid var(--linea); border-radius: 999px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .lista-plana { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+  .lista-plana .tar { margin: 0; }
 
-  /* Pasos: puntos numerados con una linea que los une */
-  .pasos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-  .pasos li { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: .72rem; line-height: 1.2; color: var(--tenue); position: relative; }
-  .pasos li::before { content: ""; position: absolute; top: 12px; left: calc(-50% + 14px); right: calc(50% + 14px); height: 2px; background: var(--linea); }
-  .pasos li:first-child::before { display: none; }
-  .pasos li.p-hecho::before, .pasos li.p-parcial::before, .pasos li.p-ahora::before { background: color-mix(in srgb, var(--verde) 55%, transparent); }
-  .punto { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
-    font: 700 .74rem var(--mono); border: 1px solid var(--linea); color: var(--tenue); background: var(--papel); position: relative; }
-  .p-hecho .punto { background: var(--verde-suave); border-color: color-mix(in srgb, var(--verde) 55%, transparent); color: var(--verde); }
-  .p-hecho { color: var(--plomo); }
-  .p-parcial .punto { border: 2px solid var(--verde); color: var(--verde); }
-  .p-ahora .punto { border: 2px solid var(--grafito); color: var(--grafito); }
-  .p-ahora { color: var(--grafito); font-weight: 600; }
-  .p-alerta .punto { border-color: var(--ambar-fuerte); color: var(--ambar); }
-  .p-alerta { color: var(--ambar); }
-
-  /* Ficha de la carpeta */
+  /* Ficha */
+  .contenido.viendo .vista-lista { display: none; }
+  .contenido:not(.viendo) .ficha { display: none; }
+  body:has(.contenido.viendo) .barra { display: none; }
   .ficha { padding: 18px; }
-  .ficha h2 { font-size: 1.35rem; margin: 6px 0 2px; letter-spacing: -0.01em; }
+  .ficha h2 { font-size: 1.35rem; margin: 6px 0 2px; }
   .ficha .prov { color: var(--plomo); }
   .ficha-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; }
-  .que-falta { border: 1px solid var(--linea); background: var(--papel-2); border-radius: var(--radio-chico); padding: 12px 14px; max-width: 380px; flex: 1 1 260px; }
-  .envio-dhl .envio { border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
-  .envio-dhl .envio p { margin: 0 0 4px; }
-  .eventos-dhl { margin: 6px 0 0; padding-left: 18px; font-size: .88rem; color: var(--tinta-2, inherit); }
-  .leyenda-dhl { font-size: .75rem; opacity: .75; }
-  .guia-dhl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
-  .guia-dhl .campo { flex: 1 1 220px; min-width: 0; }
+  .etapa-txt { display: inline-block; font-size: .78rem; font-weight: 600; border: 1px solid var(--linea); border-radius: 999px; padding: 1px 9px; margin-top: 6px; color: var(--grafito); }
+  .que-falta { border: 1px solid var(--linea); background: var(--papel-2); border-radius: var(--radio-chico); padding: 12px 14px; max-width: 460px; flex: 1 1 280px; }
   .que-falta.alerta { border-color: var(--ambar-borde); background: var(--ambar-suave); }
   .que-falta .tit { font-size: .8rem; font-weight: 600; color: var(--plomo); }
   .que-falta.alerta .tit { color: var(--ambar); }
-  .que-falta p { margin: 4px 0 0; }
-  .que-falta .quien-txt { font-size: .84rem; color: var(--plomo); }
-  .que-falta .boton { margin-top: 10px; }
-  .linea { list-style: none; margin: 0; padding: 0; }
-  .linea li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--linea-suave); }
-  .linea li:first-child { border-top: 0; }
-  .linea .punto { width: 28px; height: 28px; }
-  .linea .nombre { font-weight: 600; }
-  .linea .det { font-size: .88rem; color: var(--plomo); margin-top: 2px; }
-  .linea .det a { color: var(--patina); }
-  .linea .der { text-align: right; font-size: .8rem; color: var(--plomo); line-height: 1.5; }
-  .linea .falta .nombre, .linea .no .nombre { color: var(--plomo); font-weight: 500; }
-  .linea .p-alerta .nombre { color: var(--ambar); }
-  .datos-car { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 4px 0; font-size: .9rem; }
-  .datos-car span { display: block; color: var(--plomo); font-size: .78rem; }
-  .ficha-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }
+  .que-falta ul { margin: 6px 0 0; padding-left: 18px; }
+  .que-falta li { margin: 4px 0; }
+  .que-falta .accion { display: block; font-size: .84rem; color: var(--plomo); }
+  .que-falta a { color: var(--patina); font-weight: 600; }
   .seccion { border-top: 1px solid var(--linea); margin: 16px -18px 0; padding: 14px 18px 6px; }
-  .seccion h3 { font-size: .95rem; margin: 0 0 8px; }
-  .invoice .tabla-envoltura { overflow-x: auto; }
-  .inv-mal { color: var(--ambar) !important; font-weight: 600; }
-  .inv-bien { color: var(--verde) !important; }
-  /* Envios: una tarjeta por carpeta con lo que dice DHL */
-  .lista-env { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .env { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 6px 20px; background: var(--papel); border: 1px solid var(--linea);
-    border-radius: var(--radio); padding: 13px 16px; }
-  .env .guia { font-weight: 700; font-size: 1.02rem; font-variant-numeric: tabular-nums; }
-  .env .sub { display: block; font-size: .86rem; color: var(--plomo); overflow-wrap: anywhere; }
-  .env .ruta { display: block; margin-top: 4px; }
-  .env .der { display: grid; gap: 3px; align-content: start; justify-items: end; text-align: right; }
-  .env .cuando { font-weight: 600; }
-  .env a { color: inherit; }
-  @media (max-width: 759px) { .env { grid-template-columns: 1fr; } .env .der { justify-items: start; text-align: left; } }
-  .invoice .tabla td { vertical-align: top; }
-  .invoice .sub { display: block; color: var(--plomo); font-size: .8rem; }
-  .invoice .mal { color: var(--ambar); font-weight: 700; }
-  .invoice .bien { color: var(--verde); }
-  .invoice .resumen-inv { margin: 6px 0 10px; }
-  .tabla-envoltura { overflow-x: auto; margin: 0 -18px; padding: 0 6px; }
-  .tabla a { color: inherit; }
-  .tabla td.falta.hay { color: var(--ambar); font-weight: 700; }
-  .total-car { text-align: right; font-weight: 700; padding: 8px 12px 0; font-variant-numeric: tabular-nums; }
+  .seccion h3 { display: flex; align-items: baseline; gap: 10px; font-size: .95rem; margin: 0 0 8px; }
+  .seccion h3 .n { font: 700 .74rem var(--mono); color: var(--plomo); border: 1px solid var(--linea); border-radius: 50%; width: 22px; height: 22px; display: inline-grid; place-items: center; flex: none; }
   .nota { font-size: .86rem; color: var(--plomo); margin: 6px 0; }
-  .lista-mini { list-style: none; margin: 0; padding: 0; }
-  .lista-mini li { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; padding: 8px 0; border-top: 1px solid var(--linea-suave); font-size: .92rem; }
-  .lista-mini li:first-child { border-top: 0; }
-  .lista-mini a { color: var(--patina); font-weight: 600; }
-  .lista-mini .sin { color: var(--ambar); }
+  .nota a, .tabla a { color: var(--patina); font-weight: 600; }
+  .tabla-envoltura { overflow-x: auto; margin: 0 -18px; padding: 0 6px; }
+  .tabla td .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .tabla td.falta { color: var(--ambar); font-weight: 700; }
+  .total-car { text-align: right; font-weight: 700; padding: 8px 12px 0; font-variant-numeric: tabular-nums; }
+  .bloques { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+  .bloque { border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 10px 12px; font-size: .9rem; }
+  .bloque .tit { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bloque .fila { display: flex; justify-content: space-between; gap: 10px; color: var(--plomo); font-size: .84rem; margin-top: 3px; }
+  .bloque .fila b { color: var(--grafito); font-weight: 600; text-align: right; }
+  .bloque .aviso { color: var(--ambar); font-size: .84rem; margin-top: 6px; }
   .volver { display: inline-flex; margin-bottom: 10px; }
-  .contenido-car.viendo .col-lista { display: none; }
-  .contenido-car:not(.viendo) .detalle { display: none; }
-  body:has(.contenido-car.viendo) .barra .filtros, body:has(.contenido-car.viendo) .circuito, body:has(.contenido-car.viendo) .explica { display: none; }
-
-  /* En camino */
-  .camino-tabla { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); overflow: hidden; }
-  .camino-tabla td.vienen { color: var(--grafito); font-weight: 700; }
-  .camino-tabla .car-chip { display: block; margin: 1px 0; font-size: .8rem; color: var(--plomo); }
-  .camino-tabla .car-chip a { color: var(--patina); font-weight: 600; }
-  .resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; }
-  .resumen-fila .resumen { margin: 0 2px; }
-
-  /* Celular: en las tablas, una linea que se lee sola en lugar de columnas sin titulo */
-  .m-resumen { display: none; }
-  @media (max-width: 599px) {
-    .tabla td.m-oculto { display: none; }
-    .m-resumen { display: block; font-size: .84rem; color: var(--grafito); margin-top: 3px; }
-    .m-resumen b { color: var(--patina); }
-    .m-resumen b.falta { color: var(--ambar); }
-  }
+  .envio { border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; font-size: .9rem; }
+  .envio p { margin: 0 0 4px; }
+  .eventos-dhl { margin: 6px 0 0; padding-left: 18px; font-size: .84rem; color: var(--plomo); }
+  .leyenda-dhl { font-size: .75rem; opacity: .75; }
+  .guia-dhl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
+  .guia-dhl .campo { flex: 1 1 220px; min-width: 0; }
+  .sub-tit { font-size: .84rem; font-weight: 700; margin: 14px 0 4px; }
+  .mal { color: var(--ambar); font-weight: 700; }
+  .bien { color: var(--verde); }
+  .resumen-inv { margin: 6px 0 10px; font-weight: 600; }
+  .lista-mini { list-style: none; margin: 0; padding: 0; }
+  .lista-mini li { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; padding: 8px 0; border-top: 1px solid var(--linea-suave); font-size: .9rem; align-items: flex-start; }
+  .lista-mini li:first-child { border-top: 0; }
+  .lista-mini .sub { display: block; color: var(--plomo); font-size: .8rem; }
+  .lista-mini .sub.mal { color: var(--ambar); }
+  .acciones-inv { display: flex; gap: 12px; white-space: nowrap; }
+  .nota-inv { color: var(--plomo); }
 </style>
 </head>
 <body>
@@ -142,7 +97,7 @@
     <div class="pagina">
       <header class="cabecera">
         <div class="cabecera-sup">
-          <h1 id="titulo">Carpetas de importación</h1>
+          <h1 id="titulo">Importaciones</h1>
           <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
         </div>
       </header>
@@ -150,24 +105,17 @@
         <div class="buscador">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
           <label for="q" style="position:absolute;left:-9999px">Buscar</label>
-          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Número de carpeta, proveedor o artículo" enterkeyhint="search">
+          <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Carpeta, proveedor, artículo o guía" enterkeyhint="search">
           <button type="button" class="limpiar" id="limpiar" aria-label="Borrar búsqueda" hidden>×</button>
         </div>
-        <div class="filtros" id="filtros" role="group" aria-label="Filtros"></div>
+        <div class="filtros" id="filtros" role="group" aria-label="Qué carpetas ver"></div>
         <p class="explica" id="explica"></p>
-        <p class="circuito" id="circuito" hidden><b>El circuito:</b>
-          <span>1 Pedido al proveedor</span><span class="flecha" aria-hidden="true">→</span>
-          <span>2 Factura del proveedor</span><span class="flecha" aria-hidden="true">→</span>
-          <span>3 Despacho</span><span class="flecha" aria-hidden="true">→</span>
-          <span>4 Partidas en stock</span><span class="flecha" aria-hidden="true">→</span>
-          <span>5 Costo</span><span class="flecha" aria-hidden="true">→</span>
-          <span>6 Cerrar la carpeta</span></p>
       </div>
-      <div class="contenido-car" id="contenido">
-        <div class="col-lista" id="col-lista" aria-live="polite"></div>
-        <section class="detalle" id="detalle" aria-live="polite"></section>
+      <div class="contenido" id="contenido">
+        <div class="vista-lista" id="lista" aria-live="polite"></div>
+        <section class="ficha tarjeta" id="ficha" aria-live="polite"></section>
       </div>
-      <p class="pie">El circuito de cada carpeta: 1 Pedido al proveedor → 2 Factura del proveedor → 3 Despacho → 4 Partidas en stock → 5 Costo → 6 Cerrar la carpeta.<br><br>Esta pantalla solo consulta: se lee de las carpetas de importación de Tango (cabecera, renglones y despachos) y de lo cargado en Costos. Los precios son los del proveedor, sin gastos de importación. Las cantidades de la carpeta están en la unidad de compra; «En camino» las pasa a la unidad de stock.</p>
+      <p class="pie">Esta pantalla solo consulta. Todo sale de las carpetas de importación de Tango (carpeta, embarques, comprobantes atados, despachos y partidas), de lo último que se supo de DHL, de los invoices cargados y de lo cargado en Costos. La llegada a puerto del embarque de Tango es la prevista: solo DHL confirma que llegó.</p>
     </div>
   </div>
 </div>
@@ -176,212 +124,294 @@
 <script>
 (() => {
   "use strict";
-  const { $, el, norm, sinCeros, tokens, fmt, fmtPrecio, num, fecha, unidad, pedir, cajaError } = HT;
+  const { $, el, norm, tokens, fmt, fmtPrecio, num, fecha, unidad, pedir, cajaError } = HT;
+  HT.iniciar("carpetas");
+
   const params = new URLSearchParams(location.search);
-  // Envios (lo primero), Carpetas (?vista=carpetas o ?ver=<id>) y En camino por articulo (?vista=camino)
-  const vista = ["camino", "carpetas", "envios"].includes(params.get("vista")) ? params.get("vista")
-    : params.get("ver") || params.get("q") ? "carpetas" : "envios";
-  const TITULOS = { camino: "En camino", carpetas: "Carpetas de importación", envios: "Envíos" };
-  HT.iniciar(vista === "camino" ? "en-camino" : vista);
-  document.title = TITULOS[vista] + " | Herramienta Sianco";
-  $("titulo").textContent = TITULOS[vista];
-  if (vista !== "carpetas") $("q").placeholder = vista === "camino" ? "Artículo, carpeta o proveedor" : "Guía, carpeta, proveedor o artículo";
-
-  const EPS = 0.0001;
-  let datos = null;                  // { carpetas, articulos }
-  const arts = new Map();            // codigo -> { desc, um }
-  const stock = new Map();           // codigo -> saldo en Central
+  let datos = null;                      // lo que devuelve /api/importaciones/tablero
+  const arts = new Map();                // codigo -> { desc, um }
   let elegida = params.get("ver") || null;
-  let abiertaInicial = false;
-  // El filtro elegido queda recordado (uno para Carpetas y otro para En camino)
-  const claveFiltro = { camino: "fc", carpetas: "f", envios: "fe" }[vista];
-  const recordada = HT.vista({ [claveFiltro]: { camino: "todo", carpetas: "algo", envios: "camino" }[vista] });
-  let filtro = recordada.valores[claveFiltro];
+  const recordada = HT.vista({ f: "activas" });
+  let filtro = recordada.valores.f;
+  let q = params.get("q") || "";
+  $("q").value = q;
 
-  const conFalta = c => c.renglones.some(r => r.falta > EPS);
-  const diasSinMov = () => (datos && datos.dias_sin_movimiento) || 365;
-  const avance = c => {
-    const ped = c.renglones.reduce((a, r) => a + r.pedido, 0), lleg = c.renglones.reduce((a, r) => a + Math.min(r.nacionalizado, r.pedido), 0);
-    return ped > EPS ? Math.round(100 * lleg / ped) : 0;
-  };
-  const total = c => c.renglones.reduce((a, r) => a + r.pedido * r.precio, 0);
+  const VISTAS = [
+    { id: "activas", titulo: "En curso", ayuda: "Las carpetas que todavía esperan algo, por etapa: de izquierda a derecha, el camino de una importación." },
+    { id: "terminada", titulo: "Terminadas", ayuda: "Llegó todo y tiene el costo cargado (o es de antes de usar Costos). Lo más nuevo primero." },
+    { id: "vieja", titulo: "Viejas sin movimiento", ayuda: "Siguen abiertas en Tango pero no se mueven hace más de un año. Lo más probable es que haya que cerrar sus renglones en Tango." },
+  ];
+  if (!VISTAS.some(v => v.id === filtro)) filtro = "activas";
+
   const desc = cod => (arts.get(cod) || {}).desc || "";
   const um = cod => unidad((arts.get(cod) || {}).um);
-  // ---------------------------------------------------------------- el circuito de cada carpeta
-  // Los pasos de una importacion en Sianco
-  const PASOS = [
-    { id: "pedido", nombre: "Pedido", largo: "Pedido al proveedor" },
-    { id: "factura", nombre: "Factura", largo: "Factura del proveedor" },
-    { id: "despacho", nombre: "Despacho", largo: "Despacho" },
-    { id: "stock", nombre: "En stock", largo: "Partidas en stock" },
-    { id: "costo", nombre: "Costo", largo: "Costo: flete, derechos y gastos" },
-    { id: "cerrada", nombre: "Cerrada", largo: "Cerrar la carpeta en Tango" },
-  ];
-  let costos = null;          // calculos guardados en Costos; null = todavia no se leyeron o no se pudo
-  let costosError = false;
-  // Seguimiento de DHL (dhl.py): {configurado, leyenda, carpetas: {id: [envio]}, cargadas: {id: [guia]}}; null = todavia no se leyo
-  let dhlDatos = null;
-  const ORDEN_DHL = ["preparando", "en_viaje", "llego", "liberado", "entregado"];
-  const enviosDe = c => (dhlDatos && dhlDatos.carpetas && dhlDatos.carpetas[c.id]) || [];
-  // El envio mas avanzado de la carpeta (si tiene varias guias)
-  const envioDe = c => enviosDe(c).filter(x => x.ok && ORDEN_DHL.includes(x.etapa))
-    .sort((a, b) => ORDEN_DHL.indexOf(b.etapa) - ORDEN_DHL.indexOf(a.etapa))[0] || null;
-  const fechaDhl = f => f ? fecha(f.slice(0, 10)) : "";
-  const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  const sinCerosIzq = x => String(x || "").trim().replace(/^0+(?=.)/, "");
-  const calculosDe = c => costos ? costos.filter(k => (k.carpeta && k.carpeta === c.id) || (!k.carpeta && sinCerosIzq(k.carpeta_corto) === c.corto)) : null;
+  const plata = (c, n) => `${c.moneda ? c.moneda + " " : ""}${fmtPrecio.format(n || 0)}`;
   const plural = (n, uno, varios) => `${fmt.format(n)} ${n === 1 ? uno : varios}`;
-
-  // Para cada carpeta: en que estado esta cada paso, en que grupo va, que falta y que hay que hacer.
-  // e: hecho | parcial (empezado) | falta | nose (no se pudo saber)
-  const cacheCircuito = new Map();
-  function circuito(c) {
-    if (cacheCircuito.has(c)) return cacheCircuito.get(c);
-    const a = avance(c);
-    const llegoAlgo = a > 0 || c.despachos.length > 0;
-    const llegoTodo = llegoAlgo && !conFalta(c);
-    const sinFactura = (c.estado || "").toUpperCase() === "A";
-    const sinPartida = c.despachos.filter(x => !x.partida).length;
-    const calcs = calculosDe(c);
-    const incompletos = calcs ? calcs.filter(k => !k.completo) : [];
-    const costoCompleto = !!calcs && calcs.length > 0 && !incompletos.length;
-    const faltanCosto = [...new Set(incompletos.flatMap(k => k.pendientes || []))];
-    const p = {};
-    p.pedido = { e: "hecho", fecha: c.fecha, det: `${plural(c.renglones.length, "artículo", "artículos")} por ${c.moneda || ""} ${fmtPrecio.format(total(c))}`.replace("  ", " ") };
-    p.factura = !sinFactura || c.cerrada ? { e: "hecho", det: "La factura del proveedor está cargada en la carpeta." }
-      : llegoAlgo ? { e: "hecho", det: "Llegó mercadería, aunque en Tango la carpeta figura sin factura." }
-      : { e: "falta", det: "Todavía no tiene la factura del proveedor." };
-    const ultimo = c.despachos.length ? c.despachos[c.despachos.length - 1] : null;
-    p.despacho = llegoTodo ? { e: "hecho", fecha: ultimo && ultimo.fecha, det: (c.despachos.length > 1 ? `${c.despachos.length} despachos. ` : "") + "Llegó todo lo pedido." }
-      : llegoAlgo ? { e: "parcial", fecha: ultimo && ultimo.fecha, det: `Llegó el ${a}% de lo pedido; falta el resto.` }
-      : { e: "falta", det: "Todavía no hay despacho: no llegó nada a stock." };
-    const env = envioDe(c);
-    const llegoDhl = !llegoAlgo && env && ORDEN_DHL.indexOf(env.etapa) >= ORDEN_DHL.indexOf("llego");
-    if (!llegoAlgo && env) {
-      const cuando = env.etapa === "en_viaje" || env.etapa === "preparando"
-        ? (env.llegada_estimada ? `; llegada estimada ${fechaDhl(env.llegada_estimada)}` : "")
-        : (env.ultimo && env.ultimo.fecha ? ` (${fechaDhl(env.ultimo.fecha)})` : "");
-      p.despacho = { e: llegoDhl ? "parcial" : "falta", det: `DHL ${env.guia}: ${env.texto.toLowerCase()}${cuando}. Todavía no se cargó el despacho.` };
-    }
-    // Embarques cargados en Tango (CPA67): fecha de embarque y de llegada a puerto
-    const embs = c.embarques || [];
-    const enPuerto = !llegoAlgo && !llegoDhl
-      ? embs.map(e => e.fecha_puerto).filter(f => f && f <= hoyIso()).sort().pop() : null;
-    if (!llegoAlgo && !env && embs.length) {
-      const e = embs[embs.length - 1];
-      p.despacho = { e: enPuerto ? "parcial" : "falta", det: (e.fecha_embarque ? `Embarcó el ${fecha(e.fecha_embarque)}` : "Embarque cargado en Tango")
-        + (e.fecha_puerto ? `; ${e.fecha_puerto <= hoyIso() ? "llegó" : "llega"} a puerto el ${fecha(e.fecha_puerto)}` : "")
-        + ". Todavía no se cargó el despacho." };
-    }
-    const partidas = [...new Set(c.despachos.map(x => x.partida).filter(Boolean))];
-    p.stock = !llegoAlgo ? { e: "falta", det: "Tango crea las partidas al cargar el despacho." }
-      : sinPartida ? { e: "parcial", det: `${plural(sinPartida, "despacho entró", "despachos entraron")} sin número de partida.` }
-      : { e: "hecho", det: partidas.length ? `${plural(partidas.length, "partida", "partidas")} en stock.` : "En stock.", partidas };
-    p.costo = costosError ? { e: "nose", det: "No se pudo leer lo cargado en Costos." }
-      : costos === null ? { e: "nose", det: "Leyendo Costos…" }
-      : costoCompleto ? { e: "hecho", det: "Cargado en Costos y completo." }
-      : incompletos.length ? { e: "parcial", det: "Cargado en Costos, pero falta " + (faltanCosto.length ? faltanCosto.join(", ") : "marcarlo como completo") + "." }
-      : { e: "falta", det: llegoAlgo ? "Todavía no se cargó en Costos." : "Se carga en Costos cuando llega el despacho." };
-    p.cerrada = c.cerrada ? { e: "hecho", det: "Cerrada en Tango." } : { e: "falta", det: "Se cierra cuando llegó todo y el costo está completo." };
-
-    let r;
-    if (c.cerrada) r = { grupo: "fin", estado: "Terminada", falta: "Cerrada en Tango.", quien: "" };
-    else if (c.sin_movimiento) r = { grupo: "viejas", estado: "Sin movimiento",
-      falta: `Sigue abierta en Tango, pero no se mueve desde el ${fecha(c.ultimo_movimiento)}. No se cuenta como mercadería en camino.`,
-      quien: "Ver si se espera algo; si no, cerrarla en Tango" };
-    else if (sinPartida) r = { grupo: "algo", estado: "Partida sin número", alerta: true, paso: "stock",
-      falta: p.stock.det, quien: "Poner el número de partida" };
-    else if (llegoAlgo && costos && !costoCompleto) r = { grupo: "algo", estado: "Falta el costo", alerta: true, paso: "costo", accion: "costo",
-      falta: incompletos.length ? p.costo.det : "Llegó mercadería y todavía no se cargó su costo.", quien: "Cargarlo en Costos" };
-    else if (llegoTodo) r = { grupo: "algo", estado: "Lista para cerrar", alerta: true, paso: "cerrada",
-      falta: costoCompleto ? "Llegó todo y el costo está completo." : "Llegó todo.", quien: "Cerrar la carpeta en Tango" };
-    else if (llegoDhl) r = { grupo: "algo", estado: env.etapa === "llego" ? "Llegó a Argentina" : "Pasó la aduana", alerta: true, paso: "despacho",
-      falta: `Según DHL (${env.guia}), ${env.etapa === "llego" ? "llegó a Argentina" : env.etapa === "liberado" ? "ya se liberó en la aduana" : "ya se entregó"}`
-        + `${env.ultimo && env.ultimo.fecha ? " el " + fechaDhl(env.ultimo.fecha) : ""}. Todavía no se cargó el despacho en Tango.`,
-      quien: "Cargar el despacho" };
-    else if (enPuerto) r = { grupo: "algo", estado: "Llegó a puerto", alerta: true, paso: "despacho",
-      falta: `Según el embarque cargado en Tango, llegó a puerto el ${fecha(enPuerto)}. Todavía no se cargó el despacho.`,
-      quien: "Cargar el despacho" };
-    else if (llegoAlgo) r = { grupo: "espera", estado: `Llegó una parte (${a}%)`, paso: "despacho",
-      falta: "Falta que llegue el resto.", quien: "Cargar el despacho cuando llegue" };
-    else if (!sinFactura || env || embs.length) r = { grupo: "espera", estado: env && env.etapa === "preparando" ? "Por salir" : "En viaje", paso: "despacho",
-      falta: env || embs.length ? p.despacho.det : "Ya está facturada; todavía no hay despacho.", quien: "Cargar el despacho cuando llegue" };
-    else r = { grupo: "espera", estado: "Esperando la factura", paso: "factura",
-      falta: "Pedido hecho; falta la factura del proveedor.", quien: "Cargarla en la carpeta cuando llegue" };
-    r.pasos = p;
-    cacheCircuito.set(c, r);
-    return r;
-  }
-  const claseEstado = c => { const r = circuito(c); return "etiqueta-estado " + (r.alerta ? "e-parcial" : r.grupo === "espera" ? "e-entregado" : "e-cerrado"); };
-
-  const FILTROS = {
-    carpetas: [
-      { id: "algo", titulo: "Necesitan algo", f: c => circuito(c).grupo === "algo",
-        ayuda: "Carpetas en las que alguien de Sianco tiene que hacer algo: poner la partida, cargar el costo o cerrarla." },
-      { id: "espera", titulo: "Esperando al proveedor", f: c => circuito(c).grupo === "espera",
-        ayuda: "Pedidas, facturadas o en viaje: todavía falta que llegue mercadería. No hay nada para hacer hasta que llegue." },
-      { id: "viejas", titulo: "Viejas para revisar", f: c => circuito(c).grupo === "viejas",
-        get ayuda() { return `Siguen abiertas en Tango pero no tuvieron movimiento en más de ${diasSinMov()} días. Lo más probable es que haya que cerrarlas en Tango.`; } },
-      { id: "fin", titulo: "Terminadas", f: c => c.cerrada, ayuda: "Carpetas cerradas en Tango: ya no se espera nada de ellas." },
-      { id: "todas", titulo: "Todas", f: () => true, ayuda: "Todas las carpetas de importación de Tango." },
-    ],
-    envios: [
-      { id: "camino", titulo: "En viaje", f: x => x.grupo === "camino",
-        ayuda: "Lo que ya salió o está por salir del proveedor, con dónde está según DHL y cuándo llega." },
-      { id: "llego", titulo: "Llegaron", f: x => x.grupo === "llego",
-        ayuda: "Ya llegaron a Argentina (o están en la aduana) y todavía no se cargó el despacho en Tango." },
-      { id: "sin-guia", titulo: "Sin guía", f: x => x.grupo === "sin-guia",
-        ayuda: "Carpetas con mercadería por llegar que no tienen guía de DHL ni embarque en Tango: cargá la guía en la carpeta para seguirlas." },
-      { id: "todos", titulo: "Todos", f: () => true, ayuda: "Todas las carpetas abiertas con mercadería por llegar." },
-    ],
-    camino: [
-      { id: "todo", titulo: "Todo lo que viene", f: () => true, ayuda: "Lo pedido en carpetas abiertas que todavía no se nacionalizó, por artículo y en unidad de stock." },
-      { id: "sin-stock", titulo: "Sin stock hoy", f: x => !(stock.get(x.cod) > EPS), ayuda: "Artículos que hoy no tienen stock en Central y vienen en camino." },
-    ],
-  };
-  if (!FILTROS[vista].some(x => x.id === filtro)) filtro = FILTROS[vista][0].id;
+  const fechaDhl = f => f ? fecha(f.slice(0, 10)) : "";
+  const ESTADO_FILA = { ok: "Coincide", parcial: "Coincide (llegó una parte)" };
+  const etapaDe = id => (datos.etapas || []).find(e => e.id === id) || { titulo: id, ayuda: "" };
 
   // ---------------------------------------------------------------- datos
   async function cargar(forzar) {
     $("estado").textContent = "Consultando Tango…";
-    const indexArts = d => { for (const a of d.datos) arts.set(a.codigo, { desc: a.descripcion, um: a.unidad, usa: a.usa_partidas }); render(); };
+    const indexArts = d => { for (const a of d.datos) arts.set(a.codigo, { desc: a.descripcion, um: a.unidad }); render(); };
     pedir("/api/articulos", forzar, { previo: indexArts }).then(indexArts, () => {});
-    if (vista === "camino") {
-      // Stock de hoy en Central, para ver al lado de lo que viene
-      const indexStock = (part, sart) => {
-        stock.clear();
-        for (const p of part.datos) if ((p.deposito || "").toUpperCase() === "CENTRAL") stock.set(p.codigo_articulo, (stock.get(p.codigo_articulo) || 0) + p.saldo);
-        for (const s of sart.datos) if ((s.deposito || "").toUpperCase() === "CENTRAL" && !(arts.get(s.codigo_articulo) || {}).usa && !stock.has(s.codigo_articulo)) stock.set(s.codigo_articulo, s.saldo);
-        render();
-      };
-      Promise.all([pedir("/api/stock/partidas", forzar), pedir("/api/stock/articulos", forzar)]).then(([a, b]) => indexStock(a, b), () => {});
-    }
-    if (vista !== "camino") {
-      // Los invoices leidos de cada carpeta (guardados en el servidor): se comparan solos con Tango
-      pedir("/api/importaciones/invoices", forzar).then(d => { invoices = d.datos || {}; render(); }, () => {});
-      // Lo cargado en Costos dice si el paso 5 esta hecho. Si no se puede leer, la pantalla igual anda.
-      pedir("/api/costos", forzar).then(d => { costos = d.datos.calculos || []; costosError = false; cacheCircuito.clear(); render(); },
-        () => { costosError = true; cacheCircuito.clear(); render(); });
-      // DHL: si no hay clave o no se puede consultar, la pantalla anda igual que antes
-      pedir("/api/importaciones/dhl", forzar).then(d => { dhlDatos = d.datos; cacheCircuito.clear(); render(); }, () => {});
-    }
+    // DHL se consulta aparte (puede tardar); cuando contesta, se vuelve a pedir el tablero con lo nuevo
+    pedir("/api/importaciones/dhl", forzar).then(d => {
+      if (d.datos && Object.keys(d.datos.carpetas || {}).length) recargar();
+    }, () => {});
     let previo = null;
-    const usar = d => { datos = d.datos; cacheCircuito.clear(); $("estado").textContent = HT.textoDatos(d); render(); };
+    const usar = d => { datos = d.datos; $("estado").textContent = HT.textoDatos(d); render(); };
     try {
-      usar(await pedir("/api/importaciones", forzar, { previo: g => { previo = g; usar(g); } }));
+      usar(await pedir("/api/importaciones/tablero", forzar, { previo: g => { previo = g; usar(g); } }));
     } catch (e) {
       if (previo) { $("estado").textContent = HT.textoDatos(previo).replace("actualizando…", "sin conexión con Tango"); return; }
       $("estado").textContent = "Sin datos";
-      $("col-lista").replaceChildren(cajaError(e, () => cargar(true)));
+      $("lista").replaceChildren(cajaError(e, () => cargar(true)));
     }
   }
 
-  // Envios de DHL de la carpeta: estado, ultimo evento y los eventos
+  async function recargar() {
+    try { datos = (await pedir("/api/importaciones/tablero", false)).datos; render(); } catch (e) { HT.avisar(e.message, null, 8); }
+  }
+
+  // ---------------------------------------------------------------- busqueda
+  function coincide(c, ts) {
+    if (!ts.length) return true;
+    const texto = norm([c.corto, c.numero, c.proveedor, c.referencia, c.saldo_de || "",
+      ...(c.embarques || []).map(e => e.conocimiento), ...(c.guias || []),
+      ...(c.renglones || []).map(r => r.codigo + " " + desc(r.codigo)),
+      ...(c.despachos || []).map(d => d.despacho + " " + d.partida)].join(" "));
+    return ts.every(t => texto.includes(t));
+  }
+
+  // ---------------------------------------------------------------- tablero
+  function tarjeta(c) {
+    const b = el("button", "tar"); b.type = "button";
+    const n = el("span", "num", "Carpeta " + c.corto);
+    b.append(n);
+    if (c.saldo_de) b.append(el("span", "marca", "saldo de " + c.saldo_de));
+    b.append(el("span", "prov", c.proveedor || "Sin proveedor"));
+    b.append(el("span", "res", c.resumen));
+    const f = (c.faltas || [])[0];
+    if (f) b.append(el("span", "hacer" + (f.urgente ? " urgente" : ""), "→ " + f.accion));
+    b.append(el("span", "chico", `${plural((c.renglones || []).length, "artículo", "artículos")} · ${plata(c, c.total)}`));
+    b.addEventListener("click", () => abrir(c.id));
+    return b;
+  }
+
+  function dibujarFiltros(ts) {
+    const cont = $("filtros"); cont.replaceChildren();
+    for (const v of VISTAS) {
+      const n = datos.carpetas.filter(c => (v.id === "activas" ? datos.activas.includes(c.etapa) : c.etapa === v.id) && coincide(c, ts)).length;
+      const b = el("button", "filtro", v.titulo); b.type = "button";
+      b.setAttribute("aria-pressed", String(v.id === filtro)); b.append(el("b", "", fmt.format(n)));
+      b.addEventListener("click", () => { filtro = v.id; recordada.guardar({ f: filtro }); render(); });
+      cont.append(b);
+    }
+    $("explica").textContent = VISTAS.find(v => v.id === filtro).ayuda;
+  }
+
+  function render() {
+    if (!datos) { if (!$("lista").querySelector(".error")) $("lista").replaceChildren(HT.esqueleto(6)); return; }
+    const ts = tokens(q);
+    dibujarFiltros(ts);
+    $("contenido").classList.toggle("viendo", !!elegida);
+    if (elegida) return renderFicha();
+    const cont = $("lista");
+    if (filtro === "activas") {
+      const t = el("div", "tablero");
+      for (const id of datos.activas) {
+        const et = etapaDe(id);
+        const cs = datos.carpetas.filter(c => c.etapa === id && coincide(c, ts));
+        const col = el("section", "columna" + (id === "esperando" && cs.length ? " alerta" : ""));
+        const h = el("h2", "", et.titulo); h.append(el("b", "", fmt.format(cs.length)));
+        col.append(h, el("p", "ayuda-col", et.ayuda));
+        if (!cs.length) col.append(el("p", "vacia", ts.length ? "Ninguna con esa búsqueda." : "Ninguna."));
+        for (const c of cs) col.append(tarjeta(c));
+        t.append(col);
+      }
+      cont.replaceChildren(t);
+    } else {
+      const cs = datos.carpetas.filter(c => c.etapa === filtro && coincide(c, ts));
+      const l = el("div", "lista-plana");
+      for (const c of cs.slice(0, 120)) l.append(tarjeta(c));
+      cont.replaceChildren(cs.length ? l : el("p", "nota", "Ninguna carpeta."));
+      if (cs.length > 120) cont.append(el("p", "nota", `Se muestran las 120 más nuevas de ${fmt.format(cs.length)}. Buscá para encontrar otras.`));
+    }
+  }
+
+  // ---------------------------------------------------------------- ficha
+  function abrir(id) {
+    elegida = id;
+    const p = new URLSearchParams(location.search); p.set("ver", id);
+    history.pushState({ ver: id }, "", "?" + p.toString());
+    render(); window.scrollTo(0, 0);
+  }
+  function cerrarFicha() {
+    elegida = null;
+    const p = new URLSearchParams(location.search); p.delete("ver");
+    history.pushState({}, "", p.toString() ? "?" + p.toString() : location.pathname);
+    render();
+  }
+  window.addEventListener("popstate", () => { elegida = new URLSearchParams(location.search).get("ver"); render(); });
+
+  function seccion(n, titulo) {
+    const s = el("div", "seccion");
+    const h = el("h3"); h.append(el("span", "n", String(n)), titulo);
+    s.append(h);
+    return s;
+  }
+  function fila(etiqueta, valor) { const f = el("div", "fila"); f.append(etiqueta, el("b", "", valor)); return f; }
+  function linkCarpeta(corto) {
+    const c = datos.carpetas.find(x => x.corto === corto);
+    if (!c) return el("span", "", "carpeta " + corto);
+    const a = el("a", "", "carpeta " + corto); a.href = "?ver=" + encodeURIComponent(c.id);
+    a.addEventListener("click", e => { e.preventDefault(); abrir(c.id); });
+    return a;
+  }
+  function tabla(columnas, filas) {
+    const env = el("div", "tabla-envoltura");
+    const t = el("table", "tabla"); const th = el("tr");
+    for (const [txt, der] of columnas) th.append(el("th", der ? "der" : "", txt));
+    t.append(el("thead")); t.tHead.append(th);
+    const tb = el("tbody"); for (const f of filas) tb.append(f); t.append(tb);
+    env.append(t); return env;
+  }
+  function td(contenido, clase) { const x = el("td", clase || ""); if (contenido instanceof Node) x.append(contenido); else x.textContent = contenido ?? ""; return x; }
+
+  function renderFicha() {
+    const f = $("ficha");
+    const c = datos.carpetas.find(x => x.id === elegida || x.corto === elegida);
+    const volver = el("button", "boton-texto volver", "← Volver a Importaciones"); volver.type = "button";
+    volver.addEventListener("click", cerrarFicha);
+    if (!c) { f.replaceChildren(volver, el("p", "nota", "No encontré esa carpeta en Tango.")); return; }
+    document.title = `Carpeta ${c.corto} | Herramienta Sianco`;
+
+    // Cabecera y que falta
+    const cab = el("div", "ficha-cab");
+    const izq = el("div");
+    izq.append(el("h2", "", "Carpeta " + c.corto), el("div", "prov", c.proveedor || "Sin proveedor"));
+    const datosCab = [c.referencia, c.fecha && "abierta el " + fecha(c.fecha), c.estado_texto && "en Tango: " + c.estado_texto].filter(Boolean).join(" · ");
+    izq.append(el("div", "nota", datosCab));
+    izq.append(el("span", "etapa-txt", etapaDe(c.etapa).titulo));
+    izq.append(el("p", "", c.resumen));
+    const falta = el("div", "que-falta" + ((c.faltas || []).some(x => x.urgente) ? " alerta" : ""));
+    falta.append(el("div", "tit", (c.faltas || []).length ? "Qué falta" : "No falta nada"));
+    if ((c.faltas || []).length) {
+      const ul = el("ul");
+      for (const x of c.faltas) {
+        const li = el("li", "", x.texto);
+        const ac = el("span", "accion");
+        if (x.href) { const a = el("a", "", x.accion + " →"); a.href = x.href; ac.append(a); } else ac.textContent = "→ " + x.accion;
+        li.append(ac); ul.append(li);
+      }
+      falta.append(ul);
+    } else falta.append(el("p", "nota", c.etapa === "terminada" ? "La carpeta está terminada." : "Por ahora no hay nada para hacer: falta que avance el envío."));
+    cab.append(izq, falta);
+    f.replaceChildren(volver, cab);
+
+    // 1 Pedido
+    let s = seccion(1, "Pedido");
+    if (c.saldo_de) { const p = el("p", "nota", "Esta carpeta es el saldo de la "); p.append(linkCarpeta(c.saldo_de), ": lo que faltó de esa carpeta sigue acá."); s.append(p); }
+    if ((c.saldos_en || []).length) { const p = el("p", "nota", "Lo que faltó siguió en la "); c.saldos_en.forEach((x, i) => { if (i) p.append(", "); p.append(linkCarpeta(x)); }); p.append("."); s.append(p); }
+    const filas = (c.renglones || []).map(r => {
+      const tr = el("tr");
+      const art = el("td"); art.append(el("span", "", r.codigo), el("span", "sub", desc(r.codigo)));
+      tr.append(art, td(num(r.pedido) + " " + um(r.codigo), "der"), td(num(r.nacionalizado), "der"),
+        td(r.cerrado && r.falta > 0 ? "cerrado" : num(r.falta), "der" + (r.falta > 0 && !r.cerrado && !(c.saldos_en || []).length ? " falta" : "")),
+        td(fmtPrecio.format(r.precio), "der"), td(fmtPrecio.format(r.pedido * r.precio), "der"));
+      return tr;
+    });
+    s.append(tabla([["Artículo"], ["Pedido", 1], ["Llegó", 1], ["Falta", 1], ["Precio", 1], ["Total", 1]], filas));
+    s.append(el("div", "total-car", "Total " + plata(c, c.total)));
+    f.append(s);
+
+    // 2 Embarques
+    s = seccion(2, "Embarques");
+    if ((c.embarques || []).length) {
+      const bl = el("div", "bloques");
+      for (const e of c.embarques) {
+        const b = el("div", "bloque");
+        b.append(el("div", "tit", e.conocimiento ? "Guía " + e.conocimiento : "Embarque " + e.id));
+        if (e.fecha_embarque) b.append(fila("Embarcó", fecha(e.fecha_embarque)));
+        if (e.fecha_puerto) b.append(fila("Llegada a puerto (prevista)", fecha(e.fecha_puerto)));
+        if (e.puerto_destino || e.puerto_carga) b.append(fila("Ruta", [e.puerto_carga, e.puerto_destino].filter(Boolean).join(" → ")));
+        if (e.cantidad != null) b.append(fila("Cantidad de esta carpeta", num(e.cantidad)));
+        if ((e.otras_carpetas || []).length) {
+          const p = el("div", "nota", "Viene junto con la "); e.otras_carpetas.forEach((x, i) => { if (i) p.append(", "); p.append(linkCarpeta(x)); });
+          b.append(p);
+        }
+        bl.append(b);
+      }
+      s.append(bl);
+    } else s.append(el("p", "nota", "Todavía no hay embarque cargado en Tango."));
+    seccionDhl(c, s);
+    f.append(s);
+
+    // 3 Factura del proveedor
+    s = seccion(3, "Factura del proveedor");
+    const prov = (c.comprobantes || []).filter(x => x.tipo === "proveedor");
+    if (prov.length) {
+      const bl = el("div", "bloques");
+      for (const x of prov) {
+        const b = el("div", "bloque");
+        b.append(el("div", "tit", `${x.comprobante} ${x.numero}`));
+        if (x.fecha) b.append(fila("Fecha", fecha(x.fecha)));
+        b.append(fila("Importe", plata(c, x.importe)), fila("Pago", x.estado_texto || "—"));
+        bl.append(b);
+      }
+      s.append(bl);
+    } else s.append(el("p", "nota", "No hay factura del proveedor atada a la carpeta en Tango."));
+    seccionInvoice(c, s);
+    f.append(s);
+
+    // 4 Despacho y partidas
+    s = seccion(4, "Despacho y partidas");
+    if ((c.despachos || []).length) {
+      s.append(tabla([["Despacho"], ["Fecha"], ["Partida"], ["Entró", 1], ["Queda hoy", 1]], c.despachos.map(d => {
+        const tr = el("tr");
+        tr.append(td(d.despacho), td(d.fecha ? fecha(d.fecha) : ""), td(d.partida || "sin número", d.partida ? "" : "falta"),
+          td(d.entro != null ? num(d.entro) : "", "der"), td(d.queda != null ? num(d.queda) : "", "der"));
+        return tr;
+      })));
+    } else s.append(el("p", "nota", "Todavía no hay despacho: Tango crea las partidas al cargarlo."));
+    f.append(s);
+
+    // 5 Gastos
+    s = seccion(5, "Gastos");
+    const gas = (c.comprobantes || []).filter(x => x.tipo === "gasto");
+    if (gas.length) {
+      s.append(tabla([["Comprobante"], ["Fecha"], ["Para la carpeta", 1], ["Pago"]], gas.map(x => {
+        const tr = el("tr");
+        const co = el("td"); co.append(el("span", "", x.proveedor || x.gasto), el("span", "sub", `${x.comprobante} ${x.numero}`));
+        tr.append(co, td(x.fecha ? fecha(x.fecha) : ""), td(plata(c, x.importe), "der"), td(x.estado_texto || ""));
+        return tr;
+      })));
+    } else s.append(el("p", "nota", "No hay comprobantes de gastos (despachante, flete) atados a la carpeta en Tango."));
+    const sinRep = (c.gastos || []).filter(g => g.sin_repartir > 0.005);
+    if (sinRep.length) s.append(el("p", "nota", "Sin repartir entre las partidas en Tango: " + sinRep.map(g => `${g.descripcion} ${plata(c, g.sin_repartir)}`).join(", ") + "."));
+    f.append(s);
+
+    // 6 Costo
+    s = seccion(6, "Costo");
+    if ((c.costos || []).length) {
+      for (const k of c.costos) {
+        const p = el("p", "nota", (k.referencia || "Cálculo") + ": " + (k.completo ? "completo." : "falta " + ((k.pendientes || []).join(", ") || "marcarlo como completo") + "."));
+        s.append(p);
+      }
+    } else s.append(el("p", "nota", datos.costos_error ? "No se pudo leer lo cargado en Costos." : "Todavía no se cargó en Costos."));
+    const ac = el("a", "boton chico", (c.costos || []).length ? "Ver en Costos" : "Cargar en Costos"); ac.href = "/costos?carpeta=" + encodeURIComponent(c.corto);
+    s.append(ac);
+    f.append(s);
+  }
+
+  // ---------------------------------------------------------------- DHL
   // La guia se carga aca (queda en la Herramienta del servidor); las carpetas de Tango no se tocan
-  function formGuiaDhl(c) {
+  function formGuiaDhl(c, info) {
     const f = el("form", "guia-dhl");
     const inp = el("input", "campo");
-    inp.value = ((dhlDatos.cargadas || {})[c.id] || []).join(" ");
+    inp.value = ((info.cargadas || {})[c.id] || []).join(" ");
     inp.placeholder = "Guía de DHL, por ejemplo K675562";
     inp.setAttribute("aria-label", "Guía de DHL"); inp.spellcheck = false; inp.autocomplete = "off";
     const btn = el("button", "boton", "Guardar"); btn.type = "submit";
@@ -390,513 +420,143 @@
     f.addEventListener("submit", async e => {
       e.preventDefault();
       btn.disabled = true; msg.textContent = "Guardando y consultando a DHL…";
-      try {
-        const d = (await HT.escribir("/api/dhl/guia", { carpeta: c.id, guias: inp.value })).datos || {};
-        if (d.seguimiento) dhlDatos = d.seguimiento;
-        else dhlDatos.cargadas = Object.assign({}, dhlDatos.cargadas, { [c.id]: d.guias || [] });
-        cacheCircuito.clear(); render();
-      } catch (err) {
-        msg.textContent = err.message || "No se pudo guardar."; btn.disabled = false;
-      }
+      try { await HT.escribir("/api/dhl/guia", { carpeta: c.id, guias: inp.value }); await recargar(); }
+      catch (err) { msg.textContent = err.message || "No se pudo guardar."; btn.disabled = false; }
     });
     return f;
   }
 
-  // Embarques de la carpeta cargados en Tango (CPA67). De «Conocimiento de embarque» sale la guia de DHL.
-  function seccionEmbarques(c) {
-    const embs = c.embarques || [];
-    if (!embs.length) return null;
-    const s = el("section", "seccion envio-dhl"); s.append(el("h3", "", embs.length > 1 ? "Embarques en Tango" : "Embarque en Tango"));
-    for (const e of embs) {
-      const caja = el("div", "envio");
-      const tit = el("p"); tit.append(el("strong", "", "Embarque " + e.id));
-      tit.append([e.conocimiento ? "conocimiento " + e.conocimiento : "", e.barco, e.contenedor ? "contenedor " + e.contenedor : "", e.descripcion]
-        .filter(Boolean).map(x => " · " + x).join(""));
-      caja.append(tit);
-      const sale = [e.fecha_embarque ? "Embarcó el " + fecha(e.fecha_embarque) : "", e.puerto_carga ? "desde " + e.puerto_carga : ""].filter(Boolean).join(" ");
-      const llega = e.fecha_puerto ? `${e.fecha_puerto <= hoyIso() ? "Llegó" : "Llega"} a puerto el ${fecha(e.fecha_puerto)}${e.puerto_destino ? " · " + e.puerto_destino : ""}` : "";
-      for (const x of [sale, llega, e.observaciones]) if (x) caja.append(el("p", "nota", x));
-      if (e.guias && e.guias.length) caja.append(el("p", "nota", `Guía de DHL ${e.guias.join(", ")}: se sigue sola en «Envío DHL».`));
-      else if (e.conocimiento) caja.append(el("p", "nota", "El conocimiento no tiene forma de guía de DHL (K675562 o PIAC49480): si el envío es de DHL, cargá la guía abajo."));
-      s.append(caja);
-    }
-    return s;
-  }
-
-  // Invoice del proveedor (la «Factura comercial» de myDHLi, escaneada): se lee con el OCR de Windows
-  // y se compara renglon por renglon con la carpeta en Tango (SAP = codigo de articulo).
-  let invoices = null;        // {id_carpeta: invoice leido}; null = todavia no se leyo
-  function compararInvoice(c, inv) {
-    const porCod = new Map(c.renglones.map(r => [sinCerosIzq(r.codigo), r]));
-    const vistos = new Set();
-    const filas = inv.items.map(x => {
-      const r = porCod.get(sinCerosIzq(x.sap));
-      if (r) vistos.add(sinCerosIzq(x.sap));
-      const problemas = [];
-      if (!r) problemas.push("No está en la carpeta");
-      else {
-        if (x.cantidad != null && Math.abs(x.cantidad - r.pedido) > 0.001) problemas.push(`Cantidad: en Tango ${num(r.pedido)}`);
-        if (x.precio != null && Math.abs(x.precio - r.precio) > Math.max(0.011, r.precio * 0.005)) problemas.push(`Precio: en Tango ${fmtPrecio.format(r.precio)}`);
-      }
-      if (x.cantidad == null || x.precio == null) problemas.push("No se pudo leer bien: revisalo en el PDF");
-      return { x, r, problemas };
-    });
-    const faltan = c.renglones.filter(r => !vistos.has(sinCerosIzq(r.codigo)));
-    return { filas, faltan };
-  }
-  // Resumen del control para las listas: null si la carpeta no tiene invoice cargado
-  function controlInvoice(c) {
-    const inv = invoices && invoices[c.id];
-    if (!inv) return null;
-    const { filas, faltan } = compararInvoice(c, inv);
-    const n = filas.filter(f => f.problemas.length).length;
-    return { mal: n > 0, texto: n ? `Invoice: ${plural(n, "diferencia", "diferencias")} con Tango` : faltan.length ? "Invoice: coincide (llegó una parte)" : "Invoice: coincide con Tango" };
-  }
-
-  function seccionInvoice(c) {
-    if (c.cerrada) return null;
-    const s = el("section", "seccion invoice"); s.append(el("h3", "", "Invoice del proveedor"));
-    const inv = invoices && invoices[c.id];
-    const fila = el("p", "nota");
-    const b = el("button", "boton-texto", inv ? "Cargar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
-    fila.append(b, inv ? "" : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada SAP, cantidad y precio con la carpeta en Tango.");
-    s.append(fila);
-    b.addEventListener("click", () => {
-      const i = el("input"); i.type = "file"; i.accept = "application/pdf,.pdf"; i.hidden = true;
-      i.addEventListener("change", async () => {
-        const f = i.files[0]; if (!f) return;
-        b.disabled = true; b.textContent = "Leyendo el invoice…";
-        HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
-        try {
-          const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
-          const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name, carpeta: c.id })).datos;
-          invoices = { ...(invoices || {}), [c.id]: { ...d, archivo: d.archivo || f.name } };
-          HT.avisar(`Invoice leído: ${plural(d.items.length, "renglón", "renglones")}.`, null, 4);
-          s.replaceWith(seccionInvoice(c));
-        } catch (e) { HT.avisar(e.message, null, 10); b.disabled = false; b.textContent = "Controlar con el invoice (PDF)"; }
-      });
-      document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
-    });
-    if (!inv) return s;
-    const { filas, faltan } = compararInvoice(c, inv);
-    const conProblema = filas.filter(f => f.problemas.length).length;
-    const pos = [...new Set(inv.items.map(x => x.po).filter(Boolean))];
-    s.append(el("p", "resumen-inv", `Invoice ${inv.numero || "?"}${inv.fecha ? " del " + inv.fecha.replaceAll(".", "/") : ""}`
-      + `${pos.length ? " · PO " + pos.join(", ") : ""} · ${plural(filas.length, "renglón", "renglones")} · US$ ${fmtPrecio.format(inv.total ?? inv.suma)} · `
-      + (conProblema ? `${plural(conProblema, "renglón no coincide", "renglones no coinciden")} con Tango` : "todo coincide con Tango")
-      + (faltan.length ? ` · ${plural(faltan.length, "artículo de la carpeta no vino", "artículos de la carpeta no vinieron")} en este invoice` : "")));
-    for (const a of inv.avisos || []) s.append(el("p", "aviso", a));
-    const tabla = el("table", "tabla"); const th = el("tr");
-    for (const [t, cl] of [["SAP", ""], ["Cantidad", "der"], ["Precio", "der"], ["Total", "der"], ["Posición", ""], ["Lote", ""], ["Control", ""]]) th.append(el("th", cl, t));
-    const thead = el("thead"); thead.append(th); const tb = el("tbody");
-    for (const { x, problemas } of filas) {
-      const tr = el("tr");
-      const art = el("td"); const l = el("a", "", x.sap); l.href = "/buscar?art=" + encodeURIComponent(x.sap);
-      art.append(l, el("span", "sub", desc(x.sap) || x.descripcion));
-      const ctl = el("td", problemas.length ? "mal" : "bien", problemas.length ? problemas.join(" · ") : "Coincide");
-      tr.append(art, el("td", "der", x.cantidad != null ? `${num(x.cantidad)} ${x.unidad || ""}`.trim() : "?"),
-        el("td", "der", x.precio != null ? fmtPrecio.format(x.precio) : "?"), el("td", "der", x.total != null ? fmtPrecio.format(x.total) : ""),
-        el("td", "", x.posicion ? `${x.posicion}${x.origen ? " · " + x.origen : ""}` : ""), el("td", "", x.lote || ""), ctl);
-      tb.append(tr);
-    }
-    for (const r of faltan) {
-      const tr = el("tr");
-      const art = el("td"); const l = el("a", "", r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
-      art.append(l, el("span", "sub", desc(r.codigo)));
-      tr.append(art, el("td", "der", num(r.pedido)), el("td", "der", fmtPrecio.format(r.precio)), el("td"), el("td"), el("td"),
-        el("td", "mal", "Está en la carpeta y no vino en este invoice"));
-      tb.append(tr);
-    }
-    tabla.append(thead, tb);
-    const env = el("div", "tabla-envoltura"); env.append(tabla); s.append(env);
-    const pie = el("p", "nota", `Leído de «${inv.archivo}»${inv.cargado ? " el " + fecha(inv.cargado.slice(0, 10)) : ""} con el reconocimiento de texto de Windows. `
-      + "Se compara solo con lo que hay hoy en Tango cada vez que se abre la carpeta. Si algo no coincide, mirá el PDF antes de corregir Tango. ");
-    const borrar = el("button", "boton-texto", "Borrar"); borrar.type = "button";
-    borrar.addEventListener("click", async () => {
-      if (!confirm("¿Borrar el invoice cargado en esta carpeta?")) return;
-      try { await HT.escribir("/api/importaciones/invoice/borrar", { carpeta: c.id }); const n = { ...invoices }; delete n[c.id]; invoices = n; s.replaceWith(seccionInvoice(c)); }
-      catch (e) { HT.avisar(e.message, null, 8); }
-    });
-    pie.append(borrar, " ");
-    const exp = HT.botonExportar(() => HT.exportar(`Invoice ${inv.numero || ""} - carpeta ${c.numero_corto || c.id}`,
-      [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Control"]],
-      [...filas.map(({ x, problemas }) => [x.sap, desc(x.sap) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", x.po || "",
-        x.posicion || "", x.origen || "", x.lote || "", problemas.join(" · ") || "Coincide"]),
-       ...faltan.map(r => [r.codigo, desc(r.codigo), r.pedido, "", r.precio, "", "", "", "", "", "Está en la carpeta y no vino en este invoice"])]), "Exportar");
-    exp.className = "boton-texto"; pie.append(exp);
-    s.append(pie);
-    return s;
-  }
-
-  function seccionDhl(c) {
-    if (!dhlDatos || c.cerrada || c.sin_movimiento) return null;
-    const envs = dhlDatos.configurado ? enviosDe(c) : [];
-    const s = el("section", "seccion envio-dhl"); s.append(el("h3", "", "Envío DHL"));
-    s.append(formGuiaDhl(c));
-    if (!dhlDatos.configurado) {
-      s.append(el("p", "nota", "Falta la clave de DHL en Configuración: la guía queda guardada y se consulta cuando esté."));
-      return s;
-    }
+  function seccionDhl(c, s) {
+    const info = datos.info_dhl;
+    const envs = c.envios || [];
+    const activa = (datos.activas || []).includes(c.etapa);
+    if (!info || (!activa && !envs.length)) return;
+    s.append(el("div", "sub-tit", "Envío DHL"));
+    if (activa) s.append(formGuiaDhl(c, info));
+    if (!info.configurado) { s.append(el("p", "nota", "Falta la clave de DHL en Configuración: la guía queda guardada y se consulta cuando esté.")); return; }
     if (!envs.length) {
-      s.append(el("p", "nota", "Escribí la guía de DHL de este envío (la del aviso de llegada o de myDHLi: K675562 por avión, "
+      s.append(el("p", "nota", "Si en Tango no está la guía, escribila acá (la del aviso de llegada o de myDHLi: K675562 por avión, "
         + "PIAC49480 por barco) y tocá Guardar. Si son varias, separalas con un espacio."));
-      return s;
+      return;
     }
     for (const x of envs) {
       const caja = el("div", "envio");
-      if (!x.ok) { const t = el("p"); t.append(el("strong", "", x.guia)); caja.append(t, el("p", "nota alerta", x.error)); s.append(caja); continue; }
-      const tit = el("p"); tit.append(el("strong", "", x.guia), ` · ${x.texto}` + (x.modo ? ` · ${x.modo === "AIR" ? "aéreo" : x.modo === "SEA" || x.modo === "OCEAN" ? "marítimo" : x.modo.toLowerCase()}` : "")
-        + (x.origen ? ` · desde ${x.origen}` : "") + (x.demorado ? " · demorado" : ""));
+      if (!x.ok) { const t = el("p"); t.append(el("strong", "", x.guia)); caja.append(t, el("p", "nota mal", x.error || "DHL no la encontró.")); s.append(caja); continue; }
+      const modo = x.modo ? (x.modo === "AIR" ? "aéreo" : x.modo === "SEA" || x.modo === "OCEAN" ? "marítimo" : x.modo.toLowerCase()) : "";
+      const tit = el("p"); tit.append(el("strong", "", x.guia), [x.texto, modo, x.origen && "desde " + x.origen, x.demorado && "demorado"].filter(Boolean).map(v => " · " + v).join(""));
       caja.append(tit);
       if (x.llegada) caja.append(el("p", "nota", "Llegó: " + fechaDhl(x.llegada)));
       else if (x.llegada_estimada) caja.append(el("p", "nota", "Llegada estimada: " + fechaDhl(x.llegada_estimada)));
-      if (x.eventos && x.eventos.length) {
+      if ((x.eventos || []).length) {
         const ul = el("ul", "eventos-dhl");
         for (const e of [...x.eventos].reverse()) ul.append(el("li", "", `${e.fecha ? fechaDhl(e.fecha) + " · " : ""}${e.texto}${e.lugar ? " · " + e.lugar : ""}`));
         caja.append(ul);
       }
       s.append(caja);
     }
-    s.append(el("p", "nota leyenda-dhl", dhlDatos.leyenda || "Delivered by Deutsche Post DHL Group"));
-    return s;
+    s.append(el("p", "nota leyenda-dhl", info.leyenda || "Delivered by Deutsche Post DHL Group"));
   }
 
-  function dibujarFiltros(base, f) {
-    const cont = $("filtros"); cont.replaceChildren();
-    for (const x of FILTROS[vista]) {
-      const n = base.filter(x.f).length;
-      if (!n && x !== FILTROS[vista][0] && x.id !== filtro) continue;   // lo que esta en cero no se muestra
-      const b = el("button", "filtro", x.titulo); b.type = "button";
-      b.setAttribute("aria-pressed", String(x.id === filtro)); b.append(el("b", "", fmt.format(n)));
-      b.addEventListener("click", () => { filtro = x.id; recordada.guardar({ [claveFiltro]: filtro }); render(); });
-      cont.append(b);
-    }
-    $("explica").textContent = FILTROS[vista].find(x => x.id === filtro).ayuda;
-  }
-
-  function render() {
-    if (!datos) { if (!$("col-lista").querySelector(".error")) $("col-lista").replaceChildren(HT.esqueleto(6)); return; }
-    if (vista === "camino") return renderCamino();
-    if (vista === "envios") return renderEnvios();
-    // El circuito queda en el "?" de la pantalla (cada carpeta ya muestra sus pasos)
-    const ts = tokens($("q").value);
-    const coincide = c => !ts.length || ts.every(t => norm([c.numero, c.corto, c.proveedor, c.referencia,
-      ...c.renglones.map(r => r.codigo + " " + desc(r.codigo))].join(" ")).includes(t) || c.renglones.some(r => sinCeros(norm(r.codigo)) === sinCeros(t)));
-    const base = datos.carpetas.filter(coincide);
-    dibujarFiltros(base);
-    const lista = base.filter(FILTROS.carpetas.find(x => x.id === filtro).f);
-    const col = $("col-lista");
-    // /importaciones?ver=<id>: se abre la ficha de esa carpeta
-    if (elegida && datos.carpetas.some(c => c.id === elegida)) {
-      if (!abiertaInicial) { abiertaInicial = true; history.replaceState(null, "", location.pathname + location.search); history.pushState({}, "", "#car"); }
-      $("contenido").classList.add("viendo");
-    }
-    if (!lista.length) {
-      col.replaceChildren(el("p", "aviso", !datos.carpetas.length ? "Tango no tiene carpetas de importación."
-        : filtro === "algo" ? "No hay nada pendiente en este grupo." : "No hay carpetas en este grupo."));
-    } else {
-      const ul = el("ul", "lista-car");
-      for (const c of lista) {
-        const r = circuito(c);
-        const b = el("button", "car"); b.type = "button";
-        const izq = el("span");
-        izq.append(el("span", "num", "Carpeta " + c.corto), el("span", "prov", [c.proveedor || "Sin proveedor", c.fecha ? fecha(c.fecha) : ""].filter(Boolean).join(" · ")),
-                   el("span", "chico", `${plural(c.renglones.length, "artículo", "artículos")} · ${c.moneda || ""} ${fmtPrecio.format(total(c))}`));
-        const der = el("span");
-        der.append(el("span", claseEstado(c), r.estado), el("span", "falta-txt", r.falta));
-        if (r.quien) der.append(el("span", "quien-txt", r.quien));
-        const ci = controlInvoice(c);
-        if (ci) der.append(el("span", "quien-txt " + (ci.mal ? "inv-mal" : "inv-bien"), ci.texto));
-        b.append(izq, dibujarPasos(c, "pasos"), der);
-        b.setAttribute("aria-label", `Carpeta ${c.corto}, ${c.proveedor || "sin proveedor"}: ${r.estado}`);
-        b.addEventListener("click", () => {
-          elegida = c.id;
-          history.replaceState(history.state, "", "/importaciones?ver=" + encodeURIComponent(c.id));
-          history.pushState({}, "", "#car"); $("contenido").classList.add("viendo"); window.scrollTo(0, 0);
-          render();
-        });
-        const li = el("li"); li.append(b); ul.append(li);
-      }
-      col.replaceChildren(ul);
-    }
-    dibujarCarpeta();
-  }
-
-  // Los 6 pasos como puntos. clase "pasos" (en la lista) o "linea" (en la ficha, con detalle)
-  function dibujarPasos(c, clase) {
-    const r = circuito(c);
-    const ol = el("ol", clase);
-    PASOS.forEach((x, i) => {
-      const p = r.pasos[x.id];
-      const ahora = r.paso === x.id && !c.cerrada && !c.sin_movimiento;
-      const li = el("li", "p-" + (p.e === "hecho" ? "hecho" : ahora ? (r.alerta ? "ahora p-alerta" : "ahora") : p.e === "parcial" ? "parcial" : p.e === "nose" ? "no" : "falta"));
-      const punto = el("span", "punto", p.e === "hecho" ? "✓" : String(i + 1)); punto.setAttribute("aria-hidden", "true");
-      const estadoTxt = p.e === "hecho" ? "hecho" : ahora ? "acá está" : p.e === "parcial" ? "empezado" : p.e === "nose" ? "sin dato" : "falta";
-      if (clase === "pasos") {
-        li.append(punto, el("span", "", x.nombre));
-        li.title = `${i + 1}. ${x.largo}: ${p.det}`;
-        li.setAttribute("aria-label", `${i + 1}. ${x.nombre}: ${estadoTxt}`);
-      } else {
-        const medio = el("div");
-        medio.append(el("div", "nombre", `${i + 1} · ${x.largo}`));
-        const det = el("div", "det", p.det);
-        if (x.id === "stock" && p.partidas && p.partidas.length) {
-          det.append(" ");
-          p.partidas.slice(0, 12).forEach((n, j) => { const a = el("a", "", n); a.href = "/stock?q=" + encodeURIComponent(n); det.append(j ? ", " : "", a); });
-          if (p.partidas.length > 12) det.append(` y ${p.partidas.length - 12} más`);
-        }
-        medio.append(det);
-        const der = el("div", "der");
-        der.append(p.fecha ? fecha(p.fecha) : (p.e === "hecho" ? "" : estadoTxt));
-        li.append(punto, medio, der);
-      }
-      ol.append(li);
+  // ---------------------------------------------------------------- invoice (PDF)
+  // La «Factura comercial» de myDHLi: se lee con el OCR de Windows y el servidor la compara con la carpeta en Tango.
+  function subirInvoice(c, b) {
+    const i = el("input"); i.type = "file"; i.accept = "application/pdf,.pdf"; i.hidden = true;
+    i.addEventListener("change", async () => {
+      const f = i.files[0]; if (!f) return;
+      const txt = b.textContent;
+      b.disabled = true; b.textContent = "Leyendo el invoice…";
+      HT.avisar("Leyendo el invoice: puede tardar unos segundos por página.", null, 20);
+      try {
+        const archivo = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => mal(new Error("No se pudo leer el archivo.")); r.readAsDataURL(f); });
+        const d = (await HT.escribir("/api/importaciones/invoice", { archivo, nombre: f.name, carpeta: c.id })).datos;
+        const otras = (d.otras_carpetas || []).map(x => (datos.carpetas.find(y => y.id === x) || {}).corto || x);
+        HT.avisar(!d.items.length ? "No encontré renglones en el PDF: no se guardó. ¿Es la «Factura comercial»?"
+          : `Invoice ${d.numero || ""} leído: ${plural(d.items.length, "renglón", "renglones")}.`
+            + (d.reemplazo ? " Reemplazó al que ya estaba con el mismo número." : "")
+            + (otras.length ? ` Ojo: también está cargado en la carpeta ${otras.join(", ")}.` : ""), null, otras.length ? 12 : 5);
+        if (d.items.length) await recargar();
+      } catch (e) { HT.avisar(e.message, null, 10); }
+      b.disabled = false; b.textContent = txt;
     });
-    return ol;
+    document.body.append(i); i.click(); setTimeout(() => i.remove(), 60000);
   }
 
-  function dibujarCarpeta() {
-    const cont = $("detalle");
-    const c = datos.carpetas.find(x => x.id === elegida);
-    if (!c) { cont.replaceChildren(); return; }
-    const r = circuito(c);
-    const t = el("article", "tarjeta ficha");
-    const volver = el("button", "boton chico volver", "‹ Todas las carpetas"); volver.type = "button";
-    volver.addEventListener("click", () => { if (location.hash === "#car") history.back(); else { $("contenido").classList.remove("viendo"); elegida = null; history.replaceState(null, "", "/importaciones?vista=carpetas"); render(); } });
-    const cab = el("div", "ficha-cab");
-    const izq = el("div");
-    izq.append(el("span", claseEstado(c), r.estado), el("h2", "", "Carpeta " + c.numero),
-      el("div", "prov", [c.proveedor || "Sin proveedor", plural(c.renglones.length, "artículo", "artículos"),
-        `${c.moneda || ""} ${fmtPrecio.format(total(c))}`.trim(), c.cotizacion ? "cotización " + fmtPrecio.format(c.cotizacion) : ""].filter(Boolean).join(" · ")));
-    cab.append(izq);
-    if (!c.cerrada) {
-      const qf = el("div", "que-falta" + (r.alerta ? " alerta" : ""));
-      qf.append(el("div", "tit", r.grupo === "espera" ? "Qué se espera" : "Qué falta ahora"), el("p", "", r.falta));
-      if (r.quien) qf.append(el("p", "quien-txt", r.quien));
-      if (r.accion === "costo") {
-        const inc = (calculosDe(c) || []).find(k => !k.completo);
-        const a = el("a", "boton primario", inc ? "Completar el costo" : "Cargar costo de esta carpeta");
-        a.href = inc ? "/costos?ver=" + inc.id : "/costos?carpeta=" + encodeURIComponent(c.corto);
-        qf.append(a);
+  function seccionInvoice(c, s) {
+    const ctl = c.invoice;
+    const abierta = c.etapa !== "terminada" && c.etapa !== "vieja";
+    s.append(el("div", "sub-tit", ctl && ctl.invoices.length > 1 ? "Invoices (PDF)" : "Invoice (PDF)"));
+    const p = el("p", "nota");
+    if (abierta || ctl) {
+      const b = el("button", "boton-texto", ctl ? "Agregar otro invoice" : "Controlar con el invoice (PDF)"); b.type = "button";
+      b.addEventListener("click", () => subirInvoice(c, b));
+      p.append(b, ctl ? " Si el pedido viene en varios embarques, cargá cada invoice: se suman."
+        : " La «Factura comercial» que se baja de myDHLi (Documentos): se compara cada artículo, cantidad y precio con la carpeta en Tango.");
+    } else p.append("No se cargó el PDF del invoice.");
+    s.append(p);
+    if (!ctl) return;
+    const nombreCarp = id => (datos.carpetas.find(y => y.id === id) || {}).corto || id;
+    const ul = el("ul", "lista-mini");
+    for (const m of ctl.invoices) {
+      const li = el("li"); const izq = el("span");
+      izq.append(el("b", "", `Invoice ${m.numero || "?"}`), m.fecha ? ` del ${String(m.fecha).replaceAll(".", "/")}` : "",
+        m.pos && m.pos.length ? ` · PO ${m.pos.join(", ")}` : "",
+        m.de_otra_carpeta ? ` · cargado en la carpeta ${nombreCarp(m.cargado_en)} (${plural(m.renglones, "renglón es", "renglones son")} de esta)`
+          : ` · ${plural(m.renglones, "renglón", "renglones")}` + (m.total != null ? ` · US$ ${fmtPrecio.format(m.total)}` : ""));
+      const otras = Object.entries(m.en_otras_carpetas || {});
+      if (otras.length) izq.append(el("span", "sub", otras.map(([k, n]) => `${plural(n, "renglón va", "renglones van")} a la carpeta ${k} (su PO)`).join(" · ")));
+      for (const a of m.avisos || []) izq.append(el("span", "sub mal", a));
+      izq.append(el("span", "sub", `«${m.archivo || "invoice"}»${m.cargado ? " · cargado " + HT.fechaHora(m.cargado, true) : ""}${m.cargado_por ? " por " + m.cargado_por : ""}`));
+      const der = el("span", "acciones-inv");
+      if (m.con_pdf) { const v = el("a", "boton-texto", "Ver PDF"); v.href = "/api/importaciones/invoice/pdf?id=" + encodeURIComponent(m.id); v.target = "_blank"; der.append(v); }
+      if (!m.de_otra_carpeta) {
+        const borrar = el("button", "boton-texto", "Borrar"); borrar.type = "button";
+        borrar.addEventListener("click", async () => {
+          if (!confirm(`¿Borrar el invoice ${m.numero || ""} de esta carpeta?`)) return;
+          try { await HT.escribir("/api/importaciones/invoice/borrar", { carpeta: c.id, id: m.id }); await recargar(); }
+          catch (e) { HT.avisar(e.message, null, 8); }
+        });
+        der.append(borrar);
       }
-      cab.append(qf);
+      li.append(izq, der); ul.append(li);
     }
-    t.append(volver, cab);
-
-    // Los pasos, con fecha y quien
-    const sp = el("section", "seccion"); sp.append(el("h3", "", "Paso a paso"), dibujarPasos(c, "linea"));
-    t.append(sp);
-    const secEmb = seccionEmbarques(c);
-    if (secEmb) t.append(secEmb);
-    const secDhl = seccionDhl(c);
-    if (secDhl) t.append(secDhl);
-    const secInv = seccionInvoice(c);
-    if (secInv) t.append(secInv);
-
-    const d = el("div", "datos-car");
-    const dato = (et, v) => { const x = el("div"); x.append(el("span", "", et), v || "—"); d.append(x); };
-    dato("Apertura", fecha(c.fecha)); dato("Estado en Tango", c.estado_texto || c.estado);
-    dato("Último movimiento", c.ultimo_movimiento ? fecha(c.ultimo_movimiento) : ""); dato("Moneda", c.moneda);
-    if (c.referencia) dato("Referencia", c.referencia);
-    const calcs = calculosDe(c) || [];
-    if (calcs.length) {
-      const x = el("div"); x.append(el("span", "", "En Costos"));
-      calcs.forEach((k, j) => { const a = el("a", "", (k.referencia || "cálculo " + k.id) + (k.completo ? "" : " (incompleto)")); a.href = "/costos?ver=" + k.id; x.append(j ? ", " : "", a); });
-      d.append(x);
+    s.append(ul);
+    const { filas, faltan } = ctl;
+    s.append(el("p", "resumen-inv" + (ctl.diferencias ? " mal" : ""), ctl.diferencias ? `${plural(ctl.diferencias, "artículo no coincide", "artículos no coinciden")} con Tango`
+      : "Todo lo que vino coincide con Tango" + (faltan.length ? ` · ${plural(faltan.length, "artículo de la carpeta todavía no vino", "artículos de la carpeta todavía no vinieron")} en ningún invoice` : "")));
+    const trs = [];
+    for (const fi of filas) {
+      const x = fi.invoice, tr = el("tr");
+      const art = el("td"); const l = el("a", "", fi.codigo); l.href = "/buscar?art=" + encodeURIComponent(fi.codigo);
+      art.append(l, el("span", "sub", desc(fi.codigo) || x.descripcion || ""));
+      const control = el("td", fi.problemas.length ? "mal" : "bien", fi.problemas.length ? fi.problemas.join(" · ") : ESTADO_FILA[fi.estado] || "Coincide");
+      for (const n of fi.notas) control.append(el("span", "sub", n));
+      tr.append(art, td(x.cantidad != null ? `${num(x.cantidad)} ${x.unidad || ""}`.trim() : "?", "der"),
+        td(x.precio != null ? fmtPrecio.format(x.precio) : "?", "der"), td(x.total != null ? fmtPrecio.format(x.total) : "", "der"),
+        td(x.posicion ? `${x.posicion}${x.origen ? " · " + x.origen : ""}` : ""), td((x.lotes || []).join(", ")), control);
+      trs.push(tr);
     }
-    const sdat = el("section", "seccion"); sdat.append(el("h3", "", "Datos de la carpeta"), d);
-    const acc = el("div", "ficha-acciones");
-    const link = el("button", "boton chico", "Copiar link"); link.type = "button";
-    link.addEventListener("click", () => HT.copiarLink("/importaciones?ver=" + encodeURIComponent(c.id)));
-    acc.append(link, HT.botonExportar(() => HT.exportar(`Carpeta ${c.numero}`,
-      [["Código"], ["Artículo"], ["Pedido", "numero"], ["Nacionalizado", "numero"], ["Falta", "numero"], ["Facturado", "numero"], ["Precio", "numero"], ["Subtotal", "numero"], ["Equivalencia", "numero"]],
-      c.renglones.map(r => [r.codigo, desc(r.codigo), r.pedido, r.nacionalizado, r.falta, r.facturado, r.precio, Math.round(r.pedido * r.precio * 100) / 100, r.equivalencia]))));
-    sdat.append(acc);
-    t.append(sdat);
-
-    // Renglones
-    const s = el("section", "seccion"); s.append(el("h3", "", "Artículos"));
-    const tabla = el("table", "tabla"); const th = el("tr");
-    for (const [x, cl] of [["Artículo", ""], ["Pedido", "der"], ["Llegó", "der"], ["Falta", "der"], ["Precio", "der"], ["Subtotal", "der"]]) th.append(el("th", cl, x));
-    const thead = el("thead"); thead.append(th); const tb = el("tbody");
-    const espera = !c.cerrada && !c.sin_movimiento;
-    for (const r of c.renglones) {
-      const tr = el("tr", r.falta > EPS && espera && r.nacionalizado > EPS ? "parcial" : "");
-      const art = el("td"); const l = el("a", "", desc(r.codigo) || r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
-      l.style.fontWeight = "600"; art.append(l, el("div", "nota", r.codigo + (Math.abs(r.equivalencia - 1) > EPS ? ` · equivalencia ${num(r.equivalencia)}` : "")));
-      art.lastChild.style.margin = "0";
-      const mr = el("div", "m-resumen");
-      mr.append(`Pedido ${num(r.pedido)} · llegó ${num(r.nacionalizado)}`);
-      if (r.falta > EPS && espera) mr.append(" · ", el("b", "falta", `faltan ${num(r.falta)}`));
-      if (r.precio) mr.append(` · ${c.moneda || ""} ${fmtPrecio.format(r.precio)} c/u`);
-      art.append(mr);
-      tr.append(art, el("td", "der m-oculto", num(r.pedido)), el("td", "der m-oculto", r.nacionalizado ? num(r.nacionalizado) : "—"),
-        el("td", "der m-oculto falta" + (r.falta > EPS && espera ? " hay" : ""), r.falta > EPS ? num(r.falta) : "—"),
-        el("td", "der m-oculto", r.precio ? fmtPrecio.format(r.precio) : "—"), el("td", "der", r.precio ? fmtPrecio.format(r.pedido * r.precio) : "—"));
-      tb.append(tr);
-    }
-    tabla.append(thead, tb);
-    const env = el("div", "tabla-envoltura"); env.append(tabla);
-    s.append(env, el("div", "total-car", `Total pedido: ${c.moneda || ""} ${fmtPrecio.format(total(c))}`.trim()));
-    if (c.cerrada && conFalta(c)) s.append(el("p", "nota", "La carpeta está cerrada: lo que figura como faltante ya no se espera."));
-    else if (c.sin_movimiento && conFalta(c)) s.append(el("p", "nota", "La carpeta no tiene movimiento hace más de un año: lo que figura como faltante no se cuenta como en camino."));
-    t.append(s);
-
-    // Despachos y partidas
-    const sd = el("section", "seccion"); sd.append(el("h3", "", "Despachos"));
-    if (!c.despachos.length) sd.append(el("p", "nota", "Todavía no tiene despachos: no llegó nada a stock."));
-    else {
-      const ul = el("ul", "lista-mini");
-      for (const x of c.despachos) {
-        const li = el("li");
-        const izq = el("span"); izq.append("Despacho " + (x.despacho || "sin número"), " · ");
-        if (x.partida) { const p = el("a", "", "partida " + x.partida); p.href = "/stock?q=" + encodeURIComponent(x.partida); izq.append(p); }
-        else izq.append(el("span", "sin", "sin número de partida"));
-        li.append(izq, el("span", "", fecha(x.fecha)));
-        ul.append(li);
-      }
-      sd.append(ul);
-    }
-    t.append(sd);
-    cont.replaceChildren(t);
-  }
-
-  // ---------------------------------------------------------------- en camino (por articulo)
-  // Envios: cada carpeta abierta con mercaderia por llegar, con lo que dice DHL (o el embarque de Tango)
-  function envioCarpeta(c) {
-    const env = envioDe(c);
-    const embs = c.embarques || [];
-    const guias = [...new Set([...(c.guias || []), ...((dhlDatos && dhlDatos.cargadas && dhlDatos.cargadas[c.id]) || [])])];
-    const puerto = embs.map(e => e.fecha_puerto).filter(Boolean).sort().pop() || null;
-    let grupo;
-    if (env) grupo = ["llego", "liberado", "entregado"].includes(env.etapa) ? "llego" : "camino";
-    else if (puerto && puerto <= hoyIso()) grupo = "llego";
-    else if (guias.length || embs.length) grupo = "camino";
-    else grupo = "sin-guia";
-    return { c, env, embs, guias, puerto, grupo, errores: enviosDe(c).filter(x => !x.ok) };
-  }
-
-  function renderEnvios() {
-    $("contenido").classList.remove("contenido-car");
-    $("detalle").replaceChildren();
-    const ts = tokens($("q").value);
-    const base = datos.carpetas.filter(c => !c.cerrada && !c.sin_movimiento && conFalta(c)).map(envioCarpeta)
-      .filter(x => !ts.length || ts.every(t => norm([x.c.numero, x.c.corto, x.c.proveedor, x.c.referencia, ...x.guias,
-        ...x.c.renglones.map(r => r.codigo + " " + desc(r.codigo))].join(" ")).includes(t)));
-    dibujarFiltros(base);
-    const orden = x => x.env ? (x.env.llegada || x.env.llegada_estimada || "9") : (x.puerto || "9" + (x.c.fecha || ""));
-    const lista = base.filter(FILTROS.envios.find(x => x.id === filtro).f).sort((a, b) => orden(a).localeCompare(orden(b)));
-    const col = $("col-lista");
-    const frag = document.createDocumentFragment();
-    if (dhlDatos && !dhlDatos.configurado)
-      frag.append(el("p", "aviso", "Todavía no está la clave de DHL: se ven las guías cargadas y los embarques de Tango. Cuando DHL la apruebe (Configuración), acá aparece dónde está cada envío y cuándo llega."));
-    if (!lista.length) {
-      frag.append(el("p", "aviso", base.length ? "No hay envíos en este grupo." : "No hay mercadería por llegar: ninguna carpeta abierta tiene algo pendiente."));
-      col.replaceChildren(frag); return;
-    }
-    const ul = el("ul", "lista-env");
-    for (const x of lista) ul.append(tarjetaEnvio(x));
-    frag.append(ul);
-    if (dhlDatos && dhlDatos.configurado) frag.append(el("p", "nota leyenda-dhl", dhlDatos.leyenda || "Delivered by Deutsche Post DHL Group"));
-    col.replaceChildren(frag);
-  }
-
-  function tarjetaEnvio(x) {
-    const { c, env, embs, guias, puerto } = x;
-    const li = el("li", "env");
-    const izq = el("div");
-    const tit = el("div", "guia", env ? "Guía " + env.guia : guias.length ? "Guía " + guias.join(", ")
-      : embs.length ? "Embarque " + (embs[0].conocimiento || embs[0].id) : "Sin guía");
-    izq.append(tit);
-    const car = el("a", "sub"); car.href = "/importaciones?ver=" + encodeURIComponent(c.id);
-    car.textContent = `Carpeta ${c.corto} · ${c.proveedor || "Sin proveedor"} · ${plural(c.renglones.length, "artículo", "artículos")} · ${c.moneda || ""} ${fmtPrecio.format(total(c))}`;
-    izq.append(car);
-    if (env && (env.origen || env.destino)) izq.append(el("span", "sub ruta", [env.origen, env.destino].filter(Boolean).join(" → ") + (env.modo ? ` · ${env.modo === "AIR" ? "aéreo" : env.modo === "OCEAN" ? "marítimo" : env.modo.toLowerCase()}` : "")));
-    else if (embs.length) { const e = embs[0]; izq.append(el("span", "sub ruta", [e.puerto_carga, e.puerto_destino].filter(Boolean).join(" → ") + (e.barco ? " · " + e.barco : ""))); }
-    if (env && env.ultimo && env.ultimo.texto) izq.append(el("span", "sub", `Último: ${env.ultimo.texto}${env.ultimo.lugar ? " · " + env.ultimo.lugar : ""}${env.ultimo.fecha ? " · " + fechaDhl(env.ultimo.fecha) : ""}`));
-    for (const e of x.errores) izq.append(el("span", "sub", `${e.guia}: ${e.error}`));
-    if (!env && guias.length && !x.errores.length) izq.append(el("span", "sub", dhlDatos && dhlDatos.configurado ? "Consultando a DHL…" : "Se sigue sola cuando esté la clave de DHL."));
-    const der = el("div", "der");
-    const etapa = env ? env.texto + (env.demorado ? " · demorado" : "") : x.grupo === "llego" ? "Llegó a puerto" : x.grupo === "camino" ? "En viaje" : "Sin datos del envío";
-    der.append(el("span", "etiqueta-estado " + (x.grupo === "llego" ? "e-parcial" : x.grupo === "camino" ? "e-entregado" : "e-cerrado"), etapa));
-    const cuando = env ? (env.llegada ? "Llegó el " + fechaDhl(env.llegada) : env.llegada_estimada ? "Llega aprox. el " + fechaDhl(env.llegada_estimada) : "")
-      : puerto ? (puerto <= hoyIso() ? "Llegó a puerto el " : "Llega a puerto el ") + fecha(puerto) : "";
-    if (cuando) der.append(el("span", "cuando", cuando));
-    const r = circuito(c);
-    if (r.quien && r.grupo === "algo") der.append(el("span", "sub", r.quien));
-    const ci = controlInvoice(c);
-    if (ci) der.append(el("span", "sub " + (ci.mal ? "inv-mal" : "inv-bien"), ci.texto));
-    else if (!c.cerrada) der.append(el("span", "sub", "Sin invoice cargado"));
-    li.append(izq, der);
-    return li;
-  }
-
-  function renderCamino() {
-    $("contenido").classList.remove("contenido-car");
-    const ts = tokens($("q").value);
-    const base = Object.entries(datos.articulos).filter(([, v]) => v.en_camino > EPS).map(([cod, v]) => ({ cod, ...v }))
-      .filter(x => !ts.length || ts.every(t => norm([x.cod, desc(x.cod), ...x.carpetas_en_camino.map(c => c.corto + " " + c.proveedor)].join(" ")).includes(t)))
-      .sort((a, b) => (desc(a.cod) || a.cod).localeCompare(desc(b.cod) || b.cod, "es"));
-    dibujarFiltros(base);
-    const lista = base.filter(FILTROS.camino.find(x => x.id === filtro).f);
-    const col = $("col-lista");
-    $("detalle").replaceChildren();
-    if (!lista.length) { col.replaceChildren(el("p", "aviso", base.length ? "No hay artículos en este grupo." : "No hay nada en camino: ninguna carpeta abierta tiene mercadería pendiente.")); return; }
-    const frag = document.createDocumentFragment();
-    const cab = el("div", "resumen-fila");
-    const res = el("p", "resumen", lista.length === 1 ? "1 artículo en camino" : `${fmt.format(lista.length)} artículos en camino`);
-    const exp = HT.botonExportar(() => HT.exportar("En camino", [["Código"], ["Artículo"], ["Unidad"], ["Stock hoy (Central)", "numero"], ["En camino", "numero"], ["Carpetas"], ["Último precio", "numero"], ["Moneda"]],
-      lista.map(x => [x.cod, desc(x.cod), um(x.cod), stock.has(x.cod) ? Math.round(stock.get(x.cod) * 100) / 100 : null, x.en_camino,
-                      x.carpetas_en_camino.map(c => `${c.corto} (${num(c.falta)})`).join(", "), x.ultima_compra ? x.ultima_compra.precio : null, x.ultima_compra ? x.ultima_compra.moneda : ""])), "Excel");
-    exp.className = "boton-texto";
-    cab.append(res, exp);
-    frag.append(cab);
-    const tabla = el("table", "tabla camino-tabla"); const th = el("tr");
-    for (const [x, cl] of [["Artículo", ""], ["Stock hoy", "der"], ["Vienen", "der"], ["Carpetas", ""], ["Último precio", "der"]]) th.append(el("th", cl, x));
-    const thead = el("thead"); thead.append(th); const tb = el("tbody");
-    for (const x of lista) {
+    for (const r of faltan) {
       const tr = el("tr");
-      const art = el("td"); const l = el("a", "", desc(x.cod) || x.cod); l.href = "/buscar?art=" + encodeURIComponent(x.cod); l.style.fontWeight = "600";
-      art.append(l, el("div", "nota", x.cod)); art.lastChild.style.margin = "0";
-      const st = stock.get(x.cod);
-      const car = el("td");
-      for (const c of x.carpetas_en_camino) {
-        const chip = el("span", "car-chip"); const a = el("a", "", c.corto);
-        a.href = "/importaciones?ver=" + encodeURIComponent(c.id);
-        chip.append("Carpeta ", a, ` · ${num(c.falta)}${c.fecha ? " · " + fecha(c.fecha) : ""}`);
-        car.append(chip);
-      }
-      const pr = el("td", "der");
-      if (x.ultima_compra) pr.append(el("span", "moneda", x.ultima_compra.moneda || ""), fmtPrecio.format(x.ultima_compra.precio)); else pr.textContent = "—";
-      const mr = el("div", "m-resumen");
-      mr.append(`Hoy ${st === undefined ? "—" : num(st) + " " + um(x.cod)} · `, el("b", "", `vienen ${num(x.en_camino)} ${um(x.cod)}`),
-                x.ultima_compra ? ` · ${x.ultima_compra.moneda || ""} ${fmtPrecio.format(x.ultima_compra.precio)}` : "");
-      art.append(mr);
-      pr.classList.add("m-oculto");
-      tr.append(art, el("td", "der m-oculto", st === undefined ? "—" : `${num(st)} ${um(x.cod)}`), el("td", "der vienen m-oculto", `${num(x.en_camino)} ${um(x.cod)}`), car, pr);
-      tb.append(tr);
+      const art = el("td"); const l = el("a", "", r.codigo); l.href = "/buscar?art=" + encodeURIComponent(r.codigo);
+      art.append(l, el("span", "sub", desc(r.codigo)));
+      tr.append(art, td(num(r.pedido), "der"), td(fmtPrecio.format(r.precio), "der"), td(""), td(""), td(""),
+        td("Está en la carpeta y todavía no vino en ningún invoice", "nota-inv"));
+      trs.push(tr);
     }
-    tabla.append(thead, tb);
-    frag.append(tabla);
-    col.replaceChildren(frag);
+    s.append(tabla([["Artículo"], ["Cantidad", 1], ["Precio", 1], ["Total", 1], ["Posición"], ["Lote"], ["Control"]], trs));
+    const pie = el("p", "nota", "Leído con el reconocimiento de texto de Windows. Se compara con lo que hay hoy en Tango. Si algo no coincide, mirá el PDF antes de corregir Tango. ");
+    const exp = HT.botonExportar(() => HT.exportar(`Invoice - carpeta ${c.corto}`,
+      [["SAP"], ["Descripción"], ["Cantidad", "numero"], ["Unidad"], ["Precio", "numero"], ["Total", "numero"], ["PO"], ["Posición"], ["Origen"], ["Lote"], ["Invoice"], ["Control"]],
+      [...filas.map(fi => { const x = fi.invoice; return [fi.codigo, desc(fi.codigo) || x.descripcion, x.cantidad ?? "", x.unidad || "", x.precio ?? "", x.total ?? "", (x.pos || []).join(", "),
+        x.posicion || "", x.origen || "", (x.lotes || []).join(", "), (x.invoices || []).join(", "), [...fi.problemas, ...fi.notas].join(" · ") || ESTADO_FILA[fi.estado] || "Coincide"]; }),
+       ...faltan.map(r => [r.codigo, desc(r.codigo), r.pedido, "", r.precio, "", "", "", "", "", "", "Está en la carpeta y todavía no vino en ningún invoice"])]), "Exportar");
+    exp.className = "boton-texto"; pie.append(exp);
+    s.append(pie);
   }
 
-  HT.conectarBuscador($("q"), $("limpiar"), () => { if (vista === "carpetas") { elegida = null; $("contenido").classList.remove("viendo"); } render(); });
-  // Link con lo que hay que buscar (la busqueda global abre /importaciones?q=PROVEEDOR)
-  if (params.get("q")) { $("q").value = params.get("q"); $("limpiar").hidden = false; }
-  // Autocompletar: proveedores, carpetas y articulos
-  HT.autocompletar($("q"), () => !datos ? [] : datos.carpetas.flatMap(c => [
-    { g: "Proveedores", t: c.proveedor },
-    { g: "Carpetas", c: c.corto, t: c.proveedor, s: c.referencia || "", v: c.corto },
-    ...c.renglones.map(r => ({ g: "Artículos", c: r.codigo, t: desc(r.codigo) || r.codigo, v: r.codigo })),
-  ]));
+  // ---------------------------------------------------------------- eventos
+  HT.conectarBuscador($("q"), $("limpiar"), () => { q = $("q").value; render(); });
   $("actualizar").addEventListener("click", () => cargar(true));
-  window.addEventListener("popstate", () => {
-    if (location.hash === "#car") return;
-    $("contenido").classList.remove("viendo");
-    if (vista === "carpetas" && elegida) { elegida = null; history.replaceState(null, "", "/importaciones?vista=carpetas"); render(); }
-  });
-  if (location.hash === "#car") history.replaceState(null, "", location.pathname + location.search);
   render();
   cargar(false);
 })();

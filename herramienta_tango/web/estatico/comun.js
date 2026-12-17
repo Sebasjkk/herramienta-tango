@@ -73,11 +73,10 @@ window.HT = (() => {
     { id: "ajuste-stock", seccion: "inventario", titulo: "Ajuste de stock", href: "/ajuste-stock", icono: "ajuste" },
     { id: "recuento", seccion: "inventario", titulo: "Recuento", href: "/recuento", icono: "recuento" },
     { id: "duplicados", seccion: "inventario", titulo: "Duplicados", href: "/duplicados", icono: "buscar" },
-    { id: "envios", seccion: "importaciones", titulo: "Envíos", href: "/importaciones", icono: "avion" },
-    { id: "carpetas", seccion: "importaciones", titulo: "Carpetas", href: "/importaciones?vista=carpetas", icono: "barco" },
-    { id: "en-camino", seccion: "importaciones", titulo: "En camino", href: "/importaciones?vista=camino", icono: "camino" },
+    { id: "carpetas", seccion: "importaciones", titulo: "Carpetas", href: "/importaciones", icono: "barco" },
     { id: "costos", seccion: "importaciones", titulo: "Costos", href: "/costos", icono: "plata" },
     { id: "ordenes-compra", seccion: "importaciones", titulo: "Órdenes de compra", href: "/ordenes-compra", icono: "pedidos" },
+    { id: "generar-sap", seccion: "importaciones", titulo: "Generar SAP", href: "/generar-sap", icono: "codigos" },
     { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
     { id: "cambios-tango", seccion: "historial", titulo: "Cambios en Tango", href: "/cambios-tango", icono: "precios" },
   ];

@@ -46,3 +46,44 @@ class TestSaps(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVerificar(unittest.TestCase):
+    ARTS = [("1041234", "METCO 41C X 5 KG"), ("1041234A", "METCO 41C X 1 KG"), ("1041234C", "METCO 41C VIEJO"),
+            ("03000200", "Zinc 2.00 mm"), ("1050000", "Polvo X")]
+
+    def test_libre_se_usa_tal_cual(self):
+        r = saps.verificar(" 1099999 ", self.ARTS)
+        self.assertEqual((r["libre"], r["codigo"]), (True, "1099999"))
+
+    def test_ocupado_letra_siguiente_a_la_ultima(self):
+        r = saps.verificar("1041234", self.ARTS)
+        self.assertFalse(r["libre"])
+        self.assertEqual(r["codigo"], "1041234D")                   # no rellena la B
+        self.assertEqual(r["ocupado_por"]["codigo"], "1041234")
+        self.assertEqual([v["codigo"] for v in r["variantes"]], ["1041234", "1041234A", "1041234C"])
+
+    def test_primera_letra(self):
+        self.assertEqual(saps.verificar("1050000", self.ARTS)["codigo"], "1050000A")
+
+    def test_ceros_adelante_cuentan_como_el_mismo(self):
+        r = saps.verificar("3000200", self.ARTS)
+        self.assertEqual((r["libre"], r["codigo"], r["ocupado_por"]["codigo"]), (False, "3000200A", "03000200"))
+
+    def test_variante_escrita_usa_la_raiz(self):
+        self.assertEqual(saps.verificar("1041234a", self.ARTS)["codigo"], "1041234D")
+        self.assertTrue(saps.verificar("1041234B", self.ARTS)["libre"])   # el hueco se puede usar a mano
+
+    def test_sin_i_ni_o(self):
+        arts = [("77", "x")] + [("77" + l, "x") for l in "ABCDEFGH"]
+        self.assertEqual(saps.verificar("77", arts)["codigo"], "77J")
+
+    def test_descripcion_igual_avisa(self):
+        r = saps.verificar("1099999", self.ARTS, "Metco 41C x 5 kg")
+        self.assertEqual([p["codigo"] for p in r["parecidos"]], ["1041234"])
+
+    def test_largo(self):
+        with self.assertRaises(PedidoInvalido):
+            saps.verificar("123456789012345", [("123456789012345", "x")])
+        with self.assertRaises(PedidoInvalido):
+            saps.verificar("", [])

@@ -10,11 +10,11 @@ Hoy es **solo lectura**: no carga ni modifica nada en Tango.
 |---|---|---|
 | Inicio | Listo | Lo que hay que hacer hoy, caso por caso (cada uno abre su ficha): pedidos con la entrega pasada, pedidos para entregar esta semana, cotizaciones por vencer, remitos sin facturar, artículos para reponer, mezclas sin subir e importaciones en camino; abajo, lo abierto hace poco y los negativos |
 | Buscar artículo | Listo | Buscar (`/buscar`): catálogo completo con filtros y orden, vistos hace poco; ficha con stock por lote, movimientos (base), precios y cotizaciones |
-| Importaciones | Listo | Carpetas (`/importaciones`): pedido, llegado y faltante por artículo, total, despachos y partidas. En camino (`/importaciones?vista=camino`): todo lo que viene por artículo, con el stock de hoy y el último precio |
+| Importaciones | Listo | Carpetas (`/importaciones`): un tablero con una columna por etapa (pedida, en viaje, esperando despacho, despachada, para cerrar) armado con todo lo que tiene Tango de cada carpeta (embarques, comprobantes atados, despachos, partidas, gastos) y lo último de DHL; en cada carpeta, qué falta hacer, el control con los invoices del proveedor (varios por carpeta; cada renglón va a la carpeta de su PO; LB/KG; el PDF queda guardado) y la guía de DHL. Las etapas y avisos están en `tablero_importaciones.py` (también los usa Inicio); el control del invoice en `control_importaciones.py` (también lo usa Costos). Invoices reales anonimizados para las pruebas: `scripts/anonimizar_invoice.py` → `tests/invoices/` |
 | Clientes | Listo | Clientes (`/clientes`): lista de precios, precios especiales, pedidos, cotizaciones y direcciones de entrega |
 | Stock por partida | Listo | Stock |
 | Listas de precios | Ver y modificar | Precios |
-| Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango | Cotizaciones |
+| Cotizaciones | Ver, por estado, y reimprimir el PDF de Tango. «Para cargar en Tango»: las que se arman por fuera de Tango; **Subir PDF** lee la cotización hecha con el formato de Sianco (`cotizacion_pdf.py`, OCR de Windows) y **Escribir en Tango** tipea los renglones en la ventana Generación de cotizaciones de la PC donde está abierta la Herramienta (`robot_tango.py`; las teclas por renglón se ajustan en el mismo diálogo) | Cotizaciones |
 | Etiquetas de envío | Etiqueta 10 × 15 cm desde un remito (Zebra ZD220) | Etiquetas |
 | Faltantes de repuestos | Lo que un cliente pidió y no hay, atado a la cotización u OC del cliente y a la PO (carpeta de importación); importa la hoja «Faltantes Repuestos» del Inventario Metco y sugiere renglones de pedidos sin stock | Stock > Faltantes repuestos (`/faltantes`) |
 
@@ -81,6 +81,9 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `/api/stock/partidas` | Saldo por partida (artículo, depósito, lote, despacho, vencimiento, saldo) |
 | `/api/articulos` | Artículos (código, descripción, código de barras, NCM, usa partidas, punto de pedido...) |
 | `/api/importaciones` | Carpetas de importación (base, solo lectura) y, por artículo, lo que está en camino (pedido − nacionalizado en carpetas abiertas) y el historial de precios de compra |
+| `/api/importaciones/tablero` | Las carpetas por etapa (pedida, en viaje, esperando despacho, despachada, para cerrar) con lo que falta en cada una y los avisos para Inicio (`tablero_importaciones.py`) |
+| `/api/importaciones/para-costo?carpeta=` | Los renglones de cada invoice de la carpeta (cantidad y precio en la unidad de compra de Tango, posición y derechos), para empezar el cálculo en Costos |
+| `/api/importaciones/invoice/pdf?id=` | El PDF de un invoice cargado |
 | `POST /api/inventario/comparar` | Compara el Excel de inventario (Inventario_Metco, .xls o .xlsx) con el stock de Tango: diferencias contra Central, lo que no está en Tango, lo que solo está en Tango, y un Excel con todo. No modifica Tango |
 | `/api/pedidos/avance` | Cuánto se entregó de cada pedido pendiente: sin entregar, parcial o entregado, con porcentaje y lo que falta |
 | `/api/pedidos/<id>/remitos` | Remitos y devoluciones hechos contra el pedido (base, solo lectura; busca la columna que une remito y pedido en esa versión de Tango) |
@@ -97,13 +100,17 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 
 Cada vez que se sube un cambio a `main`, GitHub Actions corre las pruebas, arma el paquete en una máquina Windows (bajando el Python embebido oficial y verificando su firma), prueba que arranque, que cree los accesos directos y que se actualice solo, y lo publica en **Releases** con un número de versión nuevo.
 
-- Primera instalación: pestaña **Releases**, archivo `HerramientaSianco.zip`.
+- Primera instalación: pestaña **Releases**, archivo `InstalarHerramientaSianco.exe` (o `HerramientaSianco.zip`, para hacerlo a mano).
 - Para generar de nuevo sin cambiar código: **Actions** > "Generar paquete" > **Run workflow**.
 
 ## Instalarlo en la PC de la oficina
 
-1. Bajá `HerramientaSianco.zip` de la última versión. Antes de descomprimirlo: clic derecho > Propiedades > tildá **Desbloquear** > Aceptar (así Windows no avisa por cada archivo).
-2. Descomprimilo en `C:\` (queda `C:\HerramientaSianco`) y abrí **Herramienta Sianco.exe** (o **Abrir Herramienta Sianco**, si el antivirus bloquea el .exe). No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Sianco** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
+Funciona en **Windows 10 y 11**, de 64 o de 32 bits.
+
+1. Bajá `InstalarHerramientaSianco.exe` de la última versión y abrilo. Se descomprime solo en `C:\HerramientaSianco` (si Windows no deja escribir en `C:\`, en la carpeta del usuario) y abre el programa. No hace falta descomprimir ni desbloquear nada. Si Windows muestra **"Windows protegió su PC"**: **Más información** > **Ejecutar de todas formas** (pasa porque el instalador no está firmado). Si la Herramienta ya estaba instalada, el instalador solo la abre.
+   - En Windows de 32 bits (o Windows 10 en ARM) instala solo el Python oficial de 32 bits; el resto es igual.
+   - A mano, si el antivirus bloquea el instalador: bajá `HerramientaSianco.zip`, clic derecho > Propiedades > tildá **Desbloquear** > Aceptar, descomprimilo en `C:\` y abrí **Herramienta Sianco.exe** (o **Abrir Herramienta Sianco**). Este zip trae el Python de 64 bits.
+2. No aparece ninguna ventana negra: se abre la Herramienta en el navegador, y se crea el acceso directo **Herramienta Sianco** en el escritorio y en el menú Inicio. De ahí en adelante se abre desde ese acceso directo.
 3. La primera vez se abre **Configuración**, que pide dos datos y los prueba contra Tango antes de guardarlos:
    - **Dirección del servidor de Tango**: la que se ve en el navegador al abrir el Tango web (se puede pegar entera).
    - **Token de Tango**: en el Tango web, menú de usuario > Desarrollador > Generar > **Aceptar**.

@@ -720,7 +720,10 @@ def _sql_importaciones(q) -> dict:
         out["carpetas"] = q("SELECT c.*, p.NOM_PROVEE AS NOMBRE_PROVEEDOR FROM CPA65 c LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE")
     except ErrorSQL:
         out["carpetas"] = q("SELECT * FROM CPA65")
-    out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
+    try:     # todo el renglon: tambien embarcado, fechas prevista de puerto y de nacionalizacion, cerrado
+        out["renglones"] = q("SELECT * FROM CPA66")
+    except ErrorSQL:
+        out["renglones"] = q("SELECT ID_CARPETA, COD_ARTICU, CANT_PEDID, CANT_NACIO, CANT_FACTU, PREC_ORIG, CAN_EQUIVA FROM CPA66")
     out["despachos"] = q("SELECT DISTINCT ID_CARPETA, N_DESPACHO, N_PARTIDA, FECHA FROM STA08 WHERE ISNULL(ID_CARPETA, '') <> ''")
     try:     # embarques (CPA67) y a que carpeta van (CPA68: renglones del embarque)
         out["embarques"] = q("SELECT DISTINCT r.ID_CARPETA, e.ID_EMBARQU, e.CONOC_EMBA, e.BARCO, e.CONTENEDOR, e.FECHA_EMBA, "
@@ -732,6 +735,32 @@ def _sql_importaciones(q) -> dict:
         out["proveedores"] = q("SELECT COD_PROVEE, NOM_PROVEE FROM CPA01")
     except ErrorSQL:
         out["proveedores"] = []
+    # Lo demas de la carpeta (revisado con carpetas reales el 14/12/2026). Si algo falla, la carpeta
+    # se arma igual sin ese dato y queda el motivo en "errores".
+    out["errores"] = {}
+    extras = {
+        # cuanto de cada carpeta viaja en cada embarque (un embarque puede traer varias carpetas)
+        "embarque_renglones": "SELECT ID_CARPETA, ID_EMBARQU, SUM(CANTIDAD) AS CANTIDAD, SUM(CANT_NACIO) AS CANT_NACIO "
+                              "FROM CPA68 GROUP BY ID_CARPETA, ID_EMBARQU",
+        # comprobantes de compra atados a la carpeta (CPA77): la factura del proveedor y los gastos
+        "comprobantes": "SELECT f.ID_CARPETA, f.IMP_CARPET, f.TCOMP_IN_C, f.NCOMP_IN_C, c.T_COMP, c.N_COMP, c.FECHA_EMIS, "
+                        "c.COD_PROVEE, c.COD_GASTO, c.ESTADO, c.IMPORTE_TO, c.COTIZACION, c.DESPACHO, c.LEYENDA, p.NOM_PROVEE "
+                        "FROM CPA77 f LEFT JOIN CPA04 c ON c.TCOMP_IN_C = f.TCOMP_IN_C AND c.NCOMP_IN_C = f.NCOMP_IN_C "
+                        "LEFT JOIN CPA01 p ON p.COD_PROVEE = c.COD_PROVEE",
+        # gastos de importacion por tipo (CPA71 + CPA70) y lo que falta repartir entre las partidas
+        "gastos": "SELECT g.ID_CARPETA, g.COD_GASTO, t.DESC_GASTO, SUM(g.IMPORTE) AS IMPORTE, SUM(g.PEN_DISTRI) AS PENDIENTE "
+                  "FROM CPA71 g LEFT JOIN CPA70 t ON t.COD_GASTO = g.COD_GASTO GROUP BY g.ID_CARPETA, g.COD_GASTO, t.DESC_GASTO",
+        # cuanto entro y cuanto queda hoy de cada partida que creo un despacho
+        "saldos": "SELECT p.ID_CARPETA, s.N_PARTIDA, SUM(s.CANTIDAD) AS SALDO, SUM(s.CANT_DESPA) AS DESPACHADO, "
+                  "COUNT(DISTINCT s.COD_ARTICU) AS ARTICULOS FROM STA10 s JOIN STA08 p ON p.ID_STA08 = s.ID_STA08 "
+                  "WHERE ISNULL(p.ID_CARPETA, '') <> '' GROUP BY p.ID_CARPETA, s.N_PARTIDA",
+    }
+    for clave, sql in extras.items():
+        try:
+            out[clave] = q(sql)
+        except ErrorSQL as e:
+            out[clave] = []
+            out["errores"][clave] = str(e)
     return out
 VIGENCIA_IMPORTACIONES = 600
 
@@ -1139,6 +1168,314 @@ def aduana_carpeta(carpeta: int) -> dict:
     if es_servidor():
         return _aduana_local(carpeta)
     return _remoto("aduana", {"carpeta": int(carpeta)}, tiempo=140)
+
+
+# ------------------------------------------------------------------ radiografia de carpetas
+# Diagnostico (solo lectura) para rehacer Importaciones: todo lo que Tango tiene de unas
+# carpetas, tabla por tabla, mas las columnas de cada tabla. Cada tabla se lee aparte: si
+# una no existe o falla, queda el motivo y se sigue con las demas.
+TABLAS_IMPORTACION = ("CPA65", "CPA66", "CPA67", "CPA68", "CPA69", "CPA_EMBARQUE_CARPETA", "CPA70", "CPA71",
+                      "CPA72", "CPA74", "CPA75", "CPA77", "STA08", "STA10", "STA_ARTICULO_UNIDAD_COMPRA", "MEDIDA")
+MAX_RADIOGRAFIA = 6
+
+
+def _sql_radiografia(q, carpetas8: list[str]) -> dict:
+    out: dict = {"tablas": {}, "errores": {}}
+
+    def leer(nombre: str, sql: str) -> list[dict]:
+        try:
+            filas = q(sql)
+        except ErrorSQL as e:
+            out["errores"][nombre] = str(e)
+            filas = []
+        filas = filas if isinstance(filas, list) else ([filas] if filas else [])
+        out["tablas"][nombre] = filas
+        return filas
+
+    def en(valores) -> str:
+        vistos = sorted({_texto(v).strip() for v in valores if _texto(v).strip()})
+        return ",".join("'" + _E(v) + "'" for v in vistos)
+
+    nombres = ",".join("'" + t + "'" for t in TABLAS_IMPORTACION)
+    try:
+        cols = q("SELECT TABLE_NAME AS t, COLUMN_NAME AS c, DATA_TYPE AS tipo FROM INFORMATION_SCHEMA.COLUMNS "
+                 f"WHERE TABLE_NAME IN ({nombres}) ORDER BY TABLE_NAME, ORDINAL_POSITION")
+    except ErrorSQL as e:
+        out["errores"]["columnas"] = str(e)
+        cols = []
+    out["columnas"] = {}
+    for x in cols:
+        out["columnas"].setdefault(_texto(x.get("t")), []).append(f"{_texto(x.get('c'))} ({_texto(x.get('tipo'))})")
+
+    if carpetas8:
+        condicion = " OR ".join(f"RIGHT(RTRIM(ID_CARPETA), 8) = '{_E(c)}'" for c in carpetas8)
+    else:   # sin numeros: las ultimas carpetas cargadas
+        condicion = f"ID_CPA65 IN (SELECT TOP {MAX_RADIOGRAFIA} ID_CPA65 FROM CPA65 ORDER BY ID_CPA65 DESC)"
+    cab = leer("CPA65", f"SELECT * FROM CPA65 WHERE {condicion}")
+    ids = en(x.get("ID_CARPETA") for x in cab)
+    if not ids:
+        out["error"] = "No encontré esas carpetas."
+        return out
+    renglones = leer("CPA66", f"SELECT * FROM CPA66 WHERE ID_CARPETA IN ({ids})")
+    emb = leer("CPA68", f"SELECT * FROM CPA68 WHERE ID_CARPETA IN ({ids})")
+    emb += leer("CPA69", f"SELECT * FROM CPA69 WHERE ID_CARPETA IN ({ids})")
+    leer("CPA_EMBARQUE_CARPETA", f"SELECT * FROM CPA_EMBARQUE_CARPETA WHERE ID_CARPETA IN ({ids})")
+    embarques = en(x.get("ID_EMBARQU") for x in emb)
+    leer("CPA67", f"SELECT * FROM CPA67 WHERE ID_EMBARQU IN ({embarques})" if embarques else "SELECT * FROM CPA67 WHERE 1 = 0")
+    leer("CPA70", "SELECT * FROM CPA70")
+    gastos = leer("CPA71", f"SELECT * FROM CPA71 WHERE ID_CARPETA IN ({ids})")
+    distrib = en(x.get("ID_DISTRIB") for x in gastos)
+    leer("CPA74", f"SELECT * FROM CPA74 WHERE ID_DISTRIB IN ({distrib})" if distrib else "SELECT * FROM CPA74 WHERE 1 = 0")
+    leer("CPA72", f"SELECT * FROM CPA72 WHERE ID_CARPETA IN ({ids})")
+    facturas = leer("CPA75", f"SELECT * FROM CPA75 WHERE ID_CARPETA IN ({ids})")
+    comprob = leer("CPA77", f"SELECT * FROM CPA77 WHERE ID_CARPETA IN ({ids})")
+    # Comprobantes de compra (CPA04) de las facturas y gastos atados a las carpetas
+    nros = en(x.get(k) for x in facturas + comprob for k in ("NCOMP_IN_C", "N_COMP") if x.get(k) not in (None, ""))
+    if nros:
+        leer("CPA04", f"SELECT TOP 60 * FROM CPA04 WHERE CAST(NCOMP_IN_C AS varchar(30)) IN ({nros}) OR N_COMP IN ({nros})")
+    partidas = leer("STA08", f"SELECT * FROM STA08 WHERE ID_CARPETA IN ({ids})")
+    id08 = ",".join(sorted({str(int(x["ID_STA08"])) for x in partidas if str(x.get("ID_STA08") or "").isdigit()}))
+    if id08:
+        leer("STA10", f"SELECT TOP 300 * FROM STA10 WHERE ID_STA08 IN ({id08})")
+    arts = en(x.get("COD_ARTICU") for x in renglones)
+    if arts:
+        leer("STA_ARTICULO_UNIDAD_COMPRA", "SELECT u.*, a.COD_ARTICU FROM STA_ARTICULO_UNIDAD_COMPRA u "
+             f"JOIN STA11 a ON a.ID_STA11 = u.ID_STA11 WHERE a.COD_ARTICU IN ({arts})")
+    leer("MEDIDA", "SELECT * FROM MEDIDA")
+    return out
+
+
+def _radiografia_local(carpetas: list[int]) -> dict:
+    datos = _correr(_sql_radiografia, [f"{int(c):08d}" for c in carpetas])
+    datos["tablas"] = {t: [_sin_vacios(f) for f in filas] for t, filas in (datos.get("tablas") or {}).items()}
+    datos["filas"] = {t: len(filas) for t, filas in datos["tablas"].items()}
+    return datos
+
+
+def radiografia_carpetas(carpetas: list[int]) -> dict:
+    """Todo lo que Tango tiene de unas carpetas de importacion (o de las ultimas). Diagnostico."""
+    carpetas = [int(c) for c in carpetas]
+    if len(carpetas) > MAX_RADIOGRAFIA or any(not 0 < c < 10 ** 8 for c in carpetas):
+        raise ValueError(f"Poné hasta {MAX_RADIOGRAFIA} números de carpeta válidos, separados por coma.")
+    if es_servidor():
+        return _radiografia_local(carpetas)
+    return _remoto("radiografia", {"carpetas": ",".join(map(str, carpetas))}, tiempo=200)
+
+
+# ------------------------------------------------------------------ radiografia de Tango (configuracion)
+# Diagnostico (solo lectura) para adaptar Tango a la empresa: las tablas de configuracion enteras
+# (campos adicionales, listas, condiciones, talonarios, perfiles, cuentas...), cuanto se usa cada
+# cosa y que columnas de los maestros tienen datos. Por grupos, para que cada pedido tarde poco.
+# Solo consultas fijas; los nombres de tablas y columnas que salen de la base se validan antes de
+# armar un SELECT. Cada consulta se lee aparte: si una falla, queda el motivo y se sigue.
+MAX_FILAS_CONFIG = 3000
+MAX_TEXTO_CONFIG = 2000
+
+_ENTERAS = {
+    "campos": ("CAMPO", "CAMPOADICIONAL", "DOMINIO", "ITEMDOMINIO", "TABLA", "FILA_TABLA", "PROCESO", "TYP",
+               "XML_COMPONENTE"),
+    "ventas": ("GVA10", "GVA01", "RENGLON_CONDICION_VENTA", "GVA43", "GVA05", "GVA23", "GVA24", "TIPO_COMPROBANTE_GV",
+               "PERFIL_FACTURACION", "PERFIL_FACTURACION_USUARIO", "PERFIL_PEDIDO", "PERFIL_PEDIDO_USUARIO",
+               "PERFIL_REMITO", "TALONARIO_PERFIL_REMITO", "USUARIO_PERFIL_REMITO", "PERFIL_NOTA_CREDITO",
+               "USUARIO_PERFIL_NOTA_CREDITO", "PERFIL_MEDIO_PAGO", "MODELO_PEDIDO", "MODELO_PEDIDO_CLIENTE",
+               "ASIENTO_MODELO_GV", "GVA_AUDITORIA_BAJA_COMPROBANTES", "TIENDA"),
+    "compras": ("CPA70", "TIPO_GASTO_CP", "CONDICION_COMPRA", "RENGLON_CONDICION_COMPRA", "CONCEPTO_CP", "CPA14",
+                "CPA56", "CPA57", "TIPO_COMPROBANTE_CP", "TIPO_COMPROBANTE_TALONARIO_COMPRAS", "CPA_CAMPO_AUTORIZACION",
+                "CPA_CONCEPTO_AUTORIZACION", "CPA_PARAMETRO_CONCEPTO_AUTORIZACION_OC", "PARAMETRO_CP",
+                "ASIENTO_MODELO_CP", "CPA_AUDITORIA_BAJA_COMPROBANTE"),
+    "stock": ("STA22", "MEDIDA", "STA13", "STA03", "STA16", "STA17", "TIPO_UNIDAD"),
+    "tesoreria": ("SBA01", "SBA02", "SBA03", "SBA12", "SBA29", "SBA42", "SBA43", "TIPO_COMPROBANTE_SB",
+                  "MODELO_INGRESO_SB", "MODELO_INGRESO_SB_USUARIO", "PERFIL_CIERRE_CAJA", "FORMA_COBRO"),
+    "contabilidad": ("CUENTA", "EJERCICIO", "TIPO_ASIENTO", "PARAMETRO_CN", "MONEDA", "RUBRO_CN", "TIPO_AUXILIAR",
+                     "AUXILIAR", "REGLA_APROPIACION", "MODULO"),
+    "sistema": ("EMPRESA", "SUCURSAL", "AUDI_MAESTROAUDITORIA", "AUDI_REGISTROMAESTRO", "AUDI_CAMPOMAESTRO",
+                "FORMULARIO_GRAFICO", "TALONARIO_VENTAS_FORMULARIO_GRAFICO", "TN_MODULO"),
+}
+
+# Cuanto se usa cada cosa (agrupados, sin traer movimientos uno por uno)
+_USO = {
+    "ventas": {
+        "uso_listas_precios": "SELECT ID_GVA10, COUNT(*) AS PRECIOS FROM GVA17 GROUP BY ID_GVA10",
+        "uso_listas_facturas": "SELECT NRO_DE_LIS, COUNT(*) AS COMPROBANTES, MIN(FECHA_EMIS) AS PRIMERA, "
+                               "MAX(FECHA_EMIS) AS ULTIMA FROM GVA12 GROUP BY NRO_DE_LIS",
+        "uso_listas_clientes": "SELECT ID_GVA10, COUNT(*) AS CLIENTES FROM GVA14 GROUP BY ID_GVA10",
+        "uso_condiciones_facturas": "SELECT COND_VTA, COUNT(*) AS COMPROBANTES, MAX(FECHA_EMIS) AS ULTIMA "
+                                    "FROM GVA12 GROUP BY COND_VTA",
+        "uso_condiciones_clientes": "SELECT ID_GVA01, COUNT(*) AS CLIENTES FROM GVA14 GROUP BY ID_GVA01",
+        "uso_talonarios": "SELECT T_COMP, TALONARIO, COUNT(*) AS COMPROBANTES, MAX(FECHA_EMIS) AS ULTIMA "
+                          "FROM GVA12 GROUP BY T_COMP, TALONARIO",
+        "uso_vendedores": "SELECT COD_VENDED, COUNT(*) AS COMPROBANTES, MAX(FECHA_EMIS) AS ULTIMA FROM GVA12 GROUP BY COD_VENDED",
+        "uso_usuarios": "SELECT USUARIO_INGRESO, TERMINAL_INGRESO, COUNT(*) AS COMPROBANTES, MAX(FECHA_INGRESO) AS ULTIMA "
+                        "FROM GVA12 GROUP BY USUARIO_INGRESO, TERMINAL_INGRESO",
+        "uso_tipos_comprobante": "SELECT T_COMP, YEAR(FECHA_EMIS) AS ANIO, COUNT(*) AS COMPROBANTES FROM GVA12 "
+                                 "GROUP BY T_COMP, YEAR(FECHA_EMIS)",
+    },
+    "compras": {
+        "uso_gastos": "SELECT COD_GASTO, COUNT(*) AS COMPROBANTES, MAX(FECHA_EMIS) AS ULTIMA FROM CPA04 GROUP BY COD_GASTO",
+        "uso_condiciones": "SELECT COND_COMPR, COUNT(*) AS COMPROBANTES, MAX(FECHA_EMIS) AS ULTIMA FROM CPA04 GROUP BY COND_COMPR",
+        "uso_vencimientos": "SELECT YEAR(FECHA_EMIS) AS ANIO, COUNT(*) AS COMPROBANTES, SUM(CASE WHEN FECHA_VTO IS NULL "
+                            "OR FECHA_VTO < '1900-01-02' THEN 1 ELSE 0 END) AS SIN_VENCIMIENTO FROM CPA04 GROUP BY YEAR(FECHA_EMIS)",
+        "uso_usuarios": "SELECT USUARIO_INGRESO, TERMINAL_INGRESO, COUNT(*) AS COMPROBANTES, MAX(FECHA_INGRESO) AS ULTIMA "
+                        "FROM CPA04 GROUP BY USUARIO_INGRESO, TERMINAL_INGRESO",
+        "uso_tipos_comprobante": "SELECT T_COMP, YEAR(FECHA_EMIS) AS ANIO, COUNT(*) AS COMPROBANTES FROM CPA04 "
+                                 "GROUP BY T_COMP, YEAR(FECHA_EMIS)",
+        "uso_carpetas": "SELECT ESTADO_CAR, YEAR(FEC_APERT) AS ANIO, COUNT(*) AS CARPETAS FROM CPA65 GROUP BY ESTADO_CAR, YEAR(FEC_APERT)",
+    },
+    "stock": {
+        "uso_medidas": "SELECT ID_MEDIDA_STOCK, COUNT(*) AS ARTICULOS FROM STA11 GROUP BY ID_MEDIDA_STOCK",
+        "uso_depositos": "SELECT ID_STA22, COUNT(*) AS ARTICULOS, SUM(CASE WHEN CANT_STOCK <> 0 THEN 1 ELSE 0 END) "
+                         "AS CON_SALDO FROM STA19 GROUP BY ID_STA22",
+        "uso_tipos_comprobante": "SELECT T_COMP, YEAR(FECHA_MOV) AS ANIO, COUNT(*) AS COMPROBANTES FROM STA14 "
+                                 "GROUP BY T_COMP, YEAR(FECHA_MOV)",
+    },
+    "tesoreria": {
+        "uso_cuentas": "SELECT r.ID_SBA01, COUNT(*) AS RENGLONES, MAX(c.FECHA) AS ULTIMA FROM SBA05 r "
+                       "JOIN SBA04 c ON c.ID_SBA04 = r.ID_SBA04 GROUP BY r.ID_SBA01",
+        "uso_cuentas_sin_fecha": "SELECT ID_SBA01, COUNT(*) AS RENGLONES FROM SBA05 GROUP BY ID_SBA01",
+    },
+    "contabilidad": {
+        "uso_cuentas": "SELECT ID_CUENTA, COUNT(*) AS RENGLONES FROM RENGLON_ANALITICO_CN GROUP BY ID_CUENTA",
+    },
+    "sistema": {
+        "auditoria_ultimos": "SELECT TOP 300 * FROM AUDITORIA ORDER BY 1 DESC",
+    },
+}
+
+# Maestros y comprobantes: que columnas tienen datos (de ahi sale que campos se usan de verdad)
+_LLENADO = {
+    "maestros": ("STA11", "GVA14", "CPA01", "GVA23", "GVA24", "STA22", "SBA01"),
+    "comprobantes": ("GVA12", "GVA53", "GVA21", "GVA03", "CPA04", "CPA65", "CPA66", "STA14", "STA20", "SBA04"),
+}
+
+GRUPOS_RADIOGRAFIA_TANGO = {
+    "catalogo": "Todas las tablas (también las vacías: lo que Tango tiene y no se usa), vistas, procedimientos y triggers",
+    "campos": "Campos adicionales y dónde se usan",
+    "ventas": "Listas de precios, condiciones, talonarios, perfiles, comprobantes borrados y cuánto se usa cada uno",
+    "compras": "Conceptos de gasto, condiciones, talonarios, autorizaciones, comprobantes borrados y uso",
+    "stock": "Depósitos, unidades de medida, tipos de comprobante y uso",
+    "tesoreria": "Cuentas, tipos de comprobante, modelos de ingreso, cierre de caja y uso de cada cuenta",
+    "contabilidad": "Plan de cuentas, ejercicios, tipos de asiento, parámetros y uso de cada cuenta",
+    "sistema": "Empresa, sucursales, auditoría configurada y últimos cambios auditados, formularios",
+    "maestros": "Artículos, clientes, proveedores y demás: qué columnas tienen datos y en cuántos registros",
+    "comprobantes": "Comprobantes de venta, compra, stock y tesorería: qué columnas tienen datos",
+}
+
+_NOMBRE_SQL = re.compile(r"^[A-Za-z0-9_]{1,128}$")
+
+
+def _corto(v):
+    if isinstance(v, str) and len(v) > MAX_TEXTO_CONFIG:
+        return v[:MAX_TEXTO_CONFIG] + f"… ({len(v)} caracteres)"
+    return v
+
+
+def _condicion_lleno(columna: str, tipo: str) -> str:
+    c = f"[{columna}]"
+    tipo = (tipo or "").lower()
+    if tipo in ("char", "varchar", "nchar", "nvarchar", "text", "ntext"):
+        return f"LTRIM(RTRIM(CAST({c} AS nvarchar(4000)))) <> ''"
+    if tipo in ("int", "bigint", "smallint", "tinyint", "decimal", "numeric", "float", "real", "money", "smallmoney"):
+        return f"{c} <> 0"
+    if tipo in ("datetime", "smalldatetime", "date", "datetime2"):
+        return f"{c} > '1800-01-02'"
+    if tipo == "bit":
+        return f"{c} = 1"
+    if tipo == "xml":
+        return f"CAST({c} AS nvarchar(max)) LIKE '%<CA[_]%'"
+    return f"{c} IS NOT NULL"
+
+
+def _sql_radiografia_tango(q, grupo: str) -> dict:
+    out: dict = {"grupo": grupo, "tablas": {}, "errores": {}}
+
+    def leer(nombre: str, sql: str) -> list[dict]:
+        try:
+            filas = q(sql)
+        except ErrorSQL as e:
+            out["errores"][nombre] = str(e)
+            filas = []
+        filas = filas if isinstance(filas, list) else ([filas] if filas else [])
+        out["tablas"][nombre] = filas
+        return filas
+
+    if grupo == "catalogo":
+        leer("tablas", "SELECT t.name AS TABLA, SUM(p.rows) AS FILAS, MAX(c.n) AS COLUMNAS, MAX(t.create_date) AS CREADA, "
+                       "MAX(t.modify_date) AS MODIFICADA FROM sys.tables t JOIN sys.partitions p ON p.object_id = t.object_id "
+                       "AND p.index_id IN (0, 1) JOIN (SELECT object_id, COUNT(*) AS n FROM sys.columns GROUP BY object_id) c "
+                       "ON c.object_id = t.object_id GROUP BY t.name ORDER BY t.name")
+        leer("objetos", "SELECT o.type_desc AS TIPO, o.name AS NOMBRE, OBJECT_NAME(o.parent_object_id) AS TABLA, "
+                        "o.create_date AS CREADO, o.modify_date AS MODIFICADO FROM sys.objects o "
+                        "WHERE o.type IN ('V', 'P', 'FN', 'IF', 'TF', 'TR') ORDER BY o.type_desc, o.name")
+        leer("triggers_codigo", "SELECT TOP 300 OBJECT_NAME(t.object_id) AS TRIGGER_NOMBRE, OBJECT_NAME(t.parent_id) AS TABLA, "
+                                "t.is_disabled AS DESHABILITADO, m.definition AS CODIGO FROM sys.triggers t "
+                                "JOIN sys.sql_modules m ON m.object_id = t.object_id")
+        return out
+
+    for tabla in _ENTERAS.get(grupo, ()):
+        leer(tabla, f"SELECT TOP {MAX_FILAS_CONFIG} * FROM {tabla}")
+    for nombre, sql in _USO.get(grupo, {}).items():
+        leer(nombre, sql)
+
+    if grupo == "campos":
+        # Tablas con columna CAMPOS_ADICIONALES: cuantos registros tienen alguno cargado y ejemplos
+        cols = leer("tablas_con_campos", "SELECT c.TABLE_NAME AS TABLA FROM INFORMATION_SCHEMA.COLUMNS c "
+                    "JOIN INFORMATION_SCHEMA.TABLES x ON x.TABLE_NAME = c.TABLE_NAME AND x.TABLE_TYPE = 'BASE TABLE' "
+                    "WHERE c.COLUMN_NAME = 'CAMPOS_ADICIONALES' ORDER BY c.TABLE_NAME")
+        uso = []
+        for fila in cols:
+            t = _texto(fila.get("TABLA"))
+            if not _NOMBRE_SQL.match(t):
+                continue
+            cuenta = leer(f"uso:{t}", f"SELECT COUNT(*) AS TOTAL, SUM(CASE WHEN CAST(CAMPOS_ADICIONALES AS nvarchar(max)) "
+                                      f"LIKE '%<CA[_]%' THEN 1 ELSE 0 END) AS CON_DATOS FROM [{t}]")
+            out["tablas"].pop(f"uso:{t}", None)
+            if not cuenta or not cuenta[0].get("CON_DATOS"):
+                continue
+            ejemplos = leer(f"ej:{t}", f"SELECT TOP 3 CAST(CAMPOS_ADICIONALES AS nvarchar(max)) AS XML FROM [{t}] "
+                                       f"WHERE CAST(CAMPOS_ADICIONALES AS nvarchar(max)) LIKE '%<CA[_]%'")
+            out["tablas"].pop(f"ej:{t}", None)
+            uso.append({"TABLA": t, "TOTAL": cuenta[0].get("TOTAL"), "CON_DATOS": cuenta[0].get("CON_DATOS"),
+                        "EJEMPLOS": [_texto(e.get("XML")) for e in ejemplos]})
+        out["tablas"]["uso_campos_adicionales"] = uso
+
+    for tabla in _LLENADO.get(grupo, ()):
+        cols = leer(f"columnas:{tabla}", "SELECT COLUMN_NAME AS c, DATA_TYPE AS tipo FROM INFORMATION_SCHEMA.COLUMNS "
+                    f"WHERE TABLE_NAME = '{tabla}' ORDER BY ORDINAL_POSITION")
+        out["tablas"].pop(f"columnas:{tabla}", None)
+        cols = [x for x in cols if _NOMBRE_SQL.match(_texto(x.get("c"))) and
+                _texto(x.get("tipo")).lower() not in ("timestamp", "image", "varbinary", "binary")]
+        if not cols:
+            continue
+        sumas = ", ".join(f"SUM(CASE WHEN {_condicion_lleno(_texto(x.get('c')), _texto(x.get('tipo')))} "
+                          f"THEN 1 ELSE 0 END) AS c{i}" for i, x in enumerate(cols))
+        res = leer(f"llenado:{tabla}", f"SELECT COUNT(*) AS TOTAL, {sumas} FROM [{tabla}]")
+        out["tablas"].pop(f"llenado:{tabla}", None)
+        if not res:
+            continue
+        total = res[0].get("TOTAL") or 0
+        out["tablas"][tabla] = [{"COLUMNA": _texto(x.get("c")), "TIPO": _texto(x.get("tipo")),
+                                 "CON_DATOS": res[0].get(f"c{i}") or 0, "TOTAL": total} for i, x in enumerate(cols)]
+    return out
+
+
+def _radiografia_tango_local(grupo: str) -> dict:
+    datos = _correr(_sql_radiografia_tango, grupo)
+    # Sin vacios ni FILLER, pero los ceros y los "no" quedan: en configuracion tambien dicen algo
+    limpiar = lambda f: {k: _corto(v) for k, v in f.items() if v not in (None, "") and not str(k).startswith("FILLER")}
+    datos["tablas"] = {t: [limpiar(f) if isinstance(f, dict) else f for f in filas]
+                       for t, filas in (datos.get("tablas") or {}).items()}
+    datos["filas"] = {t: len(filas) for t, filas in datos["tablas"].items()}
+    return datos
+
+
+def radiografia_tango(grupo: str) -> dict:
+    """Configuracion de Tango y cuanto se usa cada cosa, por grupo (ver GRUPOS_RADIOGRAFIA_TANGO). Diagnostico."""
+    grupo = (grupo or "").strip().lower()
+    if grupo not in GRUPOS_RADIOGRAFIA_TANGO:
+        raise ValueError("Grupos: " + ", ".join(GRUPOS_RADIOGRAFIA_TANGO))
+    if es_servidor():
+        return _radiografia_tango_local(grupo)
+    return _remoto("radiografia_tango", {"grupo": grupo}, tiempo=900)
 
 
 # ------------------------------------------------------------------ cotizaciones nuevas (para precios automaticos)
@@ -1893,6 +2230,12 @@ def responder_remoto(ruta: str, qs: dict):
         return _cuenta_cliente_local(p("cli"))
     if ruta == "aduana":
         return _aduana_local(int(p("carpeta")))
+    if ruta == "radiografia":
+        return _radiografia_local([int(x) for x in p("carpetas").split(",") if x.strip()])
+    if ruta == "radiografia_tango":
+        if p("grupo") not in GRUPOS_RADIOGRAFIA_TANGO:
+            raise ValueError("Grupo desconocido.")
+        return _radiografia_tango_local(p("grupo"))
     if ruta == "id_factura":
         return _id_factura_local(p("t"), p("n"))
     if ruta == "diag_factura_remito":

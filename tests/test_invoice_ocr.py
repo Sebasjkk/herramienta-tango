@@ -82,9 +82,48 @@ class TestInvoice(unittest.TestCase):
         self.assertEqual(d["items"], [])
         self.assertIn("No encontré renglones", d["avisos"][0])
 
+    def test_po_del_renglon(self):
+        self.assertEqual((self.i["1001448"]["po"], self.i["1000299"]["po"]), ("0979", "0980"))
+        self.assertIsNone(self.d["po"])
+
     def test_no_es_pdf(self):
         with self.assertRaises(invoice_ocr.InvoiceIlegible):
             invoice_ocr.ocr_pdf(b"hola")
+
+
+class TestInvoiceReal(unittest.TestCase):
+    """Lo que se vio en invoices reales: PO en la cabecera, escaneo torcido, Total net price y recargos negativos."""
+    def test_po_de_la_cabecera_y_total_net_price(self):
+        d = invoice_ocr.armar({"paginas": [pagina([
+            [(.48, "Proforma invoice")],
+            [(.48, "Invoice Number"), (.7, "Date")],
+            [(.48, "99351191"), (.7, "09.12.2026")],
+            [(.1, "Heredia 478"), (.48, "Your Reference no."), (.7, "Date")],
+            [(.1, "1427 BUENOS AIRES"), (.48, "PO 981"), (.7, "26.11.2026")],
+            [(.07, "3"), (.11, "1030506 (Plant 3004)"), (.28, "Metco Aluminum 1100 15ga 50lb (C)")],
+            [(.11, "Origin / Tariff no."), (.28, "DE / 7605290000")],
+            [(.28, "Total item price"), (.57, "300 LB"), (.71, "4.44"), (.83, "1,332.00")],
+            [(.28, "Titanium Surcharge"), (.57, "300 LB"), (.71, "-0.09"), (.83, "-27.00")],
+            [(.28, "Net price"), (.57, "300 LB"), (.71, "4.35"), (.83, "1,305.00")],
+            [(.28, "Import Tariff 8,000 %"), (.83, "104.40")],
+            [(.28, "Total net price"), (.57, "300 LB"), (.71, "4.70"), (.83, "1,409.40")],
+            [(.06, "Total items"), (.81, "1,409.40")],
+        ])]})
+        x = d["items"][0]
+        self.assertEqual((d["po"], x["po"], x["precio"], x["total"], d["avisos"]), ("981", "981", 4.70, 1409.40, []))
+        self.assertEqual([r["total"] for r in x["recargos"]], [-27.0, 104.40])
+
+    def test_escaneo_torcido(self):
+        # la pagina baja 1 px cada 100 hacia la derecha: el total queda 16 px mas abajo que su etiqueta
+        p = pagina([
+            [(.48, "Invoice Number")], [(.48, "99349906"), (.7, "20.11.2026")],
+            [(.11, "1001448 (Plant 3004)"), (.28, "7GH Regulator")],
+            [(.28, "Total item price"), (.57, "2 PC"), (.71, "10.00"), (.83, "20.00")],
+            [(.11, "Batch"), (.28, "30777")],
+            [(.06, "Total items"), (.81, "20.00")]])
+        p["palabras"] = [[x, y + x // 100, t] for x, y, t in p["palabras"]]
+        d = invoice_ocr.armar({"paginas": [p]})
+        self.assertEqual((d["total"], d["items"][0]["total"], d["items"][0]["lote"]), (20.0, 20.0, "30777"))
 
 
 class TestGuardados(unittest.TestCase):
@@ -102,14 +141,38 @@ class TestGuardados(unittest.TestCase):
 
     def test_guardar_leer_y_borrar(self):
         self.assertEqual(invoice_ocr.guardados(), {})
-        d = invoice_ocr.guardar("0000100001037", {"numero": "99349906", "items": [{"sap": "1001448"}]}, "invoice.pdf")
-        self.assertEqual((d["archivo"], d["numero"]), ("invoice.pdf", "99349906"))
-        self.assertEqual(list(invoice_ocr.guardados()), ["0000100001037"])
-        invoice_ocr.guardar("0000100001037", {"numero": "2", "items": []}, "otro.pdf")     # otro invoice: reemplaza
-        self.assertEqual(invoice_ocr.guardados()["0000100001037"]["numero"], "2")
+        d = invoice_ocr.guardar("0000100001037", {"numero": "99349906", "items": [{"sap": "1001448"}]}, "invoice.pdf",
+                                "ana", pdf=b"%PDF-1", ocr={"paginas": []})
+        self.assertEqual((d["archivo"], d["numero"], d["cargado_por"], d["reemplazo"]), ("invoice.pdf", "99349906", "ana", False))
+        self.assertEqual(invoice_ocr.pdf(d["id"]), ("invoice.pdf", b"%PDF-1"))
+        # otro invoice: se suma (un pedido que viene en dos embarques)
+        e = invoice_ocr.guardar("0000100001037", {"numero": "2", "items": []}, "otro.pdf")
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["99349906", "2"])
+        # el mismo numero otra vez: reemplaza al anterior y borra su PDF
+        f = invoice_ocr.guardar("0000100001037", {"numero": "099349906", "items": []}, "de nuevo.pdf")
+        self.assertTrue(f["reemplazo"])
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["2", "099349906"])
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf(d["id"])
+        # el mismo invoice en otra carpeta: se guarda y avisa
+        g = invoice_ocr.guardar("0000100001040", {"numero": "2", "items": []}, "x.pdf")
+        self.assertEqual(g["otras_carpetas"], ["0000100001037"])
+        self.assertTrue(invoice_ocr.borrar("0000100001037", e["id"]))
+        self.assertEqual([x["numero"] for x in invoice_ocr.guardados()["0000100001037"]], ["099349906"])
         self.assertTrue(invoice_ocr.borrar("0000100001037"))
         self.assertFalse(invoice_ocr.borrar("0000100001037"))
-        self.assertEqual(invoice_ocr.guardados(), {})
+        self.assertEqual(list(invoice_ocr.guardados()), ["0000100001040"])
+
+    def test_formato_viejo_un_invoice_por_carpeta(self):
+        from herramienta_tango import config
+        import json
+        (config.CARPETA / "invoices.json").write_text(json.dumps({"0000100001037": {"numero": "1", "items": []}}), encoding="utf-8")
+        g = invoice_ocr.guardados()
+        self.assertEqual((g["0000100001037"][0]["numero"], g["0000100001037"][0]["id"]), ("1", "v1-1"))
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf("v1-1")
+        with self.assertRaises(FileNotFoundError):
+            invoice_ocr.pdf("../config")
 
     def test_sin_carpeta(self):
         with self.assertRaises(ValueError):

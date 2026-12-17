@@ -128,8 +128,8 @@
   // ---------------------------------------------------------------- bloques
   // Cada tema carga por separado; si una consulta falla, los demas se ven igual.
   // Un bloque: { tit, urgente, nota, filas: [{ cod, tit, sub, der, derSub, tono, href }], total, todos: { texto, href } }
-  const TEMAS = ["atr", "ent", "cot", "rem", "rep", "mez", "imp", "neg"];
-  const NOMBRES = { atr: "pedidos", ent: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", neg: "stock" };
+  const TEMAS = ["atr", "ent", "cot", "rem", "rep", "mez", "impa", "imp", "neg"];
+  const NOMBRES = { atr: "pedidos", ent: "pedidos", cot: "cotizaciones", rem: "remitos", rep: "stock", mez: "mezclas", imp: "importaciones", impa: "importaciones", neg: "stock" };
   const estado = new Map();       // id -> bloque | null (nada pendiente) | "falla"
   let primeraVez = true;
 
@@ -292,12 +292,30 @@
         filas: abiertas.map(c => { const n = c.renglones.filter(r => r.falta > EPS).length;
           return { cod: c.corto, tit: c.proveedor || "", sub: c.fecha ? "Abierta el " + new Date(c.fecha + "T00:00:00").toLocaleDateString("es-AR") : "",
             der: `${fmt.format(n)} ${plural(n, "artículo", "artículos")}`, derSub: "por llegar", href: "/importaciones?ver=" + encodeURIComponent(c.id) }; }),
-        todos: { texto: "las {n} carpetas", lugar: "En camino", href: "/importaciones?vista=camino" } } : null);
+        todos: { texto: "las {n} carpetas", lugar: "Importaciones", href: "/importaciones" } } : null);
     };
     try {
       const d = await pedir("/api/importaciones", forzar, { previo: pintar });
       pintar(d); return d;
     } catch { poner("imp", "falla"); }
+  }
+
+  // ---------------------------------------------------------------- importaciones: lo que hay que hacer
+  // Lo calcula el servidor (tablero_importaciones.py): esperando despacho, despacho sin partida,
+  // diferencias con el invoice y carpetas para cerrar sin costo. Cada aviso es un renglon.
+  async function importacionesAvisos(forzar) {
+    const pintar = d => {
+      const av = (d.datos && d.datos.avisos) || [];
+      poner("impa", av.length ? { tit: "Importaciones para hacer", urgente: av.some(a => a.urgente),
+        total: av.reduce((t, a) => t + (a.n || 1), 0),
+        filas: av.map(a => ({ tit: a.titulo, sub: a.sub, der: a.n > 1 ? fmt.format(a.n) : "", derSub: a.n > 1 ? "carpetas" : "",
+          tono: a.urgente ? "t-mal" : "", href: a.href })),
+        todos: { texto: "Importaciones", lugar: "Importaciones", href: "/importaciones" } } : null);
+    };
+    try {
+      const d = await pedir("/api/importaciones/tablero", forzar, { previo: pintar });
+      pintar(d); return d;
+    } catch { poner("impa", "falla"); }
   }
 
   // ---------------------------------------------------------------- abiertos hace poco (de este equipo)
@@ -329,7 +347,7 @@
     cargando = true; guardadoMasViejo = null;
     abiertos();
     const r = (await Promise.all([pedidos(forzar), cotizaciones(forzar), remitosSinFacturar(forzar), stock(forzar),
-                                  mezclas(), importaciones(forzar)])).filter(Boolean);
+                                  mezclas(), importaciones(forzar), importacionesAvisos(forzar)])).filter(Boolean);
     cargando = false;
     $("datos").textContent = r.length ? textoDatos(r.sort((a, b) => a.actualizado.localeCompare(b.actualizado))[0])
       : guardadoMasViejo ? textoDatos(guardadoMasViejo).replace("actualizando…", "sin conexión con Tango") : "Sin datos de Tango";

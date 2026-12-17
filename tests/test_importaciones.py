@@ -17,8 +17,9 @@ DATOS = {
          "MON_CTE": False, "COTIZACION": 1600},
     ],
     "renglones": [
-        # carpeta cerrada: no cuenta como en camino aunque le falte algo
-        {"ID_CARPETA": "0000100000979", "COD_ARTICU": "1020646", "CANT_PEDID": 1100, "CANT_NACIO": 1094, "CANT_FACTU": 1100, "PREC_ORIG": 17.84, "CAN_EQUIVA": 1},
+        # renglon cerrado en Tango: no cuenta como en camino aunque le falte algo
+        {"ID_CARPETA": "0000100000979", "COD_ARTICU": "1020646", "CANT_PEDID": 1100, "CANT_NACIO": 1094, "CANT_FACTU": 1100, "PREC_ORIG": 17.84, "CAN_EQUIVA": 1,
+         "CERRADO": True},
         {"ID_CARPETA": "0000100000981", "COD_ARTICU": "1020646", "CANT_PEDID": 500, "CANT_NACIO": 0, "CANT_FACTU": 0, "PREC_ORIG": 18.5, "CAN_EQUIVA": 1},
         # comprado en libras, stock en kilos: equivalencia 0,45359237 kg por lb
         {"ID_CARPETA": "0000100000981", "COD_ARTICU": "1000125", "CANT_PEDID": 110, "CANT_NACIO": 55, "CANT_FACTU": 110, "PREC_ORIG": 34.28, "CAN_EQUIVA": 0.45359237},
@@ -89,7 +90,7 @@ class TestImportaciones(unittest.TestCase):
         self.assertEqual((car["970"]["fecha"], car["970"]["vigencia"], car["970"]["estado_texto"], car["970"]["cerrada"]),
                          ("2026-01-19", "2026-07-19", "Abierta", False))
         self.assertEqual((car["52032"]["estado_texto"], car["52032"]["cerrada"]), ("Vigente", False))
-        self.assertEqual((car["20162311"]["estado_texto"], car["20162311"]["cerrada"], car["20162311"]["moneda"]), ("Cerrada", True, "Otra"))
+        self.assertEqual((car["20162311"]["estado_texto"], car["20162311"]["cerrada"], car["20162311"]["moneda"]), ("Cumplida", False, "Otra"))
         self.assertEqual((car["970"]["moneda"], car["999"]["moneda"]), ("US$", "$"))
         self.assertEqual(car["970"]["cotizacion"], 1400.5)
         self.assertEqual(car["970"]["referencia"], "PO 1")
@@ -140,6 +141,20 @@ class TestImportaciones(unittest.TestCase):
         for palabra in ("INSERT", "UPDATE ", "DELETE", "DROP"):
             self.assertNotIn(palabra, script.upper())
         self.assertIn("1020646", r["articulos"])
+
+    def test_lo_demas_de_la_carpeta_no_frena_si_falla(self):
+        base_tango._cache.clear()
+        b = BaseFalsa([("FROM CPA65", DATOS["carpetas"]), ("FROM CPA66", DATOS["renglones"]),
+                       ("FROM CPA77", base_tango.ErrorSQL("Invalid object name 'CPA77'")),
+                       ("FROM CPA71", [{"ID_CARPETA": "0000100000979", "COD_GASTO": "DES", "DESC_GASTO": "Gastos de Despacho", "IMPORTE": 7.92, "PENDIENTE": 0}])])
+        with mock.patch.object(base_tango.sys, "platform", "win32"), \
+             mock.patch.object(base_tango, "es_servidor", return_value=True), b.parche():
+            r = base_tango.importaciones_datos()
+        self.assertIn("CPA77", r["errores"]["comprobantes"])
+        self.assertIn("GROUP BY ID_CARPETA, ID_EMBARQU", b.todo)
+        car = {c["corto"]: c for c in r["carpetas"]}
+        self.assertEqual(car["979"]["gastos"][0]["importe"], 7.92)
+        self.assertEqual(car["979"]["comprobantes"], [])
 
 
 if __name__ == "__main__":

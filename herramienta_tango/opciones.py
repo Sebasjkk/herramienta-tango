@@ -15,7 +15,16 @@ OPCIONES = {
     # Cerrar y eliminar pedidos por la API: requieren la "API de Transacciones Tango Ventas",
     # que la licencia de Sianco no incluye (eliminar 19/11/2026, cerrar 26/11/2026). Se activa si se compra.
     "pedidos_eliminar": False,
+    # Robot que escribe la cotizacion en Tango (robot_tango.py): el separador decimal que espera Tango y la
+    # pausa entre renglones. (Ya no cuenta Enter: reconoce cada campo de la pantalla, 14/12/2026.)
+    "robot_decimal": ".",
+    "robot_pausa_ms": 500,
+    # Talonario de cotizaciones que el robot pone despues de tocar Agregar (Tango lo deja en 0). 0 = no lo toca.
+    "robot_talonario": 128,
 }
+
+# Valores por defecto que se corrigieron (si alguien los guardo tal cual, se reemplazan por el nuevo)
+VIEJOS_DEFECTOS: dict[str, set] = {}
 
 _lock = threading.Lock()
 
@@ -29,6 +38,9 @@ def leer() -> dict:
         guardadas = json.loads(_ruta().read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         guardadas = {}
+    for k, viejos in VIEJOS_DEFECTOS.items():       # si se guardo el valor por defecto de antes, vale el nuevo
+        if guardadas.get(k) in viejos:
+            guardadas.pop(k)
     return {k: guardadas.get(k, v) for k, v in OPCIONES.items()}
 
 

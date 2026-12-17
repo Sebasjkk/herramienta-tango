@@ -125,6 +125,16 @@
   .lienzo-ed [contenteditable]:focus { outline-style: solid; }
   .manual-et { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 8px; font-size: .88rem; }
 
+  /* Estado de la Zebra (arriba y al lado de Imprimir) */
+  .zebra { display: inline-flex; align-items: center; gap: 7px; font-size: .84rem; font-weight: 600; padding: 3px 11px 3px 9px;
+    border-radius: 999px; border: 1px solid var(--linea); color: var(--plomo); background: transparent; cursor: pointer; font-family: inherit; }
+  .zebra::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+  .zebra.lista { color: var(--verde); background: var(--verde-suave); }
+  .zebra.imprimiendo { color: var(--azul); background: var(--azul-suave); }
+  .zebra.atencion { color: var(--ambar); background: var(--ambar-suave); border-color: var(--ambar-borde); }
+  .zebra.desconectada, .zebra.sin_instalar { color: var(--oxido); background: var(--oxido-suave); border-color: var(--oxido-borde); }
+  .zebra-mas { font-size: .82rem; color: var(--ambar); margin: 4px 0 0; }
+
   #impresion { display: none; }
   @media print {
     html, body { background: #fff !important; margin: 0; }
@@ -145,7 +155,7 @@
       <header class="cabecera">
         <div class="cabecera-sup">
           <h1>Etiquetas de envío</h1>
-          <div class="datos"><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
+          <div class="datos"><button type="button" class="zebra" id="zebra" title="Estado de la Zebra de etiquetas (tocá para actualizar)" hidden></button><span id="estado">Consultando Tango…</span><button type="button" class="boton-texto" id="actualizar">Actualizar</button></div>
         </div>
       </header>
       <div class="contenido-et">
@@ -175,25 +185,28 @@
   const REMITENTE = ["SIANCO S.A.", "Heredia 478 – C.A.B.A."];
   // Datos de la empresa del diseño Sianco (tal cual las etiquetas de alambres)
   const EMPRESA = ["Heredia 478 - CABA", "1427 - Tel: 11 4555-3393", "www.sianco.com.ar", "Email: ventas@sianco.com.ar"];
-  // Tamaño del papel. 20 x 20 cm es la Zebra nueva; 10 x 15 cm la ZD220.
+  // Tamaño del papel. 10 x 20 cm es la ZD230 (rollo de 10 cm, etiqueta de 20 cm de largo): el diseño
+  // apaisado se arma a 20 x 10 cm y se imprime girado 90°. 20 x 20 cm es la Zebra grande.
   const TAMANOS = {
+    "10x20": { ancho: 100, alto: 200, clase: "", texto: "10 × 20 cm (ZD230, girada)", escala: 1, rot: true },
     "20x20": { ancho: 200, alto: 200, clase: "t20", texto: "20 × 20 cm", escala: 1.7 },
     "15x10": { ancho: 150, alto: 100, clase: "", texto: "10 × 15 cm (horizontal)", escala: 1 },
     "otro": { texto: "Otra medida" },
   };
   const MIN_MM = 25, MAX_MM = 300;
-  let tamano = "20x20";
+  let tamano = "10x20";
   let medida = { ancho: 100, alto: 150 };
   try {
-    tamano = localStorage.getItem("ht_etiqueta_tamano") || "20x20";
+    tamano = localStorage.getItem("ht_etiqueta_tamano") || "10x20";
     const m = JSON.parse(localStorage.getItem("ht_etiqueta_medida") || "null");
     if (m && m.ancho >= MIN_MM && m.alto >= MIN_MM && m.ancho <= MAX_MM && m.alto <= MAX_MM) medida = m;
   } catch {}
-  if (!TAMANOS[tamano]) tamano = "20x20";
+  if (!TAMANOS[tamano]) tamano = "10x20";
   // Tamaño en uso. Una medida propia se arma con el diseño del tamaño mas parecido (cuadrado o
   // apaisado), al ancho de ese diseño, y se escala para llenar el papel: el armado se adapta a la
   // proporcion y las letras crecen o se achican con la etiqueta.
   function T() {
+    if (tamano !== "otro" && TAMANOS[tamano].rot) { const x = TAMANOS[tamano]; return { ...x, base: TAMANOS["15x10"].ancho }; }
     if (tamano !== "otro") { const x = TAMANOS[tamano]; return { ...x, base: x.ancho, k: 1 }; }
     const { ancho, alto } = medida;
     const ref = alto / ancho >= 0.85 ? TAMANOS["20x20"] : TAMANOS["15x10"];
@@ -205,10 +218,20 @@
     $("estilo-pagina").textContent = `@media print { @page { size: ${t.ancho}mm ${t.alto}mm; margin: 0; } #impresion .hoja { width: ${t.ancho}mm; height: ${t.alto - 4}mm; } }`;
     $("pie-tamano").textContent = `La etiqueta mide ${t.texto}. Al imprimir, elegí la Zebra; en sus preferencias tiene que estar el papel de ${t.ancho} × ${t.alto} mm.`;
   }
-  // La etiqueta dentro de su hoja: alto_mm es el alto disponible del papel
-  function enHoja(e, alto_mm) {
+  // La etiqueta dentro de su hoja: alto_mm es el alto disponible del papel.
+  // Girada (rot): la etiqueta apaisada ocupa el largo del papel (alto_mm) por su ancho; con girar=false
+  // se arma derecha (para editarla) y la hoja va acostada.
+  function enHoja(e, alto_mm, girar = true) {
     const t = T();
     const h = el("div", "hoja");
+    if (t.rot) {
+      const k = alto_mm / t.base;
+      e.style.width = t.base + "mm";
+      e.style.height = (t.ancho / k) + "mm";
+      e.style.transform = girar ? `translateX(${t.ancho}mm) rotate(90deg) scale(${k})` : `scale(${k})`;
+      h.append(e);
+      return h;
+    }
     e.style.width = t.base + "mm";
     e.style.height = (alto_mm / t.k) + "mm";
     if (t.k !== 1) e.style.transform = `scale(${t.k})`;
@@ -396,6 +419,8 @@
     acc.append(imp, ed, el("span", "nota", ""));
     acc.lastChild.id = "cuantas";
     s4.append(acc);
+    const zm = el("p", "zebra-mas"); zm.id = "zebra-mas"; s4.append(zm);
+    dibujarZebra();
     t.append(s4);
     $("armado").replaceChildren(t);
     vista();
@@ -461,11 +486,13 @@
     const v = $("vista"); if (!v) return;
     const total = f.porBulto ? f.bultos : 1;
     const t = T();
-    const h = enHoja(etiqueta(1, total), t.alto);
-    h.style.width = t.ancho + "mm"; h.style.height = t.alto + "mm";
+    // girada: en pantalla se muestra derecha (acostada), al imprimir sale girada en el rollo
+    const h = enHoja(etiqueta(1, total), t.alto, false);
+    const pa = t.rot ? t.alto : t.ancho, pb = t.rot ? t.ancho : t.alto;
+    h.style.width = pa + "mm"; h.style.height = pb + "mm";
     v.replaceChildren(h);
     // Achicar la vista para que entre en la pantalla (1 mm ≈ 3,78 px)
-    const ancho = t.ancho * 3.7795, alto = t.alto * 3.7795;
+    const ancho = pa * 3.7795, alto = pb * 3.7795;
     const escala = Math.min(1, (v.clientWidth - 4) / ancho, alto > 600 ? 560 / alto : 1);
     h.style.transform = `scale(${escala})`;
     v.style.height = Math.ceil(alto * escala + 10) + "px";
@@ -483,8 +510,10 @@
   function editor() {
     const t = T();
     const total = f.porBulto ? f.bultos : 1;
-    const h = enHoja(etiqueta(1, total), t.alto);
-    h.style.width = t.ancho + "mm"; h.style.height = t.alto + "mm";
+    const h = enHoja(etiqueta(1, total), t.alto, false);
+    // girada: se edita derecha, con la hoja acostada
+    const pa = t.rot ? t.alto : t.ancho, pb = t.rot ? t.ancho : t.alto;
+    h.style.width = pa + "mm"; h.style.height = pb + "mm";
     const area = h.querySelector(".s-caja, .et-cuerpo");
     area.contentEditable = "true"; area.spellcheck = false;
     const lienzo = el("div", "lienzo-ed"); lienzo.append(h);
@@ -558,14 +587,45 @@
       d.append(acc);
     });
     // escalar la etiqueta para que entre en la ventana (ya abierta: se puede medir)
-    const ancho = t.ancho * 3.7795, alto = t.alto * 3.7795;
+    const ancho = pa * 3.7795, alto = pb * 3.7795;
     const esc = Math.min(1.4, (lienzo.clientWidth || dlg.clientWidth - 48) / ancho, (innerHeight - 280) / alto);
     h.style.transform = `scale(${esc})`;
     lienzo.style.width = Math.floor(ancho * esc) + "px"; lienzo.style.height = Math.ceil(alto * esc) + "px";
     area.focus();
   }
 
+  // --- Estado de la Zebra (GET /api/impresora: cola de Windows + la impresora por USB) ---
+  let zebra = null;
+  let zebraTimer = 0;
+  async function consultarZebra() {
+    clearTimeout(zebraTimer);
+    try { zebra = (await pedir("/api/impresora")).datos; }
+    catch { zebra = null; }
+    dibujarZebra();
+    // cada 8 s mientras se ve la pantalla; mas seguido si esta imprimiendo
+    if (!document.hidden) zebraTimer = setTimeout(consultarZebra, zebra && zebra.estado === "imprimiendo" ? 3000 : 8000);
+  }
+  function dibujarZebra() {
+    const b = $("zebra"), m = $("zebra-mas");
+    if (!zebra) { b.hidden = true; if (m) m.textContent = ""; return; }
+    b.hidden = false;
+    b.className = "zebra " + zebra.estado;
+    b.textContent = "Zebra: " + zebra.texto;
+    b.title = [zebra.impresora || "Zebra", ...zebra.avisos].join("\n") + "\n(tocá para actualizar)";
+    if (m) {
+      const otros = zebra.avisos.filter(a => a !== zebra.texto);
+      m.textContent = zebra.estado === "lista" || zebra.estado === "imprimiendo" ? "" :
+        "Zebra: " + [zebra.texto, ...otros].join(" · ");
+    }
+  }
+  $("zebra").addEventListener("click", consultarZebra);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) consultarZebra(); });
+  addEventListener("afterprint", () => setTimeout(consultarZebra, 1500));
+
   async function imprimir() {
+    await consultarZebra();
+    if (zebra && (zebra.estado === "atencion" || zebra.estado === "desconectada") &&
+        !confirm(`La Zebra: ${zebra.texto}.\n\n¿Imprimir igual?`)) return;
     const total = f.porBulto ? f.bultos : 1;
     const cont = $("impresion");
     cont.replaceChildren(...Array.from({ length: total }, (_, i) => enHoja(etiqueta(i + 1, total), T().alto - 4)));
@@ -584,6 +644,7 @@
   $("actualizar").addEventListener("click", () => cargar(true));
   aplicarTamano();
   cargar(false);
+  consultarZebra();
 })();
 </script>
 </body>

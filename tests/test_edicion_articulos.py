@@ -23,7 +23,7 @@ class Tango:
         self.ignorar, self.rechazar = ignorar, rechazar
 
     def listar(self, proceso, vista=""):
-        return [{"ID_STA11": 50, "COD_STA11": "METCO 8230     "}, {"ID_STA11": 50, "COD_STA11": "USADO"}]
+        return [{"ID_STA11": 50, "COD_STA11": "METCO 8230     "}, {"ID_STA11": 50, "COD_STA11": "USADO"}, {"ID_STA11": 51, "COD_STA11": "03000200"}]
 
     def obtener(self, proceso, id_):
         return dict(self.ficha) if id_ == 50 else None
@@ -120,6 +120,7 @@ class TestEdicionArticulos(unittest.TestCase):
         e = self.editor()
         base = {"COD_STA11": "NUEVO1", "MODELO": "METCO 8230", "DESCRIPCIO": "Nuevo"}
         for datos in ({**base, "COD_STA11": "usado"},        # ya existe
+                      {**base, "COD_STA11": "3000200"},      # = 03000200
                       {**base, "COD_STA11": ""}, {**base, "COD_STA11": "X" * 16}, {**base, "COD_STA11": "A B"},
                       {**base, "MODELO": ""}, {**base, "MODELO": "NOEXISTE"}, {**base, "DESCRIPCIO": ""},
                       {**base, "PERFIL": "V"}, None):

@@ -2,6 +2,46 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.7",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "Etiquetas de envío: el estado de la Zebra ya no se traba. Si la impresora no contesta, dice «La Zebra no contesta» en unos segundos y nunca muestra un estado viejo como si fuera el de ahora."
+      ]
+    },
+    {
+      "version": "4.5",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "«Escribir en Tango» ahora prepara la pantalla solo: con Generación de cotizaciones abierta en Tango, el robot la trae adelante, toca Agregar, pone el talonario y carga el cliente, las observaciones y los renglones. Ya no hace falta tocar Agregar a mano.",
+        "Si hay una cotización a medio cargar en Tango, el robot no la toca y avisa. Si Tango avisa que se supera el límite de crédito del cliente, sigue; ante cualquier otra pregunta de Tango se detiene y la muestra.",
+        "Ajustes del robot: nuevo «Talonario de cotizaciones» (128 por defecto), el que pone el robot después de tocar Agregar."
+      ]
+    },
+    {
+      "version": "4.4",
+      "fecha": "2026-12-16",
+      "cambios": [
+        "Etiquetas de envío: tamaño nuevo «10 × 20 cm (ZD230, girada)» para la Zebra ZD230. La etiqueta de Sianco se arma apaisada y sale girada en el rollo de 10 cm.",
+        "Etiquetas de envío: arriba se ve el estado de la Zebra de esa PC (lista, imprimiendo, en pausa, sin etiquetas, tapa abierta, desconectada). Si hay un problema, avisa antes de imprimir."
+      ]
+    },
+    {
+      "version": "4.3",
+      "fecha": "2026-12-14",
+      "cambios": [
+        "«Escribir en Tango» ya no cuenta Enter: el robot ve en qué campo de Tango está el cursor, escribe, lee lo que quedó y confirma que Tango encontró el cliente (que aparezca la razón social). Si algo no coincide se detiene y dice dónde quedó."
+      ]
+    },
+    {
+      "version": "4.0",
+      "fecha": "2026-12-14",
+      "cambios": [
+        "Cotizaciones → Para cargar en Tango: «Subir PDF» lee una cotización hecha fuera de Tango (con el formato de Sianco) y la deja armada: cliente, artículos por SAP (o por descripción si no lo tiene), cantidades, precios, moneda, vigencia y observaciones. Lo que no encuentra queda avisado para revisar.",
+        "«Escribir en Tango»: en la PC donde está Tango, después de tocar Agregar en Generación de cotizaciones, la Herramienta carga sola el cliente, las observaciones y los renglones. Una ventanita abajo a la derecha muestra el avance. Quien carga revisa y graba en Tango.",
+        "Si un artículo está dos veces en Tango (con y sin ceros adelante), se avisa para deshabilitar el que sobra en Duplicados."
+      ]
+    },
+    {
       "version": "3.37",
       "fecha": "2026-12-07",
       "cambios": [

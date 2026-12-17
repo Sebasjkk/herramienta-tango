@@ -49,8 +49,12 @@ de la empresa consulte Tango sin conocer su API:
     POST /api/duplicados/habilitar   {"id"}  lo deja como estaba
     POST /api/importaciones/invoice  {"carpeta", "nombre", "archivo": base64 del PDF del invoice} -> sus renglones (invoice_ocr.py,
                                      OCR de Windows); con carpeta queda guardado en el servidor
-    POST /api/importaciones/invoice/borrar  {"carpeta"} olvida el invoice de la carpeta
-    GET  /api/importaciones/invoices el invoice leido de cada carpeta
+    POST /api/importaciones/invoice/borrar  {"carpeta", "id"?} olvida un invoice de la carpeta (sin id, todos)
+    GET  /api/importaciones/invoices los invoices leidos de cada carpeta
+    GET  /api/importaciones/invoice/pdf?id=  el PDF de un invoice cargado
+    GET  /api/importaciones/tablero  las carpetas por etapa (pedida, en viaje, esperando despacho...) con lo
+                                     que falta en cada una (tablero_importaciones.py)
+    GET  /api/importaciones/para-costo?carpeta=ID  los renglones de cada invoice de la carpeta, listos para Costos
     POST /api/duplicados/excel       {"nombre", "archivo": base64 del Inventario Metco} -> codigos que se usan (columna SAP)
     POST /api/duplicados/excel/quitar  olvida el Excel cargado
     GET  /duplicados/ajuste.xlsx?quedan=a|b  los duplicados con stock en 0, para subir en Ajuste de stock
@@ -69,6 +73,10 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/<codigo>/cotizaciones   cotizaciones donde aparece (con cantidad y precio)
     GET /api/valorizacion            stock de Central valorizado en USD, renglon por renglon (base, solo lectura)
     GET /api/valorizacion/aduana?carpeta=N  diagnostico: comprobantes de Aduana de una carpeta y sus cuentas
+    GET /api/importaciones/radiografia?carpetas=N,M  diagnostico: todo lo que Tango tiene de esas carpetas
+                                     (sin numeros: las ultimas cargadas), tabla por tabla
+    GET /api/tango/radiografia?grupo=  diagnostico: configuracion de Tango y cuanto se usa cada cosa, por grupo
+                                     (sin grupo: la lista de grupos)
     GET /api/precio-sugerido?art=&cliente=  ventas del articulo, precio en la lista del cliente (solo lectura)
     GET /api/precio-sugerido/costo?art=     costo unitario en USD (valorizacion o ultima importacion)
     GET /valorizacion.xlsx           lo mismo en Excel
@@ -108,9 +116,11 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/articulos/<id>/campos   datos de la ficha del articulo que se pueden modificar
     POST /api/articulos/modificar    {"id": n, "cambios": {"COD_BARRA": "..."}}  copia en cambios_articulos.jsonl
     GET /api/articulos/nuevo?modelo=<id>  campos del alta (copia la configuracion del modelo)
+    GET /api/articulos/sap?codigo=&descripcion=  ¿el SAP esta libre? si no, SAP + letra (saps.verificar)
     GET /api/articulos/sap?familia=&medida=  SAP propuesto para un producto propio (saps.py); sin familia, las familias
     POST /api/articulos/crear        {"datos": {"COD_STA11": "...", "MODELO": "codigo", "DESCRIPCIO": "...", ...}}
     GET /api/clientes/<id>/envio     direcciones de entrega y contacto, para las etiquetas
+    GET /api/impresora               estado de la Zebra de etiquetas de esta PC (lista, pausa, sin etiquetas...)
     GET /api/clientes/cuenta?cod=    cuenta corriente (saldo, cheques, cupo, ventas, vencimientos) leida de la base
     GET /api/precios/cambios         registro de cambios hechos desde la herramienta
     GET /api/mezclas                 mezclas de polvos cargadas (historial)
@@ -136,6 +146,13 @@ dice quien hace el cambio y queda en el registro junto con la IP):
     POST /api/cotizaciones/para-cargar/cargada  {"id": n, "numero": "BA...", "id_tango": n|null}
     POST /api/cotizaciones/para-cargar/reabrir  {"id": n}
     POST /api/cotizaciones/para-cargar/borrar   {"id": n}
+    POST /api/cotizaciones/para-cargar/leer-pdf {"nombre", "archivo": base64 del PDF} -> la cotizacion hecha fuera de Tango,
+                                     armada para el formulario (cotizacion_pdf.py, OCR de Windows); no guarda nada
+    POST /api/robot/diagnostico      {} que ve Windows de la ventana de cotizaciones de Tango de ESTA PC (UI Automation y Win32),
+                                     para saber si el robot puede escribir campo por campo; solo lee
+    POST /api/robot/cotizacion       {"renglones": [{codigo, cantidad, precio, bonificacion}], "con_cliente", "cliente"} escribe el
+                                     cliente (desde Talonario) y los renglones en la
+                                     ventana de cotizaciones de Tango de ESTA PC (robot_tango.py); solo desde la misma PC
     POST /api/listas/eliminar        {"lista": id, "confirmar": "NOMBRE"}
 
 Con ?refrescar=1 se saltea la cache. Las respuestas tienen la forma
@@ -170,7 +187,9 @@ import binascii
 import json
 import logging
 import mimetypes
+import os
 import threading
+import re
 import urllib.parse
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, timedelta
@@ -209,6 +228,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/mezclas/crear", "/api/mezclas/subidas", "/api/mezclas/borrar",
              "/api/cotizaciones/para-cargar/guardar", "/api/cotizaciones/para-cargar/cargada",
              "/api/cotizaciones/para-cargar/reabrir", "/api/cotizaciones/para-cargar/borrar",
+             "/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion", "/api/robot/diagnostico",
              "/api/listas/importar/analizar", "/api/listas/importar/aplicar", "/api/listas/restaurar",
              "/api/pedidos/eliminar", "/api/pedidos/cerrar", "/api/pedidos/crear", "/api/clientes/modificar", "/api/clientes/crear",
              "/api/articulos/modificar", "/api/articulos/crear", "/api/opciones", "/api/dhl/clave", "/api/dhl/guia",
@@ -223,7 +243,7 @@ RUTAS_APP = {"/api/precios/cambiar", "/api/precios/agregar", "/api/precios/quita
              "/api/duplicados/deshabilitar", "/api/duplicados/habilitar", "/api/duplicados/excel", "/api/duplicados/excel/quitar",
              "/api/faltantes/guardar", "/api/faltantes/cerrar", "/api/faltantes/borrar", "/api/faltantes/importar",
              "/api/importaciones/invoice", "/api/importaciones/invoice/borrar"}
-RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/recuentos/plantilla", "/api/recuentos/referencia",
+RUTAS_ARCHIVO = {"/api/listas/importar/analizar", "/api/cotizaciones/para-cargar/leer-pdf", "/api/recuentos/plantilla", "/api/recuentos/referencia",
                  "/api/costos/importar", "/api/costos/guardar", "/api/costos/vista-previa",
                  # listas largas: un ajuste de stock de cientos de renglones pesa decenas de KB (no entra en MAX_CUERPO)
                  "/api/ajustes/crear", "/api/precios/ajuste", "/api/precios/ajuste/vista-previa", "/api/mezclas/crear"}
@@ -279,7 +299,14 @@ def _recuentos_en_otra_pc() -> tuple[str, int] | None:
 # desde cualquier otra PC se ve y se carga igual, reenviandole el pedido.
 RUTAS_DHL = {"/api/dhl", "/api/dhl/clave", "/api/dhl/guia"}
 # Los invoices de las carpetas se leen y se guardan en la PC del servidor (los ven todas)
-RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices"}
+RUTAS_INVOICE = {"/api/importaciones/invoice", "/api/importaciones/invoice/borrar", "/api/importaciones/invoices",
+                 "/api/importaciones/invoice/pdf", "/api/importaciones/para-costo",
+                 "/api/importaciones/tablero"}
+# Las cotizaciones para cargar viven en la Herramienta del servidor: desde cualquier PC se ven las mismas
+# (asi quien carga en Tango, en su PC, ve las que armo otro). El robot no: escribe en la PC donde se pide.
+RUTAS_PARA_CARGAR = {"/api/cotizaciones/para-cargar", "/api/cotizaciones/para-cargar/guardar",
+                     "/api/cotizaciones/para-cargar/cargada", "/api/cotizaciones/para-cargar/reabrir",
+                     "/api/cotizaciones/para-cargar/borrar", "/api/cotizaciones/para-cargar/leer-pdf"}
 
 
 def _a_json(valor) -> object:
@@ -330,6 +357,53 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         from .. import invoice_ocr
         return invoice_ocr.guardados(), time.time()
 
+    def unidades_stock() -> dict:
+        """codigo -> unidad de stock, para saber en que unidad compra Tango (si Tango no contesta, sin unidades)."""
+        try:
+            return {a.codigo: a.unidad for a in s().articulos()[0]}
+        except Exception as e:                      # el control anda igual, sin convertir unidades
+            log.warning("Importaciones: sin unidades de los artículos (%s)", e)
+            return {}
+
+    def _control(forzar: bool):
+        """Las carpetas con el control del invoice y lo cargado en Costos, y lo guardado de DHL."""
+        from .. import base_tango, control_importaciones, costos, dhl, invoice_ocr
+        try:
+            datos = base_tango.importaciones_datos(forzar)
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+        try:
+            calculos, error = costos.registro().todos(), False
+        except Exception as e:
+            log.warning("Importaciones: no se pudo leer Costos (%s)", e)
+            calculos, error = None, True
+        try:
+            seg = dhl.seguimiento(datos["carpetas"], solo_guardado=True)
+        except Exception as e:
+            log.warning("Importaciones: no se pudo leer lo guardado de DHL (%s)", e)
+            seg = None
+        control = control_importaciones.controlar(datos, invoice_ocr.guardados(), calculos, seg, unidades_stock(),
+                                                  costos_error=error)
+        control["errores"] = datos.get("errores") or {}
+        return control, seg
+
+    def importaciones_tablero(qs: dict, forzar: bool):
+        from .. import tablero_importaciones
+        control, seg = _control(forzar)
+        return tablero_importaciones.armar(control, seg), time.time()
+
+    def importaciones_para_costo(qs: dict, forzar: bool):
+        from .. import base_tango, control_importaciones, costos, invoice_ocr
+        carpeta = (qs.get("carpeta") or [""])[0].strip()
+        if not carpeta:
+            raise PedidoInvalido("Falta la carpeta.")
+        try:
+            datos = base_tango.importaciones_datos(forzar)
+            return control_importaciones.para_costo(datos, invoice_ocr.guardados(), carpeta, unidades_stock(),
+                                                    costos.registro().derechos_por_posicion()), time.time()
+        except (ValueError, base_tango.BaseNoDisponible) as e:
+            raise PedidoInvalido(str(e)) from None
+
     def servidor_tango(qs: dict, forzar: bool):
         """Lo que dice /api/estado la Herramienta del servidor de Tango, para verlo en Configuracion de otra PC."""
         import urllib.error
@@ -359,6 +433,31 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         from .. import base_tango
         try:
             return base_tango.valorizacion_datos(forzar), time.time()
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
+    def radiografia(qs: dict, forzar: bool):
+        from .. import base_tango
+        texto = (qs.get("carpetas") or qs.get("carpeta") or [""])[0]
+        partes = [x.strip() for x in re.split(r"[,; ]+", texto) if x.strip()]
+        if any(not x.isdigit() for x in partes):
+            raise PedidoInvalido("Poné los números de carpeta separados por coma, por ejemplo 979,980.")
+        try:
+            return base_tango.radiografia_carpetas([int(x) for x in partes]), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
+        except base_tango.BaseNoDisponible as e:
+            raise PedidoInvalido(str(e)) from None
+
+    def radiografia_tango(qs: dict, forzar: bool):
+        from .. import base_tango
+        grupo = (qs.get("grupo") or [""])[0].strip().lower()
+        if not grupo:
+            return {"grupos": base_tango.GRUPOS_RADIOGRAFIA_TANGO}, time.time()
+        try:
+            return base_tango.radiografia_tango(grupo), time.time()
+        except ValueError as e:
+            raise PedidoInvalido(str(e)) from None
         except base_tango.BaseNoDisponible as e:
             raise PedidoInvalido(str(e)) from None
 
@@ -524,13 +623,18 @@ def crear_rutas(contexto) -> dict[str, Callable[[dict, bool], tuple]]:
         "/api/precios/ajuste/estado": lambda qs, f: (s().editor.estado_ajuste(), time.time()),
         "/api/precios/automaticos": lambda qs, f: (_precios_auto(), time.time()),
         "/api/opciones": lambda qs, f: (opciones.leer(), time.time()),
+        "/api/impresora": lambda qs, f: (_estado_impresora(), time.time()),
         "/api/importaciones": importaciones,
         "/api/importaciones/dhl": importaciones_dhl,
         "/api/importaciones/invoices": invoices_guardados,
+        "/api/importaciones/tablero": importaciones_tablero,
+        "/api/importaciones/para-costo": importaciones_para_costo,
         "/api/dhl": estado_dhl,
         "/api/servidor-tango": servidor_tango,
         "/api/valorizacion": valorizacion,
         "/api/valorizacion/aduana": aduana,
+        "/api/importaciones/radiografia": radiografia,
+        "/api/tango/radiografia": radiografia_tango,
         "/api/precio-sugerido": precio_sugerido,
         "/api/precio-sugerido/costo": precio_sugerido_costo,
         "/api/clientes/cuenta": cuenta_cliente,
@@ -554,6 +658,12 @@ def _info_plantilla() -> dict | None:
     except DatoInvalido:
         return None
     return {"hoja": info["hoja"], "cargada": datetime.fromtimestamp(ruta_plantilla().stat().st_mtime).isoformat(timespec="seconds")}
+
+
+def _estado_impresora() -> dict:
+    """La Zebra de etiquetas de esta PC (cola de Windows + ~HS por USB; no imprime nada)."""
+    from .. import impresora_zebra
+    return impresora_zebra.estado()
 
 
 def _lista_recuentos() -> dict:
@@ -588,6 +698,8 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Mezclas marcadas como subidas a Tango", f"{n} {'mezcla' if n == 1 else 'mezclas'}", "/mezclas"
     if ruta == "/api/mezclas/borrar":
         return "stock", "Mezcla borrada", f"Mezcla {texto('id')}", "/mezclas"
+    if ruta in ("/api/cotizaciones/para-cargar/leer-pdf", "/api/robot/cotizacion", "/api/robot/diagnostico"):
+        return None
     if ruta.startswith("/api/cotizaciones/para-cargar/"):
         cli = (r.get("cliente") or {}).get("nombre", "")
         enlace = f"/cotizaciones?cargar={r.get('id', '')}"
@@ -664,11 +776,11 @@ def describir_accion(ruta: str, datos: dict, r) -> tuple[str, str, str, str] | N
         return "stock", "Faltantes importados del Excel", f"«{texto('nombre')}» · {r.get('nuevos', 0)} nuevos", "/faltantes"
     if ruta == "/api/dhl/guia":
         return "importaciones", "Guía de DHL " + ("cargada" if r.get("guias") else "borrada"), \
-            f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones"
+            f"Carpeta {texto('carpeta')}" + (f" · {' '.join(r['guias'])}" if r.get("guias") else ""), "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/importaciones/invoice" and texto("carpeta") and r.get("items"):
-        return "importaciones", "Invoice cargado", f"Carpeta {texto('carpeta')} · invoice {r.get('numero') or ''} · {len(r['items'])} renglones", "/importaciones?vista=carpetas"
+        return "importaciones", "Invoice cargado", f"Carpeta {texto('carpeta')} · invoice {r.get('numero') or ''} · {len(r['items'])} renglones", "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/importaciones/invoice/borrar" and r.get("borrado"):
-        return "importaciones", "Invoice borrado", f"Carpeta {texto('carpeta')}", "/importaciones?vista=carpetas"
+        return "importaciones", "Invoice borrado", f"Carpeta {texto('carpeta')}", "/importaciones?ver=" + texto("carpeta")
     if ruta == "/api/dhl/clave":
         return "sistema", "Clave de DHL " + ("cargada" if r.get("configurado") else "borrada"), "", ""
     if ruta == "/api/opciones":
@@ -814,6 +926,11 @@ def ruta_variable(contexto, ruta: str):
         def sap_propuesto(qs, f):
             from .. import saps
             fam = (qs.get("familia") or [""])[0]
+            cod = (qs.get("codigo") or [""])[0]
+            if cod:
+                arts, momento = contexto.servicio().articulos()
+                return saps.verificar(cod, [(a.codigo, a.descripcion) for a in arts],
+                                      (qs.get("descripcion") or [""])[0]), momento
             if not fam:
                 return {"familias": saps.familias()}, time.time()
             arts, momento = contexto.servicio().articulos()
@@ -1053,7 +1170,7 @@ def crear_manejador(contexto):
         def do_GET(self):
             url = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(url.query)
-            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
+            if es_ruta_recuento(url.path) or url.path in RUTAS_DHL or url.path in RUTAS_INVOICE or url.path in RUTAS_PARA_CARGAR:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     self._reenviar(destino)
@@ -1090,6 +1207,14 @@ def crear_manejador(contexto):
                         self._estatico("inicio.html")
                 elif url.path == "/acceso-directo.url":
                     self._acceso_directo()
+                elif url.path == "/api/importaciones/invoice/pdf":
+                    from .. import invoice_ocr
+                    try:
+                        nombre, contenido = invoice_ocr.pdf((qs.get("id") or [""])[0])
+                    except (FileNotFoundError, OSError):
+                        raise PedidoInvalido("No está el PDF de ese invoice (los cargados antes no se guardaban).") from None
+                    self._responder(200, "application/pdf", contenido,
+                                    {"Content-Disposition": "inline; filename*=UTF-8''" + urllib.parse.quote(nombre)})
                 elif url.path.startswith("/cotizacion/") and url.path.endswith(".pdf"):
                     id_texto = url.path[len("/cotizacion/"):-4]
                     if not id_texto.isdigit():
@@ -1350,15 +1475,20 @@ def crear_manejador(contexto):
                     except (binascii.Error, ValueError):
                         raise DatoInvalido("No se pudo leer el archivo.") from None
                     try:
-                        r = invoice_ocr.leer(contenido)
+                        if os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1":     # sin el OCR de Windows: uno inventado
+                            from .. import base_tango
+                            car = next((c for c in base_tango.importaciones_datos()["carpetas"] if c["id"] == texto("carpeta")), {})
+                            r, ocr = invoice_ocr.demo(car), {"paginas": []}
+                        else:
+                            r, ocr = invoice_ocr.leer_con_ocr(contenido)
                     except invoice_ocr.InvoiceIlegible as e:
                         raise DatoInvalido(str(e)) from None
                     if texto("carpeta") and r["items"]:
-                        r = invoice_ocr.guardar(texto("carpeta"), r, texto("nombre"), quien)
+                        r = invoice_ocr.guardar(texto("carpeta"), r, texto("nombre"), quien, pdf=contenido, ocr=ocr)
                     log.info(f"Importaciones: {quien} leyó el invoice «{texto('nombre')}» ({len(r['items'])} renglones)")
                 elif ruta == "/api/importaciones/invoice/borrar":
                     from .. import invoice_ocr
-                    r = {"borrado": invoice_ocr.borrar(texto("carpeta"))}
+                    r = {"borrado": invoice_ocr.borrar(texto("carpeta"), texto("id") or None)}
                 elif ruta.startswith("/api/vinculos/"):
                     reg = _vinculos()
                     remito = texto("remito")
@@ -1416,6 +1546,44 @@ def crear_manejador(contexto):
                     r = contexto.servicio().para_cargar.reabrir(entero("id"), quien)
                 elif ruta == "/api/cotizaciones/para-cargar/borrar":
                     r = contexto.servicio().para_cargar.borrar(entero("id"), quien)
+                elif ruta == "/api/cotizaciones/para-cargar/leer-pdf":
+                    from .. import cotizacion_pdf
+                    try:
+                        contenido = base64.b64decode(texto("archivo"), validate=True)
+                    except (binascii.Error, ValueError):
+                        raise DatoInvalido("No se pudo leer el archivo.") from None
+                    try:
+                        if os.environ.get("HERRAMIENTA_TANGO_DEMO") == "1":     # sin el OCR de Windows
+                            r = cotizacion_pdf.para_cargar(cotizacion_pdf.demo(contexto.servicio()), contexto.servicio())
+                        else:
+                            r = cotizacion_pdf.leer(contenido, contexto.servicio())
+                    except cotizacion_pdf.CotizacionIlegible as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} leyó el PDF «{texto('nombre')}» ({len(r['renglones'])} renglones)")
+                elif ruta == "/api/robot/diagnostico":
+                    from .. import robot_tango
+                    if not self._es_local():
+                        raise DatoInvalido("El diagnóstico mira el Tango de la PC donde está abierta la Herramienta: abrila desde "
+                                           "el acceso directo de la PC donde tenés Tango.")
+                    try:
+                        r = robot_tango.diagnostico()
+                    except robot_tango.RobotError as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} hizo el diagnóstico de la pantalla de Tango ({r['resumen']['veredicto'][:60]})")
+                elif ruta == "/api/robot/cotizacion":
+                    from .. import robot_tango
+                    if not self._es_local():
+                        raise DatoInvalido("Para que escriba en Tango, abrí la Herramienta desde el acceso directo de la PC "
+                                           "donde tenés Tango abierto (no desde el navegador de otra PC).")
+                    opc = opciones.leer()
+                    try:
+                        r = robot_tango.escribir(datos.get("renglones") or [], opc["robot_decimal"], opc["robot_pausa_ms"],
+                                                 texto("cliente") if datos.get("con_cliente") else None,
+                                                 texto("observaciones"), texto("subtotal"),
+                                                 talonario=opc["robot_talonario"])
+                    except robot_tango.RobotError as e:
+                        raise DatoInvalido(str(e)) from None
+                    log.info(f"Cotizaciones: {quien} escribió {r['escritos']} renglones en Tango con el robot")
                 elif ruta == "/api/mezclas/crear":
                     r = contexto.servicio().mezclas.crear(texto("referencia"), datos.get("renglones"), quien)
                 elif ruta == "/api/mezclas/subidas":
@@ -1633,11 +1801,12 @@ def crear_manejador(contexto):
             if url.path == "/api/servidor-tango/actualizar":
                 self._actualizar_servidor()
                 return
-            if url.path in RUTAS_DHL or url.path in RUTAS_INVOICE:
+            if url.path in RUTAS_DHL or url.path in RUTAS_INVOICE or url.path in RUTAS_PARA_CARGAR:
                 destino = _recuentos_en_otra_pc()
                 if destino:
                     largo = int(self.headers.get("Content-Length") or 0)
-                    if largo > (MAX_CUERPO_INVENTARIO if url.path in RUTAS_INVOICE else MAX_CUERPO):
+                    if largo > (MAX_CUERPO_INVENTARIO if url.path in RUTAS_INVOICE else
+                                MAX_CUERPO_ARCHIVO if url.path in RUTAS_ARCHIVO else MAX_CUERPO):
                         self._json(413, {"ok": False, "error": "Pedido demasiado grande."})
                         return
                     self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")
