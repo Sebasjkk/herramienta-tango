@@ -2,6 +2,13 @@
   "nota": "Lo nuevo de cada versión, lo más nuevo primero. Se muestra una vez en cada equipo después de actualizar. Al publicar una versión, agregar arriba un renglón con su número.",
   "versiones": [
     {
+      "version": "4.11",
+      "fecha": "2026-12-17",
+      "cambios": [
+        "Nueva página Consola SQL (en Historial): consultas de solo lectura a la base de Tango, desde cualquier PC. Solo acepta SELECT: no se puede modificar nada."
+      ]
+    },
+    {
       "version": "4.7",
       "fecha": "2026-12-16",
       "cambios": [

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080B">
+<title>Consola SQL | Herramienta Sianco</title>
+<link rel="icon" href="/icono-192.png?v=2">
+<link rel="apple-touch-icon" href="/icono-192.png?v=2">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/comun.css">
+<script>try{var r=document.documentElement,t=localStorage.getItem("ht_tema"),l=localStorage.getItem("ht_letra");r.dataset.tema=t==="claro"||t==="auto"?t:"oscuro";if(l==="grande")r.dataset.letra=l}catch(e){}</script>
+<style>
+  .explica { margin: 10px 2px 0; font-size: .86rem; color: var(--plomo); max-width: 90ch; }
+  .editor { display: block; width: 100%; box-sizing: border-box; min-height: 9rem; margin: 12px 0 0; padding: 10px 12px;
+            font: .9rem/1.45 var(--mono, ui-monospace, Consolas, monospace); resize: vertical;
+            color: inherit; background: transparent; border: 1px solid var(--linea); border-radius: var(--radio-chico, 10px); }
+  .acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; font-size: .88rem; color: var(--plomo); }
+  .acciones select { min-width: 0; max-width: 28rem; }
+  .tabla-envoltura { overflow: auto; max-height: 70vh; margin: 12px 0 0; }
+  .tabla td, .tabla th { white-space: pre; font: .82rem/1.35 var(--mono, ui-monospace, Consolas, monospace); vertical-align: top; }
+  .tabla th { position: sticky; top: 0; }
+  .tabla td.nulo { color: var(--plomo); font-style: italic; }
+  .resumen { margin: 10px 2px 0; font-size: .86rem; color: var(--plomo); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="app-nav" id="app-nav"></nav>
+  <div class="app-principal">
+    <div class="pagina">
+      <header class="cabecera">
+        <div class="cabecera-sup">
+          <h1>Consola SQL</h1>
+          <div class="datos"><span id="estado">Solo lectura</span></div>
+        </div>
+      </header>
+      <p class="explica">Consultas a la base de Tango (SIANCO_SA), como las hace la Herramienta. Solo se aceptan <b>SELECT</b> y <b>WITH</b>:
+        no se puede modificar nada. Sin <code>;</code> ni comentarios. Se corre en el servidor de Tango y queda anotado quién consultó.
+        Ctrl+Enter para consultar.</p>
+      <textarea id="sql" class="editor" spellcheck="false" autocomplete="off" aria-label="Consulta SQL"
+        placeholder="SELECT TOP 50 COD_CLIENT, RAZON_SOCI FROM GVA14 ORDER BY RAZON_SOCI"></textarea>
+      <div class="acciones">
+        <button type="button" class="boton" id="correr">Consultar</button>
+        <label>Mostrar hasta <select id="max">
+          <option value="200">200 filas</option><option value="1000" selected>1.000 filas</option><option value="5000">5.000 filas</option>
+        </select></label>
+        <label>Recientes <select id="recientes"><option value="">—</option></select></label>
+        <span id="extras"></span>
+      </div>
+      <p class="resumen" id="resumen"></p>
+      <div id="contenido"></div>
+      <p class="pie">Solo lectura: la consulta pasa por el mismo control que usa la Herramienta y la cuenta de la base no tiene permiso para escribir.</p>
+    </div>
+  </div>
+</div>
+<script src="/comun.js"></script>
+<script>
+(() => {
+  "use strict";
+  HT.iniciar("consola-sql");
+  const { $, el, cajaError } = HT;
+  const CLAVE = "ht_sql_recientes";
+  let ultimo = null;          // {columnas, filas, total}
+
+  const leerRecientes = () => { try { return JSON.parse(localStorage.getItem(CLAVE) || "[]"); } catch { return []; } };
+  function anotarReciente(sql) {
+    const r = [sql, ...leerRecientes().filter(x => x !== sql)].slice(0, 25);
+    try { localStorage.setItem(CLAVE, JSON.stringify(r)); } catch {}
+    pintarRecientes();
+  }
+  function pintarRecientes() {
+    const s = $("recientes"); s.replaceChildren(el("option", "", "—"));
+    s.firstChild.value = "";
+    for (const q of leerRecientes()) {
+      const o = el("option", "", q.replace(/\s+/g, " ").slice(0, 90)); o.value = q; s.append(o);
+    }
+  }
+
+  async function correr() {
+    const sql = $("sql").value.trim().replace(/;\s*$/, "");
+    if (!sql) return;
+    const boton = $("correr"); boton.disabled = true;
+    $("estado").textContent = "Consultando…";
+    $("resumen").textContent = "";
+    $("extras").replaceChildren();
+    $("contenido").replaceChildren(HT.esqueleto(4));
+    let d;
+    try {
+      let nombre = "";
+      try { nombre = localStorage.getItem("ht_nombre") || ""; } catch {}
+      let r;
+      try {
+        r = await fetch("/api/sql/consulta", { method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json", "X-Herramienta-Tango": "1", "X-Nombre": encodeURIComponent(nombre) },
+          body: JSON.stringify({ sql, max: Number($("max").value) }) });
+      } catch { throw Object.assign(new Error("Failed to fetch"), { origen: "red" }); }
+      try { d = await r.json(); } catch { d = { ok: false, error: `El programa respondió algo inesperado (código ${r.status}).` }; }
+      if (!d.ok) throw Object.assign(new Error(d.error || "No se pudo consultar."), { origen: r.status === 502 ? "tango" : r.status >= 500 ? "programa" : "dato" });
+    } catch (e) {
+      $("estado").textContent = "Error";
+      $("contenido").replaceChildren(cajaError(e));
+      boton.disabled = false;
+      return;
+    }
+    boton.disabled = false;
+    anotarReciente(sql);
+    ultimo = d.datos;
+    $("estado").textContent = "Al " + HT.hora(new Date()) + " h";
+    dibujar();
+  }
+
+  function dibujar() {
+    const { columnas, filas, total, segundos } = ultimo;
+    const mostradas = filas.length;
+    $("resumen").textContent = `${total.toLocaleString("es-AR")} fila${total === 1 ? "" : "s"}` +
+      (mostradas < total ? ` (se muestran ${mostradas.toLocaleString("es-AR")})` : "") + ` · ${segundos} s`;
+    const extras = $("extras"); extras.replaceChildren();
+    if (mostradas) {
+      const copiar = el("button", "boton chico", "Copiar"); copiar.type = "button";
+      copiar.addEventListener("click", async () => {
+        const txt = [columnas.join("\t"), ...filas.map(f => f.map(v => v == null ? "" : String(v).replace(/[\t\r\n]+/g, " ")).join("\t"))].join("\r\n");
+        try { await navigator.clipboard.writeText(txt); HT.avisar("Copiado: se puede pegar en Excel"); } catch { HT.avisar("No se pudo copiar"); }
+      });
+      extras.append(copiar);
+      extras.append(HT.botonExportar(() => HT.exportar("consulta-sql", columnas.map(c => [c, "texto"]),
+        filas.map(f => f.map(v => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : v)))));
+    }
+    if (!columnas.length) { $("contenido").replaceChildren(el("p", "resumen", "La consulta no devolvió filas.")); return; }
+    const t = el("table", "tabla"), cab = el("tr");
+    for (const c of columnas) cab.append(el("th", "", c));
+    const thead = el("thead"); thead.append(cab); t.append(thead);
+    const tb = el("tbody");
+    for (const f of filas) {
+      const tr = el("tr");
+      for (const v of f) {
+        if (v == null) tr.append(el("td", "nulo", "NULL"));
+        else tr.append(el("td", "", typeof v === "object" ? JSON.stringify(v) : String(v)));
+      }
+      tb.append(tr);
+    }
+    t.append(tb);
+    const env = el("div", "tabla-envoltura"); env.append(t);
+    $("contenido").replaceChildren(env);
+  }
+
+  $("correr").addEventListener("click", correr);
+  $("sql").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); correr(); } });
+  $("recientes").addEventListener("change", e => { if (e.target.value) { $("sql").value = e.target.value; $("sql").focus(); } });
+  pintarRecientes();
+})();
+</script>
+</body>
+</html>

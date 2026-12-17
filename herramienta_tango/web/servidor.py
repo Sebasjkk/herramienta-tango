@@ -129,6 +129,8 @@ Listas de precios (leidas de las tablas de Tango, no de la consulta 12742):
     GET /api/mezclas                 mezclas de polvos cargadas (historial)
     GET /mezclas/planilla.xlsx?ids=1,2   planilla de Egresos de Stock para importar en Tango
     GET /api/sesion                  si se pueden modificar precios y quien esta adentro
+    POST /api/sql/consulta           {"sql": "SELECT ...", "max": n}  consola SQL de solo lectura (pagina Consola SQL);
+                                     corre en el servidor de Tango (desde otra PC se le reenvia)
 
 Modificar precios (cualquier equipo de la red; el encabezado X-Nombre, opcional,
 dice quien hace el cambio y queda en el registro junto con la IP):
@@ -216,6 +218,7 @@ MAX_CUERPO = 10_000
 MAX_CUERPO_ARCHIVO = 8_000_000      # Excel en base64 para importar listas, y datos para exportar
 MAX_COLUMNAS_EXPORTAR = 30
 MAX_CUERPO_INVENTARIO = 60_000_000   # el Excel de inventario pesa ~10 MB (tiene Ingresos y Egresos), en base64 ~14 MB
+MAX_FILAS_SQL = 5000                 # filas que devuelve la consola SQL (se informa el total)
 MAX_FILAS_RESPUESTA = 600            # renglones con diferencias que se mandan a la pantalla (el Excel lleva todos)
 ENCABEZADO_PANEL = "X-Herramienta-Tango"
 ENCABEZADO_NOMBRE = "X-Nombre"
@@ -1369,6 +1372,55 @@ def crear_manejador(contexto):
                 self._json(400, {"ok": False, "error": "Pedido inválido."})
                 return None
 
+        def _consulta_sql(self) -> None:
+            """Consola SQL de solo lectura. La base esta en el servidor de Tango: desde otra PC se le
+            reenvia el pedido a la Herramienta de alla. Solo pasan SELECT / WITH (sql_tango.validar_lectura),
+            y ademas la cuenta con la que se lee la base solo tiene permiso de lectura. Queda anotado
+            en el registro quien consulto y que."""
+            from .. import base_tango, sql_tango
+            if self.headers.get(ENCABEZADO_PANEL) != "1":
+                self._json(403, {"ok": False, "error": "Pedido no permitido."})
+                return
+            if not base_tango.es_servidor():
+                destino = base_tango._servidor_tango()
+                largo = int(self.headers.get("Content-Length") or 0)
+                if largo > MAX_CUERPO:
+                    self._json(413, {"ok": False, "error": "La consulta es demasiado larga."})
+                    return
+                if destino:
+                    self._reenviar(destino, self.rfile.read(largo) if largo else b"{}")
+                    return
+            datos = self._leer_cuerpo()
+            if datos is None:
+                return
+            try:
+                maximo = max(1, min(int(datos.get("max") or 1000), MAX_FILAS_SQL))
+            except (TypeError, ValueError):
+                maximo = 1000
+            try:
+                sql = sql_tango.validar_lectura(str(datos.get("sql") or ""))
+            except ValueError as e:
+                self._json(400, {"ok": False, "error": f"{e} Sin ; ni comentarios (-- o /*)."})
+                return
+            log.info(f"Consola SQL: {self._quien()}: {' '.join(sql.split())[:400]}")
+            inicio = time.time()
+            try:
+                filas = sql_tango.consultar(sql)
+            except sql_tango.ErrorSQL as e:
+                self._json(400, {"ok": False, "error": f"Error de SQL: {e}"})
+                return
+            except sql_tango.BaseNoDisponible as e:
+                self._json(502, {"ok": False, "error": str(e)})
+                return
+            columnas: list[str] = []
+            for f in filas[:maximo]:
+                for c in f:
+                    if c not in columnas:
+                        columnas.append(c)
+            self._json(200, {"ok": True, "actualizado": datetime.now().isoformat(timespec="seconds"), "datos": {
+                "columnas": columnas, "filas": [[f.get(c) for c in columnas] for f in filas[:maximo]],
+                "total": len(filas), "segundos": round(time.time() - inicio, 1)}})
+
         def _quien(self) -> str:
             """Nombre que mando la pagina (lo recuerda cada equipo) y la IP, para el registro."""
             nombre = urllib.parse.unquote(self.headers.get(ENCABEZADO_NOMBRE) or "")
@@ -1834,6 +1886,9 @@ def crear_manejador(contexto):
                     return
             if url.path == "/api/inventario/comparar":
                 self._comparar_inventario()
+                return
+            if url.path == "/api/sql/consulta":
+                self._consulta_sql()
                 return
             if url.path == "/api/exportar":
                 self._exportar()

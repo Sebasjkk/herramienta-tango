@@ -88,6 +88,7 @@ Todas responden `{"ok": true, "actualizado": "...", "datos": [...]}`. Con `?refr
 | `POST /api/inventario/comparar` | Compara el Excel de inventario (Inventario_Metco, .xls o .xlsx) con el stock de Tango: diferencias contra Central, lo que no está en Tango, lo que solo está en Tango, y un Excel con todo. No modifica Tango |
 | `/api/pedidos/avance` | Cuánto se entregó de cada pedido pendiente: sin entregar, parcial o entregado, con porcentaje y lo que falta |
 | `/api/pedidos/<id>/remitos` | Remitos y devoluciones hechos contra el pedido (base, solo lectura; busca la columna que une remito y pedido en esa versión de Tango) |
+| `POST /api/sql/consulta` | Consola SQL de solo lectura (página **Consola SQL**, en Historial): `{"sql": "SELECT ...", "max": n}` → columnas, filas y total. Solo pasan SELECT / WITH (el mismo control de `sql_tango`), corre en el servidor de Tango (desde otras PCs se le reenvía) y queda anotado en el registro quién consultó y qué |
 | `/api/articulos/<código>/movimientos` | Últimos 60 movimientos de stock del artículo (base SQL, solo lectura; desde otras PCs se le pide al servidor) |
 | `/api/articulos/<código>/cotizaciones` | Cotizaciones donde aparece un artículo, con cantidad y precio (las más nuevas primero) |
 | `/api/depositos` | Depósitos |

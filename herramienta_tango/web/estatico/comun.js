@@ -79,6 +79,7 @@ window.HT = (() => {
     { id: "generar-sap", seccion: "importaciones", titulo: "Generar SAP", href: "/generar-sap", icono: "codigos" },
     { id: "historial", seccion: "historial", titulo: "Historial", href: "/historial", icono: "historial" },
     { id: "cambios-tango", seccion: "historial", titulo: "Cambios en Tango", href: "/cambios-tango", icono: "precios" },
+    { id: "consola-sql", seccion: "historial", titulo: "Consola SQL", href: "/consola-sql", icono: "codigos" },
   ];
   for (const m of MODULOS) {
     const s = SECCIONES.find(x => x.id === m.seccion);

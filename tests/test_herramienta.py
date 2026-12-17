@@ -307,6 +307,44 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(estado, 400)
         self.assertFalse(datos["ok"])
 
+    def test_consola_sql(self):
+        from herramienta_tango import base_tango, sql_tango
+        filas = [{"COD_CLIENT": "SCIPIO", "RAZON_SOCI": "AMG"}, {"COD_CLIENT": "GERBAU", "RAZON_SOCI": None}]
+        with mock.patch.object(base_tango, "es_servidor", return_value=True), \
+             mock.patch.object(sql_tango, "consultar", return_value=filas) as consultar:
+            estado, datos = self._post("/api/sql/consulta", {"sql": "SELECT COD_CLIENT, RAZON_SOCI FROM GVA14", "max": 1})
+        self.assertEqual(estado, 200)
+        consultar.assert_called_once_with("SELECT COD_CLIENT, RAZON_SOCI FROM GVA14")
+        self.assertEqual(datos["datos"]["columnas"], ["COD_CLIENT", "RAZON_SOCI"])
+        self.assertEqual(datos["datos"]["filas"], [["SCIPIO", "AMG"]])
+        self.assertEqual(datos["datos"]["total"], 2)
+
+    def test_consola_sql_solo_lectura(self):
+        from herramienta_tango import base_tango, sql_tango
+        with mock.patch.object(base_tango, "es_servidor", return_value=True), \
+             mock.patch.object(sql_tango, "consultar") as consultar:
+            for sql in ("DELETE FROM GVA14", "SELECT 1; DROP TABLE GVA14", "UPDATE GVA14 SET RAZON_SOCI = 'X'",
+                        "SELECT * INTO COPIA FROM GVA14", "EXEC sp_who", ""):
+                estado, datos = self._post("/api/sql/consulta", {"sql": sql})
+                self.assertEqual(estado, 400, sql)
+                self.assertFalse(datos["ok"])
+            estado, _ = self._post("/api/sql/consulta", {"sql": "SELECT 1"}, encabezado=False)
+            self.assertEqual(estado, 403)
+            consultar.assert_not_called()
+
+    def test_consola_sql_error_de_sql(self):
+        from herramienta_tango import base_tango, sql_tango
+        with mock.patch.object(base_tango, "es_servidor", return_value=True), \
+             mock.patch.object(sql_tango, "consultar", side_effect=sql_tango.ErrorSQL("Invalid object name 'NADA'.")):
+            estado, datos = self._post("/api/sql/consulta", {"sql": "SELECT * FROM NADA"})
+        self.assertEqual(estado, 400)
+        self.assertIn("NADA", datos["error"])
+
+    def test_pagina_consola_sql(self):
+        estado, cuerpo = self._get("/consola-sql")
+        self.assertEqual(estado, 200)
+        self.assertIn(b"Consola SQL", cuerpo)
+
     def test_movimientos_sin_base(self):
         # Fuera del servidor de Tango (o sin Windows) se explica por que no hay datos, sin romper
         estado, cuerpo = self._get("/api/articulos/01029071/movimientos")
